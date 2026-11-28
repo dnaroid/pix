@@ -3,7 +3,9 @@ import { createFailureStreakReporter } from "./diagnostic-logging";
 
 type Options = {
   isSessionVisible: (sessionId: string | null) => boolean;
-  publish?: (attention: boolean) => Promise<unknown>;
+  publish?: (attention: boolean, icon?: string) => Promise<unknown>;
+  /** Base64 PNG project badge shown as its own menu-bar icon while unseen. */
+  projectBadge?: () => Promise<string | undefined>;
   /** Handled publish failures; repeats are suppressed until the next success. */
   reportWarning?: (label: string, error: unknown) => void;
 };
@@ -15,9 +17,19 @@ export const TRAY_ATTENTION_RETRY_MAX_MS = 60_000;
 /** Window-owned unseen events; the native host combines all live windows. */
 export function createDesktopTrayAttention(options: Options) {
   const unseen = new Set<string | null>();
-  const publish = options.publish ?? ((attention: boolean) => isTauri()
-    ? invoke("desktop_set_tray_attention", { attention })
+  const publish = options.publish ?? ((attention: boolean, icon?: string) => isTauri()
+    ? invoke("desktop_set_tray_attention", icon === undefined ? { attention } : { attention, icon })
     : Promise.resolve());
+
+  async function badge(): Promise<string | undefined> {
+    try {
+      return await options.projectBadge?.();
+    } catch (error) {
+      // The project badge is decoration; attention itself is still published.
+      options.reportWarning?.("tray:project-badge", error);
+      return undefined;
+    }
+  }
   let desired = false;
   // A reloaded webview can inherit native attention from its previous renderer.
   // Publish the initial snapshot, even when it is empty.
@@ -51,7 +63,9 @@ export function createDesktopTrayAttention(options: Options) {
     try {
       while (desired !== delivered) {
         const value = desired;
-        await publish(value);
+        // Without a badge source, publish synchronously within this flush.
+        const icon = value && options.projectBadge ? await badge() : undefined;
+        await (icon === undefined ? publish(value) : publish(value, icon));
         delivered = value;
       }
       failures.success();
@@ -85,6 +99,13 @@ export function createDesktopTrayAttention(options: Options) {
     update();
   }
 
+  /** Republishes active attention after the project logo, color or path changes. */
+  function projectBadgeChanged(): void {
+    if (disposed || !desired) return;
+    delivered = null;
+    void flush();
+  }
+
   function dispose(): void {
     if (disposed) return;
     reset();
@@ -104,6 +125,7 @@ export function createDesktopTrayAttention(options: Options) {
       update();
     },
     acknowledgeVisible,
+    projectBadgeChanged,
     reset,
     dispose,
     start(): () => void {

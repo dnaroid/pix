@@ -94,6 +94,7 @@ export type WorkbenchConversationBuilderOptions = {
   conversationActions: ReturnType<typeof createConversationSessionActions>;
   openHistoryPicker: (query: string) => void | Promise<void>;
   promptSubmit: ReturnType<typeof createPromptSubmit>;
+  promptSkill?: ReturnType<typeof import("./prompt-skill-selection.svelte").createPromptSkillSelection>;
   handoff?: ReturnType<typeof createSessionHandoff>;
   projectActions: ReturnType<typeof createProjectActions>;
   attachments: ReturnType<typeof createAttachmentDraftController>;
@@ -299,6 +300,8 @@ export function buildWorkbenchConversationProps(
       }),
       attachments: options.promptAttachments(),
       availableCommands: options.activeSlashCommands(),
+      selectedSkill: options.promptSkill?.current?.name,
+      onRemoveSkill: options.promptSkill ? () => options.promptSkill?.clear() : undefined,
       activeSessionId: sessionId,
       draftSession: options.draft.active,
       ready: options.statusReady()

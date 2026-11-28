@@ -13,18 +13,23 @@ fn tray_enabled(source: &str) -> Result<bool, String> {
         == Some(true))
 }
 
+/// Native workspace title without the leading application name.
+#[cfg(any(target_os = "macos", test))]
+fn display_title(title: &str) -> String {
+    title
+        .strip_prefix("Pix — ")
+        .or_else(|| title.strip_prefix("Pix - "))
+        .unwrap_or(title)
+        .to_owned()
+}
+
 #[cfg(any(target_os = "macos", test))]
 fn window_entries(
     mut windows: Vec<(String, String)>,
     attention: &[String],
 ) -> Vec<(String, String)> {
     for (_, title) in &mut windows {
-        if let Some(workspace) = title
-            .strip_prefix("Pix — ")
-            .or_else(|| title.strip_prefix("Pix - "))
-        {
-            *title = workspace.to_owned();
-        }
+        *title = display_title(title);
     }
     // A native title can be shared by multiple windows. Keep every label and
     // disambiguate duplicate titles without making menu ids depend on copy.
@@ -58,6 +63,7 @@ mod native {
     const QUIT_ID: &str = "pix.tray.quit";
     const SHOW_ALL_ID: &str = "pix.tray.show-all";
     const ARRANGE_ID: &str = "pix.tray.arrange";
+    const PROJECT_ID_PREFIX: &str = "pix.tray.project.";
 
     fn exiting(app: &AppHandle) -> bool {
         app.state::<crate::AcpProcessState>()
@@ -87,6 +93,67 @@ mod native {
             tray.set_icon(Some(crate::desktop_tray_icon::image(attention(app))))?;
         }
         Ok(())
+    }
+
+    /// One extra menu-bar icon per window with unseen attention and a drawn
+    /// project badge. Runs on the main thread; membership is resolved now.
+    fn update_project_icons(app: &AppHandle) -> tauri::Result<()> {
+        let live = app
+            .webview_windows()
+            .into_iter()
+            .filter_map(|(label, window)| window.ns_view().ok().map(|view| (label, view as usize)))
+            .collect::<Vec<_>>();
+        let attention = app.state::<crate::desktop_tray_attention::State>();
+        let Ok(mut state) = attention.0.lock() else {
+            return Ok(());
+        };
+        state.snapshot(&live);
+        // Project icons accompany the main icon; never without it or after exit.
+        let icons = if app.tray_by_id(TRAY_ID).is_some() && !exiting(app) {
+            state.icons()
+        } else {
+            Vec::new()
+        };
+        let next = icons.iter().map(|(label, _)| label.clone()).collect();
+        let previous = state.replace_shown(next);
+        drop(state);
+        let mut result = Ok(());
+        for label in previous.iter().filter(|label| !icons.iter().any(|(l, _)| l == *label)) {
+            app.remove_tray_by_id(&format!("{PROJECT_ID_PREFIX}{label}"));
+        }
+        for (label, icon) in icons {
+            let id = format!("{PROJECT_ID_PREFIX}{label}");
+            let tooltip = app
+                .get_webview_window(&label)
+                .and_then(|window| window.title().ok())
+                .map(|title| super::display_title(&title))
+                .unwrap_or_else(|| "Pix".into());
+            let outcome = if let Some(tray) = app.tray_by_id(&id) {
+                tray.set_icon(Some(icon)).and_then(|_| tray.set_tooltip(Some(tooltip)))
+            } else {
+                let target = label.clone();
+                TrayIconBuilder::with_id(id)
+                    .icon(icon)
+                    .icon_as_template(false)
+                    .tooltip(tooltip)
+                    .show_menu_on_left_click(false)
+                    .on_tray_icon_event(move |tray, event| {
+                        let app = tray.app_handle();
+                        if exiting(app) || !is_show_all_click(&event) {
+                            return;
+                        }
+                        if let Some(window) = app.get_webview_window(&target) {
+                            crate::desktop_notification::foreground_window(&window);
+                        }
+                    })
+                    .build(app)
+                    .map(|_| ())
+            };
+            if outcome.is_err() && result.is_ok() {
+                result = outcome;
+            }
+        }
+        result
     }
 
     // Menu entries carry per-window attention markers, so attention changes
@@ -197,6 +264,10 @@ mod native {
                 }
             })
             .build(app)?;
+        // Attention may have arrived before the opt-in icon existed.
+        if let Err(error) = update_project_icons(app) {
+            crate::logging::error(module_path!(), format!("tray project icons: {error}"));
+        }
         // Asynchronous tray setup may finish after initial page reveals.
         // Reassert their foreground order, without exposing unpainted windows;
         // those will activate independently when their first document finishes.
@@ -258,14 +329,23 @@ mod native {
             if let Err(error) = update_icon(&target) {
                 crate::logging::error(module_path!(), format!("tray icon refresh: {error}"));
             }
+            if let Err(error) = update_project_icons(&target) {
+                crate::logging::error(module_path!(), format!("tray project icons: {error}"));
+            }
         }) {
             crate::logging::error(module_path!(), format!("tray menu refresh: {error}"));
         }
     }
 
     pub(super) fn shutdown(app: &AppHandle) {
-        if let Ok(mut state) = app.state::<crate::desktop_tray_attention::State>().0.lock() {
-            state.shutdown();
+        let shown = app
+            .state::<crate::desktop_tray_attention::State>()
+            .0
+            .lock()
+            .map(|mut state| state.shutdown())
+            .unwrap_or_default();
+        for label in shown {
+            app.remove_tray_by_id(&format!("{PROJECT_ID_PREFIX}{label}"));
         }
         app.remove_tray_by_id(TRAY_ID);
     }
@@ -273,7 +353,28 @@ mod native {
     pub(super) async fn set_attention(
         window: tauri::WebviewWindow,
         value: bool,
+        icon: Option<String>,
     ) -> Result<(), String> {
+        // Decode off the main thread; a bad badge never blocks attention itself.
+        let icon = match icon.filter(|_| value) {
+            Some(data) => {
+                match crate::run_blocking(move || {
+                    crate::desktop_tray_attention::decode_project_icon(&data)
+                })
+                .await
+                {
+                    Ok(icon) => Some(icon),
+                    Err(error) => {
+                        crate::logging::error(
+                            module_path!(),
+                            format!("tray project icon: {error}"),
+                        );
+                        None
+                    }
+                }
+            }
+            None => None,
+        };
         let app = window.app_handle().clone();
         let (tx, rx) = tokio::sync::oneshot::channel();
         app.run_on_main_thread(move || {
@@ -291,10 +392,11 @@ mod native {
                     .0
                     .lock()
                     .map_err(|error| error.to_string())?
-                    .set(window.label(), invoking_id, current_id, value);
+                    .set(window.label(), invoking_id, current_id, value, icon);
                 let menu_result = update_menu(app);
                 let icon_result = update_icon(app);
-                menu_result.and(icon_result).map_err(|error| {
+                let project_result = update_project_icons(app);
+                menu_result.and(icon_result).and(project_result).map_err(|error| {
                     crate::logging::error(
                         module_path!(),
                         format!("tray attention refresh: {error}"),
@@ -373,12 +475,13 @@ pub(crate) fn destroyed(app: &tauri::AppHandle, label: &str) {
 pub(crate) async fn desktop_set_tray_attention(
     window: tauri::WebviewWindow,
     attention: bool,
+    icon: Option<String>,
 ) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    return native::set_attention(window, attention).await;
+    return native::set_attention(window, attention, icon).await;
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (window, attention);
+        let _ = (window, attention, icon);
         Ok(())
     }
 }
@@ -449,6 +552,14 @@ mod tests {
                 ("pix.tray.window.b".into(), "repo (b)".into()),
             ]
         );
+    }
+
+    #[test]
+    fn display_title_strips_only_the_leading_app_name() {
+        assert_eq!(display_title("Pix — repo"), "repo");
+        assert_eq!(display_title("Pix - repo"), "repo");
+        assert_eq!(display_title("notes Pix — x"), "notes Pix — x");
+        assert_eq!(display_title("Pix"), "Pix");
     }
 
     #[test]

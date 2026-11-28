@@ -8,6 +8,7 @@
   import type { AgentControlState } from "../lib/agent-control";
   import type { ComposerActivity as Activity } from "../lib/composer-activity";
   import { desktopCommandDefinition } from "../lib/desktop-commands";
+  import { canApplyPromptSkill } from "../lib/session-skills";
   import {
     isTypeaheadKey,
     menuFocusIndex,
@@ -26,6 +27,7 @@
   import PromptComposerActionsMenu from "./PromptComposerActionsMenu.svelte";
   import PromptComposerActivityRow from "./PromptComposerActivityRow.svelte";
   import PromptComposerControls from "./PromptComposerControls.svelte";
+  import PromptComposerSkillChip from "./PromptComposerSkillChip.svelte";
   import PromptQuestionnairePanel from "./PromptQuestionnairePanel.svelte";
   import PromptSlashCommandMenu from "./PromptSlashCommandMenu.svelte";
   import { createPromptComposerQuestionnaireController } from "./prompt-composer-questionnaire-controller.svelte";
@@ -45,6 +47,8 @@
     placeholder,
     ariaLabel,
     availableCommands = [],
+    selectedSkill,
+    onRemoveSkill,
     activeSessionId,
     draftSession = false,
     ready,
@@ -87,6 +91,8 @@
     placeholder?: string;
     ariaLabel?: string;
     availableCommands?: readonly AvailableCommand[];
+    selectedSkill?: string;
+    onRemoveSkill?: () => void;
     activeSessionId: string | null;
     draftSession?: boolean;
     ready: boolean;
@@ -236,14 +242,18 @@
   const hasConversationTarget = $derived(!!conversationContextKey);
   const canChooseAttachments = $derived(!editorMode && !questionMode && hasConversationTarget && ready);
   const hasQueueableDraft = $derived(!questionMode && (promptText.trim().length > 0 || attachments.length > 0));
-  const canFork = $derived(!editorMode && !!onFork && !!activeSessionId && ready && hasQueueableDraft);
+  const activeSkill = $derived(!messageEditActive && !editorMode && !questionMode ? selectedSkill : undefined);
+  const sendingWithSkill = $derived(!!activeSkill && canApplyPromptSkill(promptText));
+  const canDefer = $derived(!messageEditActive && !activeSkill && !!activeSessionId && ready && hasQueueableDraft);
+  const canFork = $derived(!editorMode && !activeSkill && !!onFork && !!activeSessionId && ready && hasQueueableDraft);
   const canOpenBtw = $derived(!editorMode && !questionMode && !!onOpenBtw && !!activeSessionId && ready);
   const canSubmitPrompt = $derived(
     !editorMode
       && !questionMode
       && ready
       && hasConversationTarget
-      && hasQueueableDraft
+      && (hasQueueableDraft || sendingWithSkill)
+      && (!sendingWithSkill || !promptRunning)
       && (!promptRunning || !promptText.trimStart().startsWith("/") || (canOpenBtw && /^\/btw(?:\s|$)/i.test(promptText.trimStart()))),
   );
   const canOpenPromptHistory = $derived(
@@ -389,8 +399,10 @@
 
   async function deferWithVoiceStop(): Promise<void> {
     composerMenuOpen = false;
-    if (messageEditActive || !activeSessionId || !ready || !hasQueueableDraft) return;
+    if (!canDefer) return;
+    const source = activeSessionId;
     await voiceController.stop();
+    if (source !== activeSessionId || !canDefer) return;
     await onDefer();
   }
 
@@ -475,7 +487,7 @@
       { label: historyCommand.label, disabled: !canOpenPromptHistory },
       { label: enhanceCommand.label, disabled: !canEnhancePrompt },
       { label: createTaskCommand.label, disabled: !canCreateTask },
-      { label: deferCommand.label, disabled: !activeSessionId || !ready || !hasQueueableDraft },
+      { label: deferCommand.label, disabled: !canDefer },
       { label: "Send to fork", disabled: !canFork },
       { label: scheduleContinuationCommand.label, disabled: !canScheduleContinuation },
       { label: handoffCommand.label, disabled: !canHandoff },
@@ -687,7 +699,7 @@
     canOpenHistory={canOpenPromptHistory}
     canEnhance={canEnhancePrompt}
     {canCreateTask}
-    canDefer={!messageEditActive && !!activeSessionId && ready && hasQueueableDraft}
+    {canDefer}
     {canFork}
     scheduleContinuationLabel={scheduleContinuationCommand.label}
     canScheduleContinuation={canScheduleContinuation}
@@ -752,6 +764,13 @@
   <div class={questionMode ? "px-3 pt-2 pb-2" : editorMode ? "px-3 pt-2.5 pb-2" : "px-2 py-1.5"} hidden={!!questionMode && questionCollapsed}>
     {#if !questionMode || questionnaireController.currentDraft?.customSelected}
       <div inert={promptEnhancing}>
+        {#if activeSkill}
+          <PromptComposerSkillChip
+            name={activeSkill}
+            waiting={sendingWithSkill && promptRunning}
+            onRemove={() => { onRemoveSkill?.(); void focus(); }}
+          />
+        {/if}
         <AttachmentGrid
           attachments={questionnaireController.displayedAttachments}
           variant="composer"

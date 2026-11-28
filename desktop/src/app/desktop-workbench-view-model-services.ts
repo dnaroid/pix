@@ -68,6 +68,7 @@ export function createDesktopWorkbenchViewModelServices(
       conversationActions: options.conversation.actions,
       openHistoryPicker: options.conversation.navigation.openHistoryPicker,
       promptSubmit: options.promptActions.submit,
+      promptSkill: options.promptActions.skill,
       handoff: options.promptActions.handoff,
       projectActions: options.projectActions.actions,
       attachments: options.interactions.attachments,

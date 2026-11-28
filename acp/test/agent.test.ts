@@ -15,6 +15,7 @@ import {
 	type CreateElicitationRequest,
 	type CreateElicitationResponse,
 	type SessionNotification,
+	type SetSessionConfigOptionResponse,
 } from "@agentclientprotocol/sdk";
 import type {
 	JsonAgentSessionEvent,
@@ -5517,12 +5518,71 @@ test("pix/session/reload respawns the pi client and reports the reload", async (
 	);
 });
 
+for (const available of [true, false]) {
+	test(`pix/session/reload ${available ? "keeps" : "reports losing"} the supervisor's selected model`, async (t) => {
+		const cwd = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-reload-"));
+		const fakes: FakePiClient[] = [];
+		const warnings: string[] = [];
+		const messages: string[] = [];
+		const opus = { provider: "anthropic", id: "claude-opus", reasoning: true };
+		const glm = { provider: "zai", id: "glm-5.4", reasoning: true };
+		const harness = createTestAdapter({
+			supervisorExtensionPath: "/opt/pix/supervisor.js",
+			logger: { ...TEST_LOGGER, warn: (message) => { warnings.push(message); } },
+			createPiClient: () => {
+				const fake = new FakePiClient();
+				const replacement = fakes.length !== 0;
+				fakes.push(fake);
+				fake.state = { ...fake.state, model: glm, thinkingLevel: "medium", messageCount: 0 };
+				fake.getAvailableModels = async () => replacement && !available ? [glm] : [glm, opus];
+				if (replacement) {
+					const setModel = fake.setModel.bind(fake);
+					fake.setModel = async (provider, id) => {
+						assert.deepEqual(fake.switchSessions, [fakes[0]!.state.sessionFile]);
+						if (!available) throw new Error("Model not found");
+						return setModel(provider, id);
+					};
+					fake.eventsOnStart.push({
+						type: "extension_ui_request", id: "reload-startup-inventory", method: "setWidget",
+						widgetKey: "pix.session-state", widgetLines: [
+							"pi-tools-suite:context-inventory",
+							JSON.stringify({ version: 1, model: "zai/glm-5.4", thinking: "medium", tools: [], skills: [] }),
+						],
+					});
+				}
+				return fake;
+			},
+		});
+		t.after(async () => {
+			await harness.adapter.dispose();
+			await rm(cwd, { recursive: true, force: true });
+		});
+		await connectAs(harness.adapter, "pix-desktop", async (cx) => {
+			await cx.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "pix-desktop", version: "test" } });
+			const { sessionId } = parseSupervisorOpenResponse(await cx.request("pix/supervisor/open", { cwd }));
+			await cx.request("session/set_config_option", { sessionId, configId: "model", value: "anthropic/claude-opus" });
+			await cx.request("session/set_config_option", { sessionId, configId: "thought_level", value: "high" });
+			const { configOptions } = await cx.request("pix/session/reload", { sessionId }) as SetSessionConfigOptionResponse;
+			const model = available ? "anthropic/claude-opus" : "zai/glm-5.4";
+			const thinking = available ? "high" : "medium";
+			assert.deepEqual(configOptions.map((option) => [option.id, option.currentValue]), [["model", model], ["thought_level", thinking]]);
+			assert.ok(messages.some((message) => message.includes(`Model: ${model}:${thinking}`)));
+			assert.equal(messages.some((message) => message.includes("could not restore model anthropic/claude-opus")), !available);
+			assert.equal(warnings.some((message) => message.includes("could not restore model anthropic/claude-opus")), !available);
+		}, (app) => app.onNotification("session/update", ({ params }) => {
+			const update = params.update;
+			if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") messages.push(update.content.text);
+		}));
+	});
+}
+
 test("pix/session/reload reports model-available skills, tools, and agents from the replacement", async () => {
 	const fakes: FakePiClient[] = [];
 	const { adapter } = createTestAdapter({
 		createPiClient: () => {
 			const fake = new FakePiClient();
 			fakes.push(fake);
+			fake.state = { ...fake.state, model: { provider: "openai-codex", id: "gpt-5.6-luna" }, thinkingLevel: "medium" };
 			if (fakes.length === 2) {
 				fake.commands.push(
 					{ name: "skill:frontier-model-rollover", source: "skill", sourceInfo: { scope: "user" } },

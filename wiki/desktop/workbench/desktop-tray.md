@@ -26,6 +26,24 @@ status: active
   until its conversation is visible in a foreground Pix window; viewing one
   conversation does not clear another window or background tab. A new prompt,
   session deletion or workspace reset clears the corresponding stale attention.
+- Project icons: while the main icon exists and the app is not exiting, each
+  window with unseen attention also gets its own menu-bar icon next to the main
+  **P** icon. Windows without unseen attention have none; the icon disappears
+  when that attention clears. Each is a 44 px rounded-square project badge drawn
+  by the renderer on canvas: the project logo (`.pi/project-icon.*`,
+  cover-cropped), or the project color with a two-letter abbreviation when no
+  logo is available. It carries the same amber `#ffc15a` dot, cut out with a
+  transparent ring; there are no per-kind colors. Left-click release restores
+  and focuses that window; project icons have no menu. Tooltip is the window
+  title without the `Pix — ` prefix. Native ordering is controlled by macOS.
+  Changing a window's project logo or color republishes its active attention so
+  the badge is redrawn. Project icons are created after tray setup if attention
+  arrived earlier, and shutdown removes all of them.
+- `desktop_set_tray_attention` takes an optional base64 PNG `icon`. Rust decodes
+  it off the main thread with bounds (≤64 KiB PNG, ≤128 px per side). A decode
+  failure is logged and attention still applies without a project icon. A
+  renderer badge failure is reported as frontend warning `tray:project-badge`,
+  and attention is published without a badge.
 - Left-clicking the menu-bar icon restores and raises every live app window,
   regardless of the attention dot, without changing any window's selected tab.
   The previously focused window stays on top when one exists.
@@ -67,14 +85,19 @@ status: active
 Regression checks cover explicit opt-in, JSONC, stable menu entries,
 duplicate titles, refreshed membership, left-release-only activation,
 attention serialization, stale completions, failure retry, teardown,
-notification independence, schema parity and boolean validation.
+notification independence, schema parity and boolean validation. Project icons
+are covered by Rust tests for owner icons, the shown set, shutdown removal,
+PNG decode bounds and `display_title`, and by Vitest tests for badge
+attach/republish and render-failure fallback.
 Guards reject tray activation-policy changes and custom window cycling.
 
 Native macOS QA must cover both startup modes (including Dock and application
 menu availability), multiple windows, minimized window activation,
 opening/closing windows, workspace title updates and guarded
 Quit, forward/backward cycling (including minimized and ISO keyboard layouts),
-left/right clicks, Show all windows and attention across conversations/windows. Unit tests alone
+left/right clicks, Show all windows, attention across conversations/windows,
+and project icon appearance, ordering, click-to-focus, tooltip and removal.
+Native macOS QA for project icons has not yet been performed. Unit tests alone
 do not prove native menu, shortcut or Dock behavior.
 
 <!-- pix:wiki-check {"version":1,"status":"clear","contentHash":"281b5b855134d59d55696aeef705943d582d713bd159c4a952b3ac64a626dc55","checkedAt":"2026-10-31T01:13:49.087Z","modelRef":"zai/glm-5.3-flash","scope":"retrieved-passages","checkedSources":12,"candidateSources":61,"reportLanguage":"ru"} -->

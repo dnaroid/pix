@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { projectFolderHue } from "./lib/recent-projects";
+  import { projectAbbreviation, projectFolderHue } from "./lib/recent-projects";
+  import { renderTrayProjectBadge } from "./lib/desktop-tray-project-badge";
   import { modelThinkingConfigState } from "./lib/model-thinking";
   import { createComposerMessageEdit } from "./app/composer-message-edit.svelte";
   import { onDestroy, onMount, setContext, tick, untrack } from "svelte";
@@ -292,6 +293,17 @@
     reportWarning: diagnosticLogger.warn,
     isSessionVisible: (sessionId) => desktopWindowForeground()
       && (sessionId === null || activeWorkbenchTabId === workbenchSessionTabId(sessionId)),
+    // Resolved at publish time; projectServices is created later in setup.
+    projectBadge: () => {
+      const path = workspace;
+      if (!path) return Promise.resolve(undefined);
+      const identity = projectServices.workspace;
+      return renderTrayProjectBadge({
+        iconUrl: identity.projectIcons.get(path),
+        color: identity.projectColors.get(path) ?? `hsl(${projectFolderHue(path)} 55% 48%)`,
+        abbreviation: projectAbbreviation(path),
+      });
+    },
   });
 
   let pixSoundErrorReported = false;
@@ -1118,6 +1130,13 @@
   onDestroy(btw.reset);
   onMount(desktopNotifications.start);
   onMount(trayAttention.start);
+  $effect(() => {
+    // Redraw an active project badge when the window's project identity changes.
+    const path = workspace;
+    void projectServices.workspace.projectIcons.get(path);
+    void projectServices.workspace.projectColors.get(path);
+    untrack(trayAttention.projectBadgeChanged);
+  });
   onMount(() => desktopUpdaterEnabled ? updater.start() : updater.dispose);
   onMount(desktopWatchRestart.start);
 

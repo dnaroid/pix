@@ -6,12 +6,15 @@ import { commandPickerState, type CommandPickerState } from "../lib/command-inte
 import { parseDesktopSlashCommand } from "../lib/slash-commands";
 import { parseDesktopTerminalCommand } from "../lib/terminal-commands";
 import { sandboxSubmissionPrompt } from "../lib/html-sandbox";
+import { canApplyPromptSkill } from "../lib/session-skills";
 import { buildPromptPayload } from "./prompt-payload";
 import type { createPromptRuntime } from "./prompt-runtime.svelte";
+import type { createPromptSkillSelection } from "./prompt-skill-selection.svelte";
 
 type PromptRuntime = ReturnType<typeof createPromptRuntime>;
 
 type PromptSubmitOptions = {
+  skill?: Pick<ReturnType<typeof createPromptSkillSelection>, "current" | "available" | "clear">;
   submitMessageEdit?: () => Promise<boolean>;
   messageEditActive?: () => boolean;
   cancelMessageEdit?: () => void;
@@ -145,10 +148,13 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
   async function submit(): Promise<void> {
     if (options.sessionMutationRunning()) return;
     const initialDraftKey = options.attachmentDraftKey();
+    const initialSkill = options.skill?.current;
     await options.waitForAttachmentDraftSettled(initialDraftKey);
     if (initialDraftKey !== options.attachmentDraftKey()) return;
     if (await options.submitMessageEdit?.()) return;
+    if (initialDraftKey !== options.attachmentDraftKey() || initialSkill !== options.skill?.current) return;
     const text = options.promptText().trim();
+    const selectedSkill = canApplyPromptSkill(text) ? initialSkill : undefined;
     const attachments = options.promptAttachments();
     if (/^\/btw(?:\s|$)/i.test(text) && attachments.length > 0) {
       options.reportError(new Error("BTW accepts text excerpts in its own pane; the main attachments were kept."));
@@ -159,7 +165,7 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
     let draftGeneration = options.attachmentGeneration();
     let preparedPrompt: PreparedPrompt | null = null;
     if (
-      (!text && attachments.length === 0)
+      (!text && attachments.length === 0 && !selectedSkill)
       || options.sessionMutationRunning()
       || (sessionId !== null && pendingSessionSubmits.has(sessionId))
     ) return;
@@ -187,7 +193,7 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
     const desktopCommand = parseDesktopSlashCommand(text, attachments.length > 0);
     // Runtime-dependent commands retain their readiness gates. Normal messages
     // can be accepted before history/runtime startup finishes.
-    if (sessionId && (desktopCommand || terminalCommand || text.startsWith("/"))
+    if (sessionId && (selectedSkill || desktopCommand || terminalCommand || text.startsWith("/"))
       && (options.sessionHistoryLoading() || !options.sessionRuntimeReady(sessionId))) return;
     if (desktopCommand) {
       switch (desktopCommand.kind) {
@@ -293,6 +299,7 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
       return;
     }
 
+    if (selectedSkill && !sessionId) return;
     if (!sessionId) {
       if (!options.draftSessionTabActive()) return;
       if (!terminalCommand) {
@@ -398,7 +405,16 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
       return;
     }
 
-    if (options.promptRunning(sessionId)) {
+    if (selectedSkill) {
+      if (options.promptRunning(sessionId) || options.prompts.hasPromptRun(sessionId)) {
+        options.reportError(new Error("Send the selected skill after the agent finishes responding."));
+        return;
+      }
+      if (!options.skill?.available(selectedSkill.name)) {
+        options.reportError(new Error(`Skill '${selectedSkill.name}' is no longer available. Choose another skill or remove it.`));
+        return;
+      }
+    } else if (options.promptRunning(sessionId)) {
       if (text.startsWith("/")) {
         options.reportError(new Error(
           "Slash commands cannot run while the agent is responding. Use /queue to pause a message for later.",
@@ -413,18 +429,25 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
     options.setErrorMessage(null);
     try {
       if (!preparedPrompt) {
-        const payload = buildPromptPayload(text, attachments, options.imagePromptSupported());
+        const requestText = selectedSkill
+          // Pi separates the name from arguments at a literal space; ACP may
+          // append file links after the text block even when the draft is empty.
+          ? `/skill:${selectedSkill.name}${text || attachments.length ? ` ${text}` : ""}`
+          : text;
+        const payload = buildPromptPayload(requestText, attachments, options.imagePromptSupported());
         if (
           sessionId !== options.activeSessionId()
           || draftKey !== options.attachmentDraftKey()
           || draftGeneration !== options.attachmentGeneration()
           || attachments !== options.promptAttachments()
         ) return;
+        if (selectedSkill) options.skill?.clear(selectedSkill);
         options.setPromptText("");
         options.invalidateAttachmentDraft();
         const transcriptMessageId = options.nextLocalMessageId();
-        options.appendUserMessage(text, transcriptMessageId, attachments);
-        await options.scrollToLatest();
+        options.appendUserMessage(requestText.trimEnd(), transcriptMessageId, attachments);
+        if (selectedSkill) void options.scrollToLatest().catch(options.reportError);
+        else await options.scrollToLatest();
         preparedPrompt = { ...payload, transcriptMessageId };
       }
       const requestClient = options.client();

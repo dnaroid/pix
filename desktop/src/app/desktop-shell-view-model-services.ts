@@ -58,6 +58,19 @@ export function createDesktopShellViewModelServices(
     sessionActivity: () => options.presentation.activeSessionActivity,
     sessionSubagentSnapshot: () => options.presentation.activeSubagentSnapshot,
     sessionTodoSnapshot: () => options.presentation.activeTodoSnapshot,
+    sessionSkillPicker: (sessionId) => {
+      const canChoose = () => options.state.sessionId === sessionId
+        && !options.transitions.draft.active && options.state.runtimeReady && options.presentation.canUseSession
+        && !options.sessions.history.loading
+        && !options.presentation.activePendingElicitation && !options.promptActions.submit.editActive;
+      if (!canChoose()) return undefined;
+      const skill = options.promptActions.skill;
+      return {
+        options: skill.catalog,
+        selected: skill.current?.name,
+        choose: (name) => { if (canChoose()) skill.choose(sessionId, name); },
+      };
+    },
     findSessionSkills: async (sessionId, signal) => {
       const client = options.client();
       const loaded = loadedSessionSkills(options.state.transcript.items);

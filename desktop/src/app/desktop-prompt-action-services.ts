@@ -10,6 +10,7 @@ import type { DesktopSessionServices } from "./desktop-session-services";
 import type { DesktopSessionTransitionServices } from "./desktop-session-transition-services";
 import { createPromptQueueActions } from "./prompt-queue-actions.svelte";
 import { createPromptSubmit } from "./prompt-submit";
+import { createPromptSkillSelection } from "./prompt-skill-selection.svelte";
 import { createEditedMessageSubmit } from "./edited-message-submit";
 import { invoke } from "@tauri-apps/api/core";
 import type { ProjectFilePreview } from "../lib/project-files";
@@ -71,6 +72,11 @@ type DesktopPromptActionServicesOptions = {
 };
 
 export function createDesktopPromptActionServices(options: DesktopPromptActionServicesOptions) {
+  const skill = createPromptSkillSelection({
+    draftKey: options.attachmentDraftKey,
+    sessionId: () => options.state.sessionId,
+    commands: (sessionId) => options.sessions.metadata.slashCommandsBySession.get(sessionId) ?? [],
+  });
   const queue = createPromptQueueActions({
     waitForAttachmentDraftSettled: options.attachments.waitForSettled,
     client: options.client,
@@ -116,6 +122,7 @@ export function createDesktopPromptActionServices(options: DesktopPromptActionSe
   }
 
   const submit = createPromptSubmit({
+    skill,
     submitMessageEdit: options.submitMessageEdit,
     messageEditActive: options.messageEditActive,
     cancelMessageEdit: options.cancelMessageEdit,
@@ -243,7 +250,7 @@ export function createDesktopPromptActionServices(options: DesktopPromptActionSe
     reportError: options.reportError,
   });
 
-  return { queue, submit, prepareEditedMessage, handoff };
+  return { queue, submit, skill, prepareEditedMessage, handoff };
 }
 
 export type DesktopPromptActionServices = ReturnType<typeof createDesktopPromptActionServices>;

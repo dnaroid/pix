@@ -1115,7 +1115,7 @@ export class PixAcpAgent {
 			)
 			.onRequest("session/fork", (ctx) => this.withRequestLogging("session/fork", ctx.params, ctx.signal, () => this.withSessionLifecycle(ctx.params.sessionId, () => this.forkSession(ctx.params, ctx.client))),
 			)
-			.onRequest("session/set_config_option", (ctx) => this.withRequestLogging("session/set_config_option", ctx.params, ctx.signal, () => this.setConfigOption(ctx.params)))
+			.onRequest("session/set_config_option", (ctx) => this.withRequestLogging("session/set_config_option", ctx.params, ctx.signal, () => this.withSessionLifecycle(ctx.params.sessionId, () => this.setConfigOption(ctx.params))))
 			.onRequest("session/set_mode", async (ctx) => this.withRequestLogging("session/set_mode", ctx.params, ctx.signal, async () => { await this.assertSessionWritable(ctx.params.sessionId); return {}; }))
 			.onRequest("session/prompt", (ctx) => this.withRequestLogging("session/prompt", ctx.params, ctx.signal, () => this.prompt(ctx.params)))
 			.onRequest(PIX_AGENT_CONTROL_METHOD, parseDesktopAgentControlRequest, (ctx) => this.withRequestLogging(PIX_AGENT_CONTROL_METHOD, ctx.params, ctx.signal, () => this.desktopAgentControl(ctx.params)),
@@ -2285,20 +2285,28 @@ export class PixAcpAgent {
 		const response = await this.loadOrResumeSession(
 			{ sessionId: params.sessionId, cwd: current.cwd },
 			client,
-			{ replay: false, ...(current.activityOwner ? { activityOwner: current.activityOwner } : {}) },
+			{ replay: false, activityOwner: current.activityOwner, reloadFrom: state },
 		);
 		const replacement = this.sessions.get(params.sessionId);
 		if (replacement) {
 			let inventory = replacement.contextInventory;
 			if (inventory) {
 				try {
-					inventory = withFinalSkillCommands(inventory, await replacement.pi.getCommands());
-					replacement.contextInventory = inventory;
+					inventory = withFinalSkillCommands(inventory, await replacement.pi.getCommands()) ?? inventory;
 				} catch {
 					// The session-start snapshot still provides model/tools/agents; if
 					// command discovery fails, keep its conservative skills list.
 				}
+				const effective = await replacement.pi.getState();
+				const { model: _model, ...resources } = inventory;
+				inventory = {
+					...resources,
+					...(effective.model ? { model: `${effective.model.provider}/${effective.model.id}` } : {}),
+					thinking: effective.thinkingLevel,
+				};
+				replacement.contextInventory = inventory;
 			}
+			replacement.contextInventoryNoticeReason = undefined;
 			await this.notifyAgentMessage(
 				replacement,
 				formatReloadContextInventory(inventory),
@@ -2629,11 +2637,15 @@ export class PixAcpAgent {
 		if (isSubagentSessionPath(canonical)) throw new RequestError(ERROR_SERVER, "sub-agent session history is owned by its parent; a second writer is disabled");
 	}
 
-	/** Shared implementation of `session/load` (with replay) and `session/resume`. */
+	/** Shared runtime attachment for session/load, session/resume, and reload. */
 	private async loadOrResumeSession(
 		params: { sessionId: string; cwd: string },
 		client: ClientCaller,
-		options: { replay: boolean; activityOwner?: string },
+		options: {
+			replay: boolean;
+			activityOwner?: string | undefined;
+			reloadFrom?: Pick<PiSessionState, "model" | "thinkingLevel">;
+		},
 	): Promise<{ configOptions?: SessionConfigOption[]; _meta?: Record<string, unknown> }> {
 		const record = await this.sessionMap.get(params.sessionId);
 		if (!record?.piSessionPath) {
@@ -2652,6 +2664,7 @@ export class PixAcpAgent {
 			if (switched.cancelled) {
 				throw new RequestError(ERROR_SERVER, "session switch cancelled by an extension");
 			}
+			if (options.reloadFrom) await this.restoreReloadSelection(session, options.reloadFrom);
 		} catch (error) {
 			await this.teardownSession(session);
 			if (error instanceof RequestError) throw error;
@@ -2678,6 +2691,30 @@ export class PixAcpAgent {
 		const configOptions = await this.safeConfigOptions(session.pi);
 		this.scheduleAvailableCommands(session);
 		return configOptions ? { configOptions } : {};
+	}
+
+	private async restoreReloadSelection(session: AgentSessionState, previous: Pick<PiSessionState, "model" | "thinkingLevel">): Promise<void> {
+		const model = previous.model;
+		if (!model) return;
+		// Pi restores model and thinking from history only when it has messages.
+		// A fresh/named conversation can already have both selected in memory.
+		const effective = await session.pi.getState();
+		const modelChanged = effective.model?.provider !== model.provider || effective.model?.id !== model.id;
+		if (modelChanged) {
+			try {
+				await session.pi.setModel(model.provider, model.id);
+			} catch (error) {
+				const message = `/reload — could not restore model ${model.provider}/${model.id}.`;
+				this.options.logger.warn(`${message} ${stringifyUnknown(error)}`);
+				const fallback = effective.model ? ` Using ${effective.model.provider}/${effective.model.id}.` : "";
+				await this.notifyAgentMessage(session, message + fallback, "warning");
+				return;
+			}
+		}
+		// Changing models can also reset thinking; restore it after the model.
+		if (modelChanged || effective.thinkingLevel !== previous.thinkingLevel) {
+			await session.pi.setThinkingLevel(previous.thinkingLevel);
+		}
 	}
 
 	private async listSessions(params: ListSessionsRequest, client: ClientCaller): Promise<ListSessionsResponse> {

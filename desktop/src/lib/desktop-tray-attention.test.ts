@@ -185,6 +185,40 @@ describe("desktop tray unseen attention", () => {
     }
   });
 
+  it("attaches the project badge only to active attention and republishes on badge changes", async () => {
+    const publish = vi.fn(async (_attention: boolean, _icon?: string): Promise<void> => undefined);
+    let badge = "badge-1";
+    const projectBadge = vi.fn(async () => badge);
+    const attention = createDesktopTrayAttention({ isSessionVisible: () => false, publish, projectBadge });
+    attention.projectBadgeChanged();
+    await settle();
+    expect(publish).not.toHaveBeenCalled();
+    attention.mark("a");
+    await settle(); await settle();
+    expect(publish.mock.calls).toEqual([[true, "badge-1"]]);
+    badge = "badge-2";
+    attention.projectBadgeChanged();
+    await settle(); await settle();
+    expect(publish.mock.calls).toEqual([[true, "badge-1"], [true, "badge-2"]]);
+    attention.reset();
+    await settle(); await settle();
+    expect(publish.mock.calls.at(-1)).toEqual([false]);
+    expect(projectBadge).toHaveBeenCalledTimes(2);
+  });
+
+  it("publishes attention without a badge when rendering fails", async () => {
+    const publish = vi.fn(async (_attention: boolean, _icon?: string): Promise<void> => undefined);
+    const reportWarning = vi.fn();
+    const attention = createDesktopTrayAttention({
+      isSessionVisible: () => false, publish, reportWarning,
+      projectBadge: async () => { throw new Error("canvas"); },
+    });
+    attention.mark("a");
+    await settle(); await settle();
+    expect(publish.mock.calls).toEqual([[true]]);
+    expect(reportWarning).toHaveBeenCalledWith("tray:project-badge", expect.any(Error));
+  });
+
   it("uses the window-owned native command without notification permission or routing data", async () => {
     vi.stubGlobal("window", { crypto: globalThis.crypto, isTauri: true });
     vi.stubGlobal("isTauri", true);

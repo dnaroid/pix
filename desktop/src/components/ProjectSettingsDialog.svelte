@@ -4,11 +4,14 @@
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
   import X from "@lucide/svelte/icons/x";
   import ImageIcon from "@lucide/svelte/icons/image";
+  import Clipboard from "@lucide/svelte/icons/clipboard";
+  import Crop from "@lucide/svelte/icons/crop";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import Pipette from "@lucide/svelte/icons/pipette";
   import { vividColorFromImageUrl } from "../lib/project-logo-color";
   import { onDestroy, untrack } from "svelte";
   import { activateModalDialog } from "../lib/modal-dialog";
+  import { createDiagnosticLogger } from "../lib/diagnostic-logging";
   import { normalizeProjectColor } from "../lib/project-colors";
   import { projectAbbreviation, projectFolderHue, projectName } from "../lib/recent-projects";
   import {
@@ -17,7 +20,9 @@
     type ProjectIconImage,
     type ProjectSettingsDraft,
   } from "../lib/project-icon";
+  import { decodePastedProjectIcon, decodeProjectIcon, readClipboardProjectIcon, type ProjectIconCropSource } from "../lib/project-icon-crop";
   import ProjectFolderIcon from "./ProjectFolderIcon.svelte";
+  import ProjectIconCropDialog from "./ProjectIconCropDialog.svelte";
 
   let {
     workspace,
@@ -49,40 +54,85 @@
 
   let iconMode = $state<"initials" | "image">(untrack(() => icon ? "image" : "initials"));
   let draftIcon = $state<ProjectIconImage | undefined>(undefined);
-  let iconBusy = $state<"pick" | "generate" | null>(null);
+  type IconRequest = "pick" | "generate" | "paste" | "crop";
+  let iconBusy = $state<IconRequest | null>(null);
+  let crop = $state.raw<{ source: ProjectIconCropSource; original?: ProjectIconImage; invoker?: HTMLElement }>();
   let iconError = $state<string | null>(null);
   let iconPrompt = $state("");
+  const diagnostics = createDiagnosticLogger(() => ({ workspace }));
   const MAX_ICON_PROMPT_CHARS = 1000;
-  let iconRequest = 0;
+  const imageActionClass = "flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-xs hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60";
   let destroyed = false;
-  onDestroy(() => { destroyed = true; iconRequest += 1; });
+  onDestroy(() => { destroyed = true; crop?.source.dispose?.(); });
 
   const iconPreview = $derived(draftIcon ? projectIconDataUrl(draftIcon) : icon);
-  const shownIcon = $derived(iconMode === "image" ? iconPreview : undefined);
   const normalizedColor = $derived(normalizeProjectColor(draftColor));
   const previewColor = $derived(custom ? normalizedColor : undefined);
   const saveDisabled = $derived(
-    saving || iconBusy !== null || (custom && !normalizedColor) || (iconMode === "image" && !iconPreview),
+    saving || iconBusy !== null || !!crop || (custom && !normalizedColor) || (iconMode === "image" && !iconPreview),
   );
 
-  async function requestIcon(kind: "pick" | "generate"): Promise<void> {
-    if (iconBusy || saving) return;
-    const request = ++iconRequest;
+  function setDraftIcon(image: ProjectIconImage): void {
+    draftIcon = image;
+    iconMode = "image";
+  }
+
+  function closeCrop(): void {
+    crop?.source.dispose?.();
+    crop = undefined;
+  }
+
+  function applyCrop(image: ProjectIconImage): void {
+    setDraftIcon(image);
+    closeCrop();
+  }
+
+  function reportCropError(error: unknown): void {
+    diagnostics.warn("project-icon:crop-failed", error);
+  }
+
+  async function requestIcon(kind: IconRequest, invoker?: HTMLElement, pastedFile?: File): Promise<void> {
+    if (iconBusy || saving || crop) return;
     iconBusy = kind;
     iconError = null;
     try {
-      const image = kind === "pick" ? await onPickIcon() : await onGenerateIcon(iconPrompt.trim() || undefined);
-      if (destroyed || request !== iconRequest) return;
-      if (image) {
-        draftIcon = image;
-        iconMode = "image";
+      if (kind === "generate") {
+        const image = await onGenerateIcon(iconPrompt.trim() || undefined);
+        if (!destroyed) setDraftIcon(image);
+        return;
       }
+      let original: ProjectIconImage | undefined;
+      let source: ProjectIconCropSource;
+      if (kind === "pick") {
+        original = await onPickIcon();
+        if (!original || destroyed) return;
+        source = await decodeProjectIcon(original);
+      } else if (kind === "crop") {
+        if (!iconPreview) return;
+        source = await decodeProjectIcon(iconPreview);
+      } else {
+        source = pastedFile
+          ? await decodePastedProjectIcon(pastedFile)
+          : await readClipboardProjectIcon((failure) => diagnostics.warn("project-icon:clipboard-release-failed", failure));
+      }
+      if (destroyed) source.dispose?.();
+      else crop = { source, original, invoker };
     } catch (failure) {
-      if (destroyed || request !== iconRequest) return;
+      if (destroyed) return;
+      diagnostics.warn(`project-icon:${kind}-failed`, failure);
       iconError = failure instanceof Error ? failure.message : String(failure);
     } finally {
-      if (!destroyed && request === iconRequest) iconBusy = null;
+      if (!destroyed) iconBusy = null;
     }
+  }
+
+  function handlePaste(event: ClipboardEvent): void {
+    const image = Array.from(event.clipboardData?.files ?? []).find((file) => file.type.startsWith("image/"));
+    if (!image || iconBusy || saving || crop || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const invoker = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    void requestIcon("paste", invoker, image);
   }
 
   function iconChange(): ProjectIconChange {
@@ -147,9 +197,10 @@
   aria-label="Project settings"
   oncancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}
   onclick={(event) => { if (!saving && event.target === event.currentTarget) onClose(); }}
+  onpaste={handlePaste}
 >
-  <form class="w-[430px] max-w-[calc(100vw-40px)] overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-md" onsubmit={handleSubmit}>
-    <header class="flex h-10 items-center gap-2 border-b border-border bg-chrome px-3">
+  <form class="flex max-h-[calc(100vh-48px)] w-[430px] max-w-[calc(100vw-48px)] flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-md" onsubmit={handleSubmit}>
+    <header class="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-chrome px-3">
       <ProjectFolderIcon project={workspace} color={previewColor} class="h-4 w-4 shrink-0" />
       <strong class="min-w-0 flex-1 truncate text-xs font-semibold">Project settings</strong>
       <button
@@ -162,7 +213,7 @@
       ><X class="h-3.5 w-3.5" aria-hidden="true" /></button>
     </header>
 
-    <div class="space-y-4 p-4">
+    <div class="min-h-0 space-y-4 overflow-y-auto p-4">
       <div class="min-w-0">
         <div class="truncate text-xs font-medium">{projectName(workspace)}</div>
         <div class="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={workspace}>{workspace}</div>
@@ -200,7 +251,7 @@
             {:else}
               <ImageIcon class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             {/if}
-            <span class="min-w-0"><strong class="block text-xs font-medium">Image</strong><small class="block truncate text-xs text-muted-foreground">File or AI-generated</small></span>
+            <span class="min-w-0"><strong class="block text-xs font-medium">Image</strong><small class="block truncate text-xs text-muted-foreground">File, clipboard, or AI</small></span>
           </button>
         </div>
 
@@ -217,13 +268,27 @@
             </div>
             <div class="flex min-w-0 flex-1 flex-col gap-1.5">
               <button
-                class="flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+                class={imageActionClass}
                 type="button"
                 disabled={iconBusy !== null || saving}
-                onclick={() => void requestIcon("pick")}
+                onclick={(event) => void requestIcon("pick", event.currentTarget)}
               ><ImageIcon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Choose file…</button>
               <button
-                class="flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+                class={imageActionClass}
+                type="button"
+                disabled={iconBusy !== null || saving}
+                onclick={(event) => void requestIcon("paste", event.currentTarget)}
+              ><Clipboard class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Paste image…</button>
+              {#if iconPreview}
+                <button
+                  class={imageActionClass}
+                  type="button"
+                  disabled={iconBusy !== null || saving}
+                  onclick={(event) => void requestIcon("crop", event.currentTarget)}
+                ><Crop class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Crop image…</button>
+              {/if}
+              <button
+                class={imageActionClass}
                 type="button"
                 disabled={iconBusy !== null || saving}
                 onclick={() => void requestIcon("generate")}
@@ -236,6 +301,13 @@
               </button>
             </div>
           </div>
+          {#if iconPreview && iconBusy !== "generate"}
+            <div class="flex items-center gap-2 text-xs text-muted-foreground">
+              <span>Actual size (16 / 24 px)</span>
+              <img class="size-4 rounded-sm bg-chrome object-cover" src={iconPreview} alt="" />
+              <img class="size-6 rounded-sm bg-chrome object-cover" src={iconPreview} alt="" />
+            </div>
+          {/if}
           <label class="block">
             <span class="sr-only">Optional logo prompt</span>
             <textarea
@@ -249,8 +321,8 @@
             ></textarea>
           </label>
           <p class="text-xs leading-4 text-muted-foreground">AI generation sends the project name, your prompt, and the beginning of its README to OpenRouter. Saved as <span class="font-mono">.pi/project-icon.*</span>.</p>
-          {#if iconError}<p class="text-xs leading-4 text-tool-error">{iconError}</p>{/if}
         {/if}
+        {#if iconError}<p class="text-xs leading-4 text-tool-error" role="alert">{iconError}</p>{/if}
       </section>
 
       <section class="space-y-2" aria-labelledby="project-color-heading">
@@ -321,7 +393,7 @@
       {#if error}<p class="rounded-md border border-tool-error/30 bg-tool-error/5 px-2.5 py-2 text-xs leading-4 text-tool-error">{error}</p>{/if}
     </div>
 
-    <footer class="flex h-12 items-center justify-end gap-2 border-t border-border bg-chrome/60 px-3">
+    <footer class="flex h-12 shrink-0 items-center justify-end gap-2 border-t border-border bg-chrome/60 px-3">
       <button class={dialogCancelButtonClass} type="button" disabled={saving} onclick={onClose}>Cancel</button>
       <button class={dialogPrimaryButtonClass} type="submit" disabled={saveDisabled}>
         {#if saving}<RotateCw class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />{/if}
@@ -330,6 +402,20 @@
     </footer>
   </form>
 </dialog>
+
+{#if crop}
+  {@const { source, original, invoker } = crop}
+  <ProjectIconCropDialog
+    {source}
+    onApply={applyCrop}
+    onUseOriginal={original ? () => applyCrop(original) : undefined}
+    onClose={closeCrop}
+    restoreFocus={() => {
+      if (!destroyed) (invoker?.isConnected && invoker !== dialogElement ? invoker : closeButton)?.focus({ preventScroll: true });
+    }}
+    onError={reportCropError}
+  />
+{/if}
 
 <style>
   .project-logo-initials {

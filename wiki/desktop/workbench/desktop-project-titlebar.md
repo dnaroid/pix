@@ -159,7 +159,10 @@ without blocking desktop interactions.
   panel header no longer has a settings button.
 - Project settings has a `Logo` section with `Initials` and `Image` modes. In
   `Image` mode the user can `Choose file…` (native chooser owned by Rust; the
-  webview never passes arbitrary paths) or `Generate with AI`/`Generate another`
+  webview never passes arbitrary paths), `Paste image…` (reads the native
+  clipboard image; a standard paste event carrying an image inside the dialog
+  also opens the crop), `Crop image…` (re-frames the current stored, draft, or
+  generated image), or `Generate with AI`/`Generate another`
   with an optional free-text prompt (max 1000 characters). Generation calls
   OpenRouter chat completions with image modalities using `OPENROUTER_API_KEY` or
   the Pi auth `openrouter` key; the project name, user prompt, and the first
@@ -167,12 +170,21 @@ without blocking desktop interactions.
   The prompt puts final small-icon requirements after that context: a single
   bold silhouette occupying 80–90% of the canvas must remain recognizable at
   16–24 px, with a quiet solid neutral background by default (no default blue/
-  cyan tile or gradients). It preserves explicit subject and style preferences.
+  cyan tile or gradients), uses hard edges, broad solid shapes, and strong
+  light/dark value contrast, and requires a grayscale 16 px and 24 px downsample
+  check where important strokes and gaps are at least 2 px at 16 px. It preserves
+  explicit subject and style preferences.
   Text is omitted unless explicitly requested; then use only 1–2 large monogram
   characters as the main shape, never small labels. The model defaults to
   `google/gemini-2.5-flash-image` and can be overridden by
-  `desktop.projectIcon.model` in project or global `pix-desktop.jsonc`. Picked or
-  generated images are previews only; nothing is written until Save. Saving an
+  `desktop.projectIcon.model` in project or global `pix-desktop.jsonc`. Picked, pasted,
+  and cropped images open a centered square crop dialog first (`Use original`
+  is offered only for the file chooser). The dialog has drag-to-position on the
+  preview plus zoom, horizontal, and vertical range sliders, and shows 16 px and
+  24 px previews. `Apply crop` creates a PNG of at most 256 px in the draft only;
+  `Cancel` leaves the draft unchanged. Generated images are set as the draft
+  directly. Picked, pasted, and generated images are previews only; nothing is
+  written until Save. Saving an
   image writes the canonical file first, then updates `icon` in the workspace
   config via the same compare-and-swap path; saving `Initials` removes only the
   `icon` property. Pick/generate results arriving after the dialog closes or a

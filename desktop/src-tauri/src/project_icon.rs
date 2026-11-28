@@ -1,8 +1,7 @@
 //! Project logo images stored as canonical `.pi/project-icon.<ext>` files.
 //!
-//! Images enter Desktop only through Rust-owned paths: the native file chooser,
-//! AI generation, or a previously stored canonical project icon. The webview
-//! never supplies arbitrary filesystem paths to read or copy.
+//! Rust owns the file chooser, AI generation, and canonical icon storage. The
+//! webview may also submit cropped image bytes, never paths to read or copy.
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::Serialize;
@@ -204,7 +203,9 @@ The actual display size is only 16-24 px in a desktop titlebar. \
 Use one bold, immediately recognizable silhouette occupying 80-90% of the canvas, \
 with a small safe margin and thick solid shapes. Translate the project's purpose into a visual metaphor, \
 not a literal arrangement of labels or UI controls. Use flat vector-like design with at most \
-two foreground colors and strong foreground/background contrast. Choose a project-appropriate palette; \
+two foreground colors and strong light/dark value contrast (not just different hues). \
+Use crisp, hard edges, broad solid shapes, and generous negative-space gaps. \
+Choose a project-appropriate palette; \
 do not default to a blue or cyan background or a blue app tile. Prefer a quiet, solid neutral background \
 (light or dark) that lets the symbol dominate; use a colored background only when explicitly requested. \
 No gradients, fine detail, thin strokes, tiny inset symbols, frames, borders, rounded-corner masks, \
@@ -226,7 +227,10 @@ context only, never captions. By default render no text, letters, words, abbrevi
 (including language codes on arrows or keys). Only if the user explicitly requests lettering, \
 use a single large monogram of 1-2 characters as the main shape, filling 80-90% of the canvas; \
 never add small labels, subtitles, slogans, or a full project name. \
-The icon must remain recognizable at 16 px without reading anything. Return only the icon image.",
+Mentally downsample the square to 16x16 and 24x24 pixels and check it in grayscale. \
+The silhouette must read at a glance at both sizes: make important strokes and gaps at least \
+2 pixels wide at 16x16, and remove details that disappear or merge. Preserve the requested subject \
+and style only where they do not undermine legibility. Return only the icon image.",
     );
     prompt
 }
@@ -680,6 +684,10 @@ mod tests {
             assert!(prompt.contains("Only if the user explicitly requests lettering"));
             assert!(prompt.contains("1-2 characters as the main shape"));
             let final_requirements = prompt.find("Final small-icon requirements:").unwrap();
+            let final_prompt = &prompt[final_requirements..];
+            assert!(final_prompt.contains("16x16 and 24x24 pixels"));
+            assert!(final_prompt.contains("check it in grayscale"));
+            assert!(final_prompt.contains("2 pixels wide at 16x16"));
             assert!(final_requirements > prompt.find("# Language switcher").unwrap());
             if let Some(direction) = direction {
                 assert!(final_requirements > prompt.find(direction).unwrap());

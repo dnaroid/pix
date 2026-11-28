@@ -37,6 +37,7 @@ export function createDesktopStatusBarViewModel(options: {
   sessionSubagentSnapshot: () => StatusBarProps["sessionSubagentSnapshot"];
   sessionTodoSnapshot: () => StatusBarProps["sessionTodoSnapshot"];
   findSessionSkills?: StatusBarProps["findSessionSkills"];
+  sessionSkillPicker?: (sessionId: string) => StatusBarProps["sessionSkillPicker"];
   sessionNeedsInput: () => boolean;
   canClearTodos: () => boolean;
   clearSessionTodos: (sessionId: string) => Promise<boolean>;
@@ -124,10 +125,12 @@ export function createDesktopStatusBarViewModel(options: {
       && !options.draftSessionTabActive() && options.activeSessionRuntimeReady() && options.status() === "ready"
       && (!observerSnapshot || options.headsUp.state(sessionId)?.instanceId === observerSnapshot.instanceId);
 
+    const skillsSessionId = !draft && sessionId && !historyLoading ? sessionId : undefined;
     return {
       showSkeletons,
       findSessionSkills: options.findSessionSkills,
-      skillsSessionId: !draft && sessionId && !historyLoading ? sessionId : undefined,
+      sessionSkillPicker: skillsSessionId ? options.sessionSkillPicker?.(skillsSessionId) : undefined,
+      skillsSessionId,
       configOptions: displayConfigOptions,
       changingConfig,
       promptRunning,

@@ -31,6 +31,7 @@
     observer = null,
     backgroundJobs = null,
     findSessionSkills,
+    sessionSkillPicker,
     skillsSessionId,
     canConfigure,
     modelThinkingOpen,
@@ -80,6 +81,7 @@
     } | null;
     backgroundJobs?: import("svelte").ComponentProps<typeof BackgroundJobsStatus> | null;
     findSessionSkills?: import("../lib/session-skills").FindSessionSkills;
+    sessionSkillPicker?: import("../lib/session-skills").SessionSkillPicker;
     skillsSessionId?: string;
     canConfigure: boolean;
     modelThinkingOpen: boolean;
@@ -229,7 +231,7 @@
   {#key observer?.sessionId}
   {#if findSessionSkills && skillsSessionId}
     {#key skillsSessionId}
-      <SessionSkillsStatus sessionId={skillsSessionId} findSkills={findSessionSkills} />
+      <SessionSkillsStatus sessionId={skillsSessionId} findSkills={findSessionSkills} picker={sessionSkillPicker} />
     {/key}
   {/if}
   {#if observer}

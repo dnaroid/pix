@@ -31,6 +31,7 @@
     emptyLabel = "No matching tasks",
     popupMinWidth = 0,
     triggerClass = "",
+    nativeTooltips = true,
     leading,
   }: {
     value: string;
@@ -51,6 +52,7 @@
     emptyLabel?: string;
     popupMinWidth?: number;
     triggerClass?: string;
+    nativeTooltips?: boolean;
     leading?: Snippet;
   } = $props();
 
@@ -206,12 +208,13 @@
     aria-haspopup="listbox"
     aria-expanded={open}
     aria-controls={open ? optionsId : undefined}
-    title={triggerLabel}
+    title={nativeTooltips ? triggerLabel : undefined}
     disabled={disabled}
     onmousedown={(event) => {
       // WebKit does not focus a clicked button: the press would blur the popup's
       // search to document.body, focusout would close it, and click would reopen.
       if (open) event.preventDefault();
+      else trigger?.focus({ preventScroll: true });
     }}
     onclick={() => open ? close() : show()}
     onkeydown={(event) => {
@@ -277,7 +280,7 @@
             onclick={() => choose(option)}
           >
             {#if option.value === value}<Check class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />{:else}<span class="w-3.5 shrink-0" aria-hidden="true"></span>{/if}
-            <span class="min-w-0 flex-1 truncate" title={option.label}>{option.label}</span>
+            <span class="min-w-0 flex-1 truncate" title={nativeTooltips ? option.label : undefined}>{option.label}</span>
           </button>
         {:else}
           <p class={compactEmptyStateClass}>{emptyLabel}</p>

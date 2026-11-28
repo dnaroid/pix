@@ -2,12 +2,14 @@
   import GraduationCap from "@lucide/svelte/icons/graduation-cap";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import { onDestroy } from "svelte";
-  import type { FindSessionSkills, SessionSkillsResult } from "../lib/session-skills";
+  import type { FindSessionSkills, SessionSkillPicker, SessionSkillsResult } from "../lib/session-skills";
   import StatusBarPopover from "./StatusBarPopover.svelte";
+  import TaskFieldSelect from "./TaskFieldSelect.svelte";
 
-  let { sessionId, findSkills }: {
+  let { sessionId, findSkills, picker }: {
     sessionId: string;
     findSkills: FindSessionSkills;
+    picker?: SessionSkillPicker;
   } = $props();
   let result = $state<SessionSkillsResult>();
   let loading = $state(false);
@@ -24,7 +26,7 @@
   }
 </script>
 
-<StatusBarPopover label="Loaded skills" onOpen={() => { void search(); }}>
+<StatusBarPopover label="Session skills" onOpen={() => { void search(); }}>
   {#snippet trigger({ open, toggle, id })}
     <button
       class={[
@@ -32,7 +34,7 @@
         open && "bg-chrome-hover",
       ]}
       type="button"
-      aria-label="Loaded skills"
+      aria-label="Session skills"
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-controls={id}
@@ -43,6 +45,28 @@
   {/snippet}
 
   <div class="rounded-md border border-border bg-popover text-popover-foreground shadow-md">
+    {#if picker}
+      <div class="space-y-1.5 border-b border-border px-2.5 py-2">
+        <h2 class="text-xs font-semibold">Available skills</h2>
+        {#if picker.options.length}
+          <TaskFieldSelect
+            ariaLabel="Skill for next message"
+            value={picker.selected ?? ""}
+            options={picker.options}
+            onChange={picker.choose}
+            placeholder="Choose a skill…"
+            searchPlaceholder="Search skills…"
+            emptyLabel="No matching skills"
+            size="sm"
+            searchable
+            mono
+            nativeTooltips={false}
+          />
+        {:else}
+          <p class="text-xs text-muted-foreground">No skills available in this session.</p>
+        {/if}
+      </div>
+    {/if}
     <h2 class="border-b border-border px-2.5 py-1.5 text-xs font-semibold">Loaded skills</h2>
     {#if loading}
       <p class="flex items-center gap-1.5 px-2.5 py-1.5 text-muted-foreground" role="status">
