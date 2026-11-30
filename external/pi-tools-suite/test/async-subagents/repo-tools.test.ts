@@ -128,7 +128,6 @@ test("child project_search shares the parent schema and permits explicitly enabl
 
 test("native child search works without IDX when Code is explicitly enabled", async () => {
     const root = workspace();
-    enableAgentTools(root, "project_search");
     await writeSourcePolicy(root, "code", true);
     writeFileSync(join(root, "worker.ts"), "export const uniqueSemaphoreSignal = true;\n");
     const child = harness(root);

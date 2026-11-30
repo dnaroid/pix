@@ -8,5 +8,5 @@
     <label class="flex items-center gap-2"><input type="checkbox" checked={value[name] === true}
       onchange={event => value = { ...value, [name]: event.currentTarget.checked }} /> {name}</label>
   {/each}
-  <p class="text-muted-foreground">Include in the agent’s default tool list. Does not enable indexing.</p>
+  <p class="text-muted-foreground">Include in the agent’s default tool list. Does not enable indexing. project_search is available while any search source is enabled; wiki_conflicts while the project Wiki exists.</p>
 </fieldset>

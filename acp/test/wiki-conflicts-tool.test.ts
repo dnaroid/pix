@@ -23,18 +23,12 @@ function result(): KnowledgeCheckResult {
     uncertainties: [{ draft, existing: other, explanation: "Unclear scope." }], notices: [] };
 }
 
-async function optIn(root: string, enabled: boolean): Promise<void> {
-  await mkdir(join(root, ".pi"), { recursive: true });
-  await writeFile(join(root, ".pi", "workspace.jsonc"), JSON.stringify({ agentTools: { wiki_conflicts: enabled } }));
-}
-
 async function project(t: test.TestContext, withIndex = true): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "pix-wiki-conflicts-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, "wiki", "nested"), { recursive: true });
   if (withIndex) {
     await writeFile(join(root, "wiki", "index.md"), "# Index\n");
-    await optIn(root, true);
   }
   return root;
 }
@@ -106,33 +100,34 @@ test("the tool is deferred and requires an initialized Wiki at execution", async
   assert.deepEqual(JSON.parse(listed.content[0].text).summary.total, 0);
 });
 
-test("project opt-in gates both activation and execution", async (t) => {
+test("an initialized Wiki gates both activation and execution without a config key", async (t) => {
   const root = await project(t);
   let tool: any;
   const handlers: Function[] = [];
+  const sessionStarts: Function[] = [];
   let active = ["read", WIKI_CONFLICTS_TOOL];
   wikiConflictsExtension({
-    on: (event: string, handler: Function) => { if (event === "before_agent_start") handlers.push(handler); },
+    on: (event: string, handler: Function) => { if (event === "before_agent_start") handlers.push(handler); else if (event === "session_start") sessionStarts.push(handler); },
     registerTool: (definition: unknown) => { tool = definition; },
     getAllTools: () => [{ name: "read" }, tool],
     getActiveTools: () => active,
     setActiveTools: (names: string[]) => { active = names; },
   } as never);
   const start = () => Promise.all(handlers.map(handler => handler({}, { cwd: root })));
+  active = ["read"];
+  await Promise.all(sessionStarts.map(handler => handler({ reason: "reload" }, { cwd: root })));
+  assert.deepEqual(active, ["read", WIKI_CONFLICTS_TOOL], "session_start (startup/reload) activates before the first prompt");
   await start();
   assert.deepEqual(active, ["read", WIKI_CONFLICTS_TOOL]);
 
-  await optIn(root, false);
+  await rm(join(root, "wiki", "index.md"));
   await start();
   assert.deepEqual(active, ["read"]);
   const refused = await tool.execute("1", {}, undefined, undefined, { cwd: root });
   assert.equal(refused.isError, true);
-  assert.match(refused.content[0].text, /not enabled/u);
+  assert.match(refused.content[0].text, /not initialized/u);
 
-  await writeFile(join(root, ".pi", "workspace.jsonc"), "{ invalid");
-  await start();
-  assert.deepEqual(active, ["read"]);
-  await optIn(root, true);
+  await writeFile(join(root, "wiki", "index.md"), "# Index\n");
   await start();
   assert.deepEqual(active, ["read", WIKI_CONFLICTS_TOOL]);
 });

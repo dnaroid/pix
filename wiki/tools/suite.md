@@ -1094,7 +1094,7 @@ Every role also gets the tools-only `project_search` registration (deferred; sou
 Common spawn loads only the tools-only entrypoint, never setup/update commands
 or the full suite. Restricted/empty tool lists and exclusions keep private todo
 and `compress`; `project_search` stays in the CLI allowlist but is active and
-executable only when the child's project sets `agentTools.project_search`
+executable only when the child's project has at least one project search source enabled in `search.sources`
 (see [project search](../search/project-search-agent-tool.md)). Enabled sources
 and `patch:` then have the same consent, provider and cancellation safeguards as
 ordinary Pi. No implicit external-backend setup is attempted.

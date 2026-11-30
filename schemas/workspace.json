@@ -8,20 +8,13 @@
     "agentTools": {
       "type": "object",
       "properties": {
-        "project_search": {
-          "type": "boolean",
-          "default": false
-        },
         "project_tasks": {
-          "type": "boolean",
-          "default": false
-        },
-        "wiki_conflicts": {
           "type": "boolean",
           "default": false
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "Opt-in agent tools. project_search follows enabled search sources and wiki_conflicts an initialized Wiki; neither is configured here."
     },
     "search": {
       "type": "object",

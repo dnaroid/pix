@@ -11,7 +11,7 @@ async function workspace(run: (root: string, outside: string) => Promise<void>):
 	const outside = path.join(scratch, "outside.ts");
 	try {
 		await mkdir(path.join(root, ".pi"), { recursive: true });
-		await writeFile(path.join(root, ".pi", "workspace.jsonc"), JSON.stringify({ agentTools: { project_search: true, project_tasks: true } }));
+		await writeFile(path.join(root, ".pi", "workspace.jsonc"), JSON.stringify({ agentTools: { project_tasks: true }, search: { sources: { code: true } } }));
 		await writeFile(path.join(root, "test.ts"), "function hello() { return 42; }\n");
 		await writeFile(outside, "function secret() { return 1; }\n");
 		await symlink(outside, path.join(root, "linked.ts"));

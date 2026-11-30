@@ -1,5 +1,4 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { projectAgentTools } from "../search/source-policy.js";
 import { createLogger } from "../logging.js";
 import { initializedProjectWiki } from "../knowledge/wiki-findings-scan.js";
 import {
@@ -9,7 +8,7 @@ import {
 } from "./wiki-conflicts-actions.js";
 
 /**
- * Agent tool over saved Wiki contradiction reports. Loaded on demand; execution requires the project opt-in and an initialized Wiki.
+ * Agent tool over saved Wiki contradiction reports. Loaded on demand; active and executable only while the project Wiki is initialized.
  */
 
 export const WIKI_CONFLICTS_TOOL = "wiki_conflicts";
@@ -23,22 +22,25 @@ export interface WikiConflictsExtensionOptions {
 export function createWikiConflictsExtension(options: WikiConflictsExtensionOptions = {}) {
   return function wikiConflictsExtension(pi: ExtensionAPI): void {
     const log = createLogger();
-    // Suite modules gate project_search/project_tasks; this extension owns only its own tool.
+    // No config key: the tool follows the initialized project Wiki.
     const enabled = async (cwd: string): Promise<boolean> => {
       try {
-        return (await projectAgentTools(cwd)).includes(WIKI_CONFLICTS_TOOL) && Boolean(await initializedProjectWiki(cwd));
+        return Boolean(await initializedProjectWiki(cwd));
       } catch (error) {
-        log.warn(`Project wiki_conflicts selection unavailable: ${error instanceof Error ? error.message : String(error)}`, { module: "project-tools" });
+        log.warn(`Project Wiki for wiki_conflicts unavailable: ${error instanceof Error ? error.message : String(error)}`, { module: "project-tools" });
         return false;
       }
     };
-    pi.on("before_agent_start", async (_event, ctx) => {
+    // session_start covers startup and /reload so the loadout is right before the first prompt.
+    const sync = async (_event: unknown, ctx: { cwd: string }) => {
       const on = await enabled(ctx.cwd);
       const active = pi.getActiveTools();
       const registered = pi.getAllTools().some(tool => tool.name === WIKI_CONFLICTS_TOOL);
       if (on && registered && !active.includes(WIKI_CONFLICTS_TOOL)) pi.setActiveTools([...active, WIKI_CONFLICTS_TOOL]);
       else if (!on && active.includes(WIKI_CONFLICTS_TOOL)) pi.setActiveTools(active.filter(name => name !== WIKI_CONFLICTS_TOOL));
-    });
+    };
+    pi.on("session_start", sync);
+    pi.on("before_agent_start", sync);
     pi.registerTool({
       name: WIKI_CONFLICTS_TOOL,
       label: "Wiki conflicts",
@@ -73,9 +75,6 @@ export function createWikiConflictsExtension(options: WikiConflictsExtensionOpti
       },
       async execute(_id, params, signal, _update, ctx) {
         try {
-          if (!(await projectAgentTools(ctx.cwd)).includes(WIKI_CONFLICTS_TOOL)) {
-            throw new Error("wiki_conflicts is not enabled for this project. The user can enable it in Project Settings → Agent tools.");
-          }
           const request = parseWikiConflictsParams(params);
           const wiki = await initializedProjectWiki(ctx.cwd);
           if (!wiki) throw new Error("The project Wiki is not initialized.");

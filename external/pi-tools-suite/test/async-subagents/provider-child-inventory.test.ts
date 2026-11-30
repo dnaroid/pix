@@ -51,9 +51,9 @@ async function inventory(tools: string[] | undefined, indexed = false, extraArgs
 	mkdirSync(join(cwd, ".git"));
 	if (indexed) {
 		mkdirSync(join(cwd, ".indexer-cli"));
-		// Indexed fixtures also opt in to project_search; others prove the default-off gate.
+		// Indexed fixtures enable a search source (and so project_search); others prove the default-off gate.
 		mkdirSync(join(cwd, ".pi"));
-		writeFileSync(join(cwd, ".pi", "workspace.jsonc"), JSON.stringify({ agentTools: { project_search: true } }));
+		writeFileSync(join(cwd, ".pi", "workspace.jsonc"), JSON.stringify({ search: { sources: { code: true } } }));
 	}
 	writeFileSync(join(home, "fake-exit-code"), "0");
 	writeFileSync(join(agent, "settings.json"), JSON.stringify({ retry: { enabled: false },

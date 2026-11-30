@@ -911,11 +911,11 @@ under `.pi/artifacts/`, or to `WIKI_SMOKE_OUTPUT` when supplied by a test runner
 
 ACP RPC sessions load `acp/dist/extensions/wiki-conflicts.js` (source
 `acp/src/extensions/wiki-conflicts.ts`, path set in `acp/src/main.ts`). The tool
-is registered inactive and activated per run in `before_agent_start` only when `agentTools.wiki_conflicts` is `true` in `.pi/workspace.jsonc` (default `false`) and
-the project Wiki is initialized (`.pi/workspace.jsonc` config, default
-`wiki/index.md`, with an existing index file); otherwise it is removed from the
-active tools. Execution also refuses without the opt-in, so codemode or
-`tool_search` cannot bypass the gate. This extension gates only
+is registered inactive and activated in `session_start` (including `/reload`) and per run in `before_agent_start` only when the
+project Wiki is initialized (the index file from the `.pi/workspace.jsonc` Wiki config,
+default `wiki/index.md`, exists); otherwise it is removed from the active tools.
+There is no `agentTools` key for this tool. Execution re-checks initialization and
+refuses when the Wiki is not initialized, so codemode or `tool_search` cannot bypass the gate. This extension gates only
 `wiki_conflicts`; `project_search`/`project_tasks` are gated by their suite modules. It scans saved `pix:wiki-report` lines in Wiki Markdown pages
 (at most 5,000 pages, symlinks and dot entries skipped) through the same
 projection as the Conflicts tab (`acp/src/knowledge/findings.ts`). Actions

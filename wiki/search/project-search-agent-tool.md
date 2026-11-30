@@ -68,17 +68,27 @@ saved-name vectors and require a second Continue to populate them.
   No external index setup commands, RAG generation or writes
   to canonical task/session/Git data occur. Search-cache writes are limited
   to source-local caches. Tasks and public session messages also synchronize in the background.
-- Direct agent tools are opt-in per project through `agentTools` in
-  `.pi/workspace.jsonc`: `project_search`, `project_tasks` and `wiki_conflicts`
-  are boolean entries that each default to `false`. Desktop edits them in
-  onboarding and Project Settings. The gate has two parts: each tool's own
-  module adds or removes it from the active loadout in `before_agent_start`, and
-  `execute` rechecks the selection and refuses with a "not enabled for this
-  project" error. Deferred exposure alone is not a gate, because codemode
-  scripts and `tool_search` can reach deferred tools. Invalid configuration
-  fails closed and is logged. The suite gate lives in
-  `external/pi-tools-suite/src/lib/agent-tool-opt-in.ts`; it applies equally to
-  sub-agents and the headless tool API.
+- Project agent tool exposure has three gates; only `project_tasks` has an
+  `agentTools` key in `.pi/workspace.jsonc`:
+  - `project_search` is active and executable whenever at least one project
+    search source (`code`, `knowledge`, `sessions`, `tasks`, `commits`) is
+    enabled in `search.sources`. With none enabled it is refused and the
+    refusal points to the Desktop search panel. There is no config key.
+  - `wiki_conflicts` is active and executable whenever the project Wiki is
+    initialized (its index file exists). There is no config key.
+  - `project_tasks` is opt-in through `agentTools.project_tasks` (boolean,
+    default `false`). Desktop edits it in onboarding and Project Settings →
+    Agent tools, which shows only this toggle.
+  Each tool's gate adds or removes it from the active loadout in
+  `session_start` (startup, `/reload`, new, resume, fork) and again in
+  `before_agent_start`, and `execute` rechecks the gate and refuses when it is
+  closed. Deferred exposure alone is not a gate, because codemode scripts and
+  `tool_search` can reach deferred tools. Invalid configuration fails closed and
+  is logged. The gates live in
+  `external/pi-tools-suite/src/project-search/source-policy.mjs` (`projectAgentTools`),
+  `external/pi-tools-suite/src/lib/agent-tool-opt-in.ts`, and
+  `acp/src/extensions/wiki-conflicts.ts`; they apply equally to sub-agents and
+  the headless tool API.
 - Required `query` is a nonempty string of at most 2,048 characters.
   Project-local source selection is shared with Desktop through
   `.pi/workspace.jsonc` under `search.sources`. The optional map accepts boolean

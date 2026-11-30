@@ -156,9 +156,9 @@ sidecar-based test narratives describe the replaced implementation.
 
 ## Boundaries
 
-- The default is **read-only**: `read`, `ast_grep`, `project_search`,
-  `project_tasks` list/get (both only when the project opts in through
-  `agentTools`), `todo` list/get/export, and `subagents_catalog`.
+- The default is **read-only**: `read`, `ast_grep`, `project_search` (only while
+  a project search source is enabled), `project_tasks` list/get (only when
+  `agentTools.project_tasks` is `true`), `todo` list/get/export, and `subagents_catalog`.
   `readOnly: false` also enables original Pix `shell`, `apply_patch`,
   `ast_apply`, writable `todo`, and async `subagents`.
   Project task mutations require `projectTaskWrites: true` in the direct API.

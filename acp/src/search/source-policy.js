@@ -88,10 +88,14 @@ async function readProjectPolicy(root) {
     } finally { await handle.close(); }
   } catch { return { enabled: { ...OFF }, revision: "unavailable", error: "Search source policy unavailable; repair .pi/workspace.jsonc or retry" }; }
 }
-/** Read the opt-in tool loadout from the same bounded, validated workspace snapshot. */
+/** Project-gated suite tools from one bounded, validated workspace snapshot:
+ * project_search follows any enabled project search source; project_tasks needs `agentTools.project_tasks`. */
 export async function projectAgentTools(root) {
-  const config = getNodeValue(parseTree(await readWorkspaceConfig(root), [], { allowTrailingComma: true }));
-  return ["project_search", "project_tasks", "wiki_conflicts"].filter(name => config.agentTools?.[name] === true);
+  const current = await readProjectPolicy(root);
+  if (current.error) throw new Error(current.error);
+  const config = getNodeValue(parseTree(current.content, [], { allowTrailingComma: true }));
+  const searchable = PROJECT_SOURCES.some(source => current.enabled[source] === true);
+  return [...(searchable ? ["project_search"] : []), ...(config.agentTools?.project_tasks === true ? ["project_tasks"] : [])];
 }
 export async function sourceEnabled(root, source, revision) {
   const policy = await readSourcePolicy(root), expected = expectedRevision(root, revision);

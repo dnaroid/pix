@@ -4,8 +4,8 @@ import { Type } from "typebox";
 export const WorkspaceConfigSchema = Type.Object({
 	$schema: Type.Optional(Type.String({ description: "JSON Schema URL for editor validation and autocomplete." })),
 	agentTools: Type.Optional(Type.Object(Object.fromEntries(
-		["project_search", "project_tasks", "wiki_conflicts"].map(name => [name, Type.Optional(Type.Boolean({ default: false }))]),
-	), { additionalProperties: false })),
+		["project_tasks"].map(name => [name, Type.Optional(Type.Boolean({ default: false }))]),
+	), { additionalProperties: false, description: "Opt-in agent tools. project_search follows enabled search sources and wiki_conflicts an initialized Wiki; neither is configured here." })),
 	search: Type.Optional(Type.Object({
 		sources: Type.Optional(Type.Object(Object.fromEntries(
 			["code", "knowledge", "sessions", "tasks", "commits"].map(source => [source, Type.Optional(Type.Boolean())]),
