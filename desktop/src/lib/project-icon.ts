@@ -11,6 +11,7 @@ export type ProjectIconChange =
   | { readonly kind: "image"; readonly image: ProjectIconImage };
 
 export interface ProjectSettingsDraft {
+  readonly agentTools?: import("./project-agent-tools").AgentToolSelection;
   readonly color: string | undefined;
   readonly icon: ProjectIconChange;
 }

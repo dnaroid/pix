@@ -4,16 +4,21 @@
     onChange,
     disabled = false,
     ariaLabel,
+    compact = false,
   }: {
     value: boolean;
     onChange: (value: boolean) => void;
     disabled?: boolean;
     ariaLabel?: string;
+    compact?: boolean;
   } = $props();
 </script>
 
 <button
-  class="inline-flex h-7 min-w-20 items-center gap-2 rounded-md border border-input bg-panel-strong px-2 text-xs text-foreground hover:bg-panel-hover focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-40"
+  class={[
+    "inline-flex h-7 items-center gap-2 rounded-md border border-input bg-panel-strong px-2 text-xs text-foreground hover:bg-panel-hover focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-40",
+    !compact && "min-w-20",
+  ]}
   type="button"
   role="switch"
   aria-label={ariaLabel}
@@ -30,5 +35,5 @@
       value ? "left-3" : "left-0.5",
     ]}></span>
   </span>
-  <span>{value ? "On" : "Off"}</span>
+  {#if !compact}<span>{value ? "On" : "Off"}</span>{/if}
 </button>

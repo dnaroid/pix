@@ -16,7 +16,6 @@ import type {
   SetSessionConfigOptionResponse,
 } from "@agentclientprotocol/sdk";
 import type { BtwCommand, BtwState } from "../../../acp/src/btw/contract";
-import { TASK_RUN_METHOD, TASK_RUN_CANCEL_METHOD, parseTaskRunRequest, parseTaskRunResponse } from "../../../acp/src/acp/task-run-contract";
 import {
   PIX_SESSION_STATE_METHOD,
   parseSessionStateNotification,
@@ -25,6 +24,7 @@ import type { RegistryActionRequest, RegistryDiff, RegistryDiffTarget, RegistryR
 import type { PlanLaunches, PlanLaunchesRequest } from "../../../acp/src/acp/plan-launches-contract";
 import {
   PIX_SUPERVISOR_START_METHOD,
+  PIX_SUPERVISOR_START_CANCEL_METHOD,
   PIX_SUPERVISOR_CLOSE_TAB_METHOD,
   parseSupervisorStartRequest,
   parseSupervisorStartResponse,
@@ -599,7 +599,7 @@ export class AcpClient {
   }
 
   private handleNotification(method: string, params: unknown): void {
-    if (method === TASK_RUN_CANCEL_METHOD && isRecord(params) && typeof params.requestId === "string") {
+    if (method === PIX_SUPERVISOR_START_CANCEL_METHOD && isRecord(params) && typeof params.requestId === "string") {
       this.taskRuns.get(params.requestId)?.abort();
       return;
     }
@@ -657,11 +657,6 @@ export class AcpClient {
   }
 
   private async handleIncomingRequest(method: string, params: unknown): Promise<unknown> {
-    if (method === TASK_RUN_METHOD && this.handlers.onTaskRun) {
-      const request = parseTaskRunRequest(params);
-      const run = this.handlers.onTaskRun;
-      return this.trackLaunch(request.requestId, async (signal) => parseTaskRunResponse(await run(request, signal), request.op === "models"));
-    }
     if (method === PIX_SUPERVISOR_START_METHOD && this.handlers.onSupervisorStart) {
       const request = parseSupervisorStartRequest(params);
       const start = this.handlers.onSupervisorStart;
@@ -678,9 +673,9 @@ export class AcpClient {
     return this.handlers.onElicitation(params as CreateElicitationRequest);
   }
 
-  /** Agent launches share one id space: `pix/tasks/run_cancel` aborts either kind. */
+  /** Supervisor launches are cancelled by requestId via `pix/supervisor/start_cancel`. */
   private async trackLaunch<T>(requestId: string, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    if (this.taskRuns.has(requestId)) throw new Error("Duplicate task launch request");
+    if (this.taskRuns.has(requestId)) throw new Error("Duplicate supervisor launch request");
     const controller = new AbortController();
     this.taskRuns.set(requestId, controller);
     try { return await run(controller.signal); }

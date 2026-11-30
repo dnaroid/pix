@@ -5,6 +5,24 @@
       "type": "string",
       "description": "JSON Schema URL for editor validation and autocomplete."
     },
+    "agentTools": {
+      "type": "object",
+      "properties": {
+        "project_search": {
+          "type": "boolean",
+          "default": false
+        },
+        "project_tasks": {
+          "type": "boolean",
+          "default": false
+        },
+        "wiki_conflicts": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
     "search": {
       "type": "object",
       "properties": {
@@ -28,7 +46,7 @@
             }
           },
           "additionalProperties": false,
-          "description": "Project search/index sources. Code defaults on; other project sources default off. Settings is global."
+          "description": "Project search/index sources. All project sources default off. Settings is global."
         },
         "revision": {
           "type": "string",

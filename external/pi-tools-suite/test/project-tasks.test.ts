@@ -8,6 +8,7 @@ import { runProjectTasks, parseProjectTasksParams } from "../src/project-tasks/e
 import { attachTaskFile } from "../src/project-tasks/attachments.js";
 import { TASK_COMMAND_USAGE, parseTaskCommand } from "../src/project-tasks/commands.js";
 import { safeSqliteSidecarNlink, transaction, withTaskDatabase } from "../src/project-tasks/storage.js";
+import { enableAgentTools } from "./support/search-sources.js";
 import { removeDirsWithRetry, unlinkWithRetry } from "./support/fs-retry.js";
 import { MODULES } from "../src/index.js";
 import type { ProjectTask } from "../src/project-tasks/schema.js";
@@ -40,55 +41,60 @@ async function rows(root: string): Promise<unknown> {
 }
 
 describe("project_tasks SQLite-only storage", () => {
-  test("run and models delegate to Desktop without mutating SQLite and fail closed in other hosts", async () => {
+  test("run and models are not tool operations and never mutate SQLite", async () => {
     const root = await fixture([task()]);
+    enableAgentTools(root, "project_tasks");
     const before = await rows(root);
-    const key = Symbol.for("pix.project-tasks.run");
-    const previous = (globalThis as any)[key];
     let tool: any;
-    registerProjectTasks({ registerTool: (definition: any) => { tool = definition; }, registerCommand() {} } as any);
+    registerProjectTasks({ registerTool: (definition: any) => { tool = definition; }, registerCommand() {}, on() {} } as any);
+    expect(tool.exposure).toBe("deferred");
+    expect(tool.parameters.properties.op.enum).toEqual(["list", "get", "update", "create"]);
     const ctx = { cwd: root, sessionManager: { getSessionId: () => "owner" } };
+    for (const op of ["run", "models"]) {
+      expect((await tool.execute("r", { op, id: "A" }, undefined, undefined, ctx)).isError).toBe(true);
+      expect(() => parseProjectTasksParams({ op, id: "A" })).toThrow();
+    }
+    expect(() => parseProjectTasksParams({ op: "update", id: "A", modelRef: "provider/favorite" })).toThrow();
+    expect(await rows(root)).toEqual(before);
+  });
+  test("a Desktop task launch session may only read and finish its own task without project opt-in", async () => {
+    const root = await fixture([{ ...task("A"), sessionId: "desktop-A" }, { ...task("B"), sessionId: "desktop-B" }]);
+    let tool: any;
+    const handlers: Record<string, any> = {};
+    let active = ["read"];
+    registerProjectTasks({ registerTool: (definition: any) => { tool = definition; }, registerCommand() {},
+      on: (name: string, handler: any) => { handlers[name] = handler; },
+      getActiveTools: () => active, getAllTools: () => [{ name: "project_tasks" }],
+      setActiveTools: (next: string[]) => { active = next; } } as any);
+    const ctx = { cwd: root, sessionManager: { getSessionId: () => "owner" } };
+    const previous = process.env.PIX_ACP_SESSION_ID;
+    const previousAgentDir = process.env.PI_SUBAGENT_AGENT_DIR;
+    delete process.env.PI_SUBAGENT_AGENT_DIR;
     try {
-      delete (globalThis as any)[key];
-      expect((await tool.execute("r", { op: "run", id: "A" }, undefined, undefined, ctx)).isError).toBe(true);
-      const calls: unknown[] = [];
-      (globalThis as any)[key] = async (...args: unknown[]) => { calls.push(args); return { sessionId: "child", outcome: "started" }; };
-      const controller = new AbortController();
-      const result = await tool.execute("r", { op: "run", id: "A" }, controller.signal, undefined, ctx);
-      expect(result.details).toEqual({ op: "run", id: "A", sessionId: "child", outcome: "started" });
-      expect(calls).toEqual([[{ taskId: "A", sessionId: "owner" }, controller.signal]]);
-      const chosen = await tool.execute("r", { op: "run", id: "A", modelRef: "provider/favorite:high" }, undefined, undefined, ctx);
-      expect(chosen.isError).not.toBe(true);
-      expect(calls[1]).toEqual([{ taskId: "A", sessionId: "owner", modelRef: "provider/favorite:high" }, undefined]);
-      controller.abort();
-      expect((await tool.execute("r", { op: "run", id: "A" }, controller.signal, undefined, ctx)).isError).toBe(true);
-      expect(calls).toHaveLength(2);
-      const previousAgentDir = process.env.PI_SUBAGENT_AGENT_DIR;
-      try {
-        process.env.PI_SUBAGENT_AGENT_DIR = "/subagent";
-        const denied = await tool.execute("r", { op: "run", id: "A" }, undefined, undefined, ctx);
-        expect(denied.isError).toBe(true);
-        expect(calls).toHaveLength(2);
-      } finally {
-        if (previousAgentDir === undefined) delete process.env.PI_SUBAGENT_AGENT_DIR;
-        else process.env.PI_SUBAGENT_AGENT_DIR = previousAgentDir;
+      delete process.env.PIX_ACP_SESSION_ID;
+      expect((await tool.execute("r", { op: "get", id: "A" }, undefined, undefined, ctx)).details.disabled).toBe(true);
+      await handlers.before_agent_start({}, ctx);
+      expect(active).toEqual(["read"]);
+
+      process.env.PIX_ACP_SESSION_ID = "desktop-A";
+      await handlers.before_agent_start({}, ctx);
+      expect(active).toEqual(["read", "project_tasks"]);
+      expect((await tool.execute("r", { op: "get", id: "A" }, undefined, undefined, ctx)).details.task.id).toBe("A");
+      for (const denied of [{ op: "list" }, { op: "get", id: "B" }, { op: "update", id: "B", status: "done" },
+        { op: "update", id: "A", status: "todo" }, { op: "update", id: "A", status: "done", title: "x" },
+        { op: "create", type: "idea", title: "new" }, { op: "run", id: "A" }]) {
+        expect((await tool.execute("r", denied, undefined, undefined, ctx)).details.launchedTaskId).toBe("A");
       }
-      const models = { models: [{ modelRef: "provider/favorite", name: "Favorite", thinkingLevels: ["off", "high"] }] };
-      (globalThis as any)[key] = async (request: unknown) => { expect(request).toEqual({ op: "models", sessionId: "owner" }); return models; };
-      expect((await tool.execute("m", { op: "models" }, undefined, undefined, ctx)).details).toEqual({ op: "models", ...models });
-      for (const bad of [{ op: "run" }, { op: "run", id: "A", status: "in-progress" }, { op: "run", id: "A", title: "override" },
-        { op: "run", id: "A", modelRef: " " }, { op: "run", id: "A", modelRef: 42 },
-        { op: "models", id: "A" }, { op: "models", modelRef: "provider/favorite" },
-        { op: "update", id: "A", modelRef: "provider/favorite" }, { op: "create", type: "idea", title: "Task", modelRef: "provider/favorite" }]) {
-        expect(() => parseProjectTasksParams(bad)).toThrow();
-      }
-      await expect(runProjectTasks(root, { op: "run", id: "A" })).rejects.toThrow("host");
-      await expect(runProjectTasks(root, { op: "models" })).rejects.toThrow("host");
-      delete (globalThis as any)[key];
-      expect((await tool.execute("m", { op: "models" }, undefined, undefined, ctx)).isError).toBe(true);
-      expect(await rows(root)).toEqual(before);
+      const done = await tool.execute("r", { op: "update", id: "A", status: "done" }, undefined, undefined, ctx);
+      expect(done.details.task.status).toBe("done");
+
+      process.env.PI_SUBAGENT_AGENT_DIR = "/subagent";
+      expect((await tool.execute("r", { op: "get", id: "A" }, undefined, undefined, ctx)).details.disabled).toBe(true);
+      await handlers.before_agent_start({}, ctx);
+      expect(active).toEqual(["read"]);
     } finally {
-      if (previous) (globalThis as any)[key] = previous; else delete (globalThis as any)[key];
+      if (previous === undefined) delete process.env.PIX_ACP_SESSION_ID; else process.env.PIX_ACP_SESSION_ID = previous;
+      if (previousAgentDir === undefined) delete process.env.PI_SUBAGENT_AGENT_DIR; else process.env.PI_SUBAGENT_AGENT_DIR = previousAgentDir;
     }
   });
   test("accepts an already-unlinked SQLite WAL/SHM inode but still rejects actual hard-linked sidecars", async () => {
@@ -229,11 +235,13 @@ describe("project_tasks SQLite-only storage", () => {
 
   test("slash commands are user-only and agent tool has no deletion", async () => {
     const root = await fixture([task()]);
+    enableAgentTools(root, "project_tasks");
     const commands = new Map<string, any>();
     let tool: any;
     registerProjectTasks({
       registerTool: (definition: any) => { tool = definition; },
       registerCommand: (name: string, definition: any) => commands.set(name, definition),
+      on() {},
     } as any);
     const notices: Array<{ text: string; level: string }> = [];
     const ctx = { cwd: root, ui: { notify: (text: string, level: string) => notices.push({ text, level }) } };

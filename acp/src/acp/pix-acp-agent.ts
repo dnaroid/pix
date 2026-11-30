@@ -53,14 +53,13 @@ import { copyFile, mkdir, readFile, realpath, rename, rm, stat, writeFile } from
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setText as copyTextToClipboard } from "@mariozechner/clipboard";
-import { TASK_RUN_METHOD, TASK_RUN_CANCEL_METHOD, type TaskRunRequest, type TaskRunResponse } from "./task-run-contract.js";
-import { forwardTaskRun } from "./task-run-bridge.js";
 import { PIX_PLAN_LAUNCHES_METHOD, parsePlanLaunchesRequest, type PlanLaunchesRequest } from "./plan-launches-contract.js";
 import { createPlanLaunchesStore, type PlanLaunchesStore } from "./plan-launches-store.js";
 import {
 	PIX_SUPERVISOR_HANDOVER_METHOD,
 	PIX_SUPERVISOR_MANDATE_METHOD,
 	PIX_SUPERVISOR_START_METHOD,
+	PIX_SUPERVISOR_START_CANCEL_METHOD,
 	PIX_SUPERVISOR_CLOSE_TAB_METHOD,
 	SUPERVISOR_WORKER_PREAMBLE,
 	SUPERVISOR_DIGEST_ID_PREFIX,
@@ -430,8 +429,7 @@ type ClientCaller = {
 	notify(method: typeof PIX_QUEUE_CONSUMED_METHOD, params: DesktopQueueConsumedNotification): Promise<void>;
 	notify(method: typeof PIX_FORK_READY_METHOD, params: DesktopForkReadyNotification): Promise<void>;
 	request(method: "elicitation/create", params: CreateElicitationRequest): Promise<CreateElicitationResponse>;
-  request(method: typeof TASK_RUN_METHOD, params: TaskRunRequest): Promise<TaskRunResponse>;
-  notify(method: typeof TASK_RUN_CANCEL_METHOD, params: { requestId: string }): Promise<void>;
+	notify(method: typeof PIX_SUPERVISOR_START_CANCEL_METHOD, params: { requestId: string }): Promise<void>;
 	request(method: typeof PIX_SUPERVISOR_START_METHOD, params: SupervisorStartRequest): Promise<SupervisorStartResponse>;
 	request(method: typeof PIX_SUPERVISOR_CLOSE_TAB_METHOD, params: SupervisorCloseTabRequest): Promise<SupervisorCloseTabResponse>;
 };
@@ -2958,7 +2956,7 @@ export class PixAcpAgent {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const timeout = new Promise<never>((_resolve, reject) => {
 			timer = setTimeout(() => {
-				void supervisor.client.notify(TASK_RUN_CANCEL_METHOD, { requestId: request.requestId }).catch(() => undefined);
+				void supervisor.client.notify(PIX_SUPERVISOR_START_CANCEL_METHOD, { requestId: request.requestId }).catch(() => undefined);
 				reject(new Error("Desktop did not start the session in time; check status before retrying"));
 			}, SUPERVISOR_LAUNCH_TIMEOUT_MS);
 			timer.unref?.();
@@ -3370,6 +3368,8 @@ export class PixAcpAgent {
 			...(supervisorExtension ? { args: [...(startup.args ?? []), "--extension", supervisorExtension] } : {}),
 			env: {
 				...startup.env,
+				// Lets a Desktop task launch's own session finish its task without project opt-in.
+				PIX_ACP_SESSION_ID: acpSessionId,
 				...(privateAgentsPath ? { PIX_PROJECT_AGENTS_FILE: privateAgentsPath } : {}),
 				...(supervisorExtension ? { PIX_SUPERVISOR_BRIDGE: "1" } : {}),
 			},
@@ -3622,19 +3622,9 @@ export class PixAcpAgent {
 	}
 
 	private onPiEvent(session: AgentSessionState, event: PiEvent): void {
-    // A retiring runtime still owns cancellation of its random request ids.
-    if (event.type === "pix_task_run_cancel") {
-      void session.client.notify(TASK_RUN_CANCEL_METHOD, { requestId: event.requestId })
-        .catch(() => this.options.logger.warn("task launch cancellation delivery failed"));
-      return;
-    }
 		// A replaced process may still flush events while it is stopping. Never
 		// route those events into the newer process registered under the same id.
 		if (this.sessions.get(session.acpSessionId) !== session) return;
-    if (event.type === "pix_task_run_request") {
-      void forwardTaskRun(session, event, () => this.sessions.get(session.acpSessionId) === session, this.options.logger);
-      return;
-    }
 		if (event.type === "pix_supervisor_request") {
 			const current = () => !this.disposed && this.sessions.get(session.acpSessionId) === session;
 			void forwardSupervisorRequest(session, event, (cwd, caller, request) => this.supervisor.handle(cwd, caller, request, current),

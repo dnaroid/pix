@@ -1,4 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { projectAgentTools } from "../search/source-policy.js";
+import { createLogger } from "../logging.js";
 import { initializedProjectWiki } from "../knowledge/wiki-findings-scan.js";
 import {
   ACTIONS, DECIDE_VERDICTS, DEFAULT_LIMIT, KINDS, MAX_IDS, MAX_LIMIT, MIN_ID_PREFIX, STATUSES,
@@ -7,8 +9,7 @@ import {
 } from "./wiki-conflicts-actions.js";
 
 /**
- * Agent tool over saved Wiki contradiction reports. It is active only for runs
- * whose project has an initialized Wiki; activation is re-evaluated every run.
+ * Agent tool over saved Wiki contradiction reports. Loaded on demand; execution requires the project opt-in and an initialized Wiki.
  */
 
 export const WIKI_CONFLICTS_TOOL = "wiki_conflicts";
@@ -19,12 +20,25 @@ export interface WikiConflictsExtensionOptions {
   readonly check?: () => Promise<WikiPageCheck>;
 }
 
-async function wikiReady(cwd: string): Promise<boolean> {
-  try { return !!await initializedProjectWiki(cwd); } catch { return false; }
-}
-
 export function createWikiConflictsExtension(options: WikiConflictsExtensionOptions = {}) {
   return function wikiConflictsExtension(pi: ExtensionAPI): void {
+    const log = createLogger();
+    // Suite modules gate project_search/project_tasks; this extension owns only its own tool.
+    const enabled = async (cwd: string): Promise<boolean> => {
+      try {
+        return (await projectAgentTools(cwd)).includes(WIKI_CONFLICTS_TOOL) && Boolean(await initializedProjectWiki(cwd));
+      } catch (error) {
+        log.warn(`Project wiki_conflicts selection unavailable: ${error instanceof Error ? error.message : String(error)}`, { module: "project-tools" });
+        return false;
+      }
+    };
+    pi.on("before_agent_start", async (_event, ctx) => {
+      const on = await enabled(ctx.cwd);
+      const active = pi.getActiveTools();
+      const registered = pi.getAllTools().some(tool => tool.name === WIKI_CONFLICTS_TOOL);
+      if (on && registered && !active.includes(WIKI_CONFLICTS_TOOL)) pi.setActiveTools([...active, WIKI_CONFLICTS_TOOL]);
+      else if (!on && active.includes(WIKI_CONFLICTS_TOOL)) pi.setActiveTools(active.filter(name => name !== WIKI_CONFLICTS_TOOL));
+    });
     pi.registerTool({
       name: WIKI_CONFLICTS_TOOL,
       label: "Wiki conflicts",
@@ -41,7 +55,7 @@ export function createWikiConflictsExtension(options: WikiConflictsExtensionOpti
         "wiki_conflicts decide: record side-a/side-b/different-scope only after the fix is actually written; false-positive and deferred only on the user's explicit decision.",
         "wiki_conflicts recheck: costs a model call per page; use it once after finishing a page's fixes, not after every edit. A fix is confirmed only when the recheck no longer reports the finding.",
       ],
-      defaultActive: false,
+      exposure: "deferred",
       parameters: {
         type: "object",
         properties: {
@@ -59,6 +73,9 @@ export function createWikiConflictsExtension(options: WikiConflictsExtensionOpti
       },
       async execute(_id, params, signal, _update, ctx) {
         try {
+          if (!(await projectAgentTools(ctx.cwd)).includes(WIKI_CONFLICTS_TOOL)) {
+            throw new Error("wiki_conflicts is not enabled for this project. The user can enable it in Project Settings → Agent tools.");
+          }
           const request = parseWikiConflictsParams(params);
           const wiki = await initializedProjectWiki(ctx.cwd);
           if (!wiki) throw new Error("The project Wiki is not initialized.");
@@ -74,14 +91,6 @@ export function createWikiConflictsExtension(options: WikiConflictsExtensionOpti
       },
     });
 
-    // Re-evaluated every run: the Wiki can be initialized or removed while a session is open.
-    pi.on("before_agent_start", async (event) => {
-      const ready = await wikiReady(event.systemPromptOptions.cwd);
-      const active = pi.getActiveTools();
-      const has = active.includes(WIKI_CONFLICTS_TOOL);
-      if (ready && !has) pi.setActiveTools([...active, WIKI_CONFLICTS_TOOL]);
-      else if (!ready && has) pi.setActiveTools(active.filter(name => name !== WIKI_CONFLICTS_TOOL));
-    });
   };
 }
 

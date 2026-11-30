@@ -55,13 +55,15 @@ impl ProjectFileSearchState {
     }
 
     pub(crate) fn destroyed(&self, label: &str) {
-        let removed = self
-            .windows
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(label);
-        if let Some(latest) = removed {
-            latest.fetch_add(1, Ordering::SeqCst);
+        for lane in [label.to_owned(), search_lane(label, Some(true))] {
+            let removed = self
+                .windows
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(&lane);
+            if let Some(latest) = removed {
+                latest.fetch_add(1, Ordering::SeqCst);
+            }
         }
     }
 }
@@ -77,16 +79,31 @@ impl SearchTicket {
     }
 }
 
+fn search_lane(label: &str, global: Option<bool>) -> String {
+    if global == Some(true) {
+        format!("{label}:global")
+    } else {
+        label.to_owned()
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn search_project_files(
     window: tauri::Window,
     state: tauri::State<'_, ProjectFileSearchState>,
     workspace: String,
     query: String,
+    global_search: Option<bool>,
 ) -> Result<Vec<ProjectSearchMatch>, String> {
-    let ticket = state.begin(window.label());
+    let label = window.label();
+    let ticket = state.begin(&search_lane(label, global_search));
     run_blocking(move || {
-        search_project_files_with(Path::new(&workspace), &query, &|| ticket.superseded())
+        search_project_files_with(
+            Path::new(&workspace),
+            &query,
+            global_search == Some(true),
+            &|| ticket.superseded(),
+        )
     })
     .await
 }
@@ -95,8 +112,9 @@ pub(crate) async fn search_project_files(
 pub(crate) fn cancel_search_project_files(
     window: tauri::Window,
     state: tauri::State<'_, ProjectFileSearchState>,
+    global_search: Option<bool>,
 ) {
-    state.cancel(window.label());
+    state.cancel(&search_lane(window.label(), global_search));
 }
 
 #[cfg(test)]
@@ -104,12 +122,13 @@ pub(crate) fn search_project_files_from(
     workspace: &Path,
     query: &str,
 ) -> Result<Vec<ProjectSearchMatch>, String> {
-    search_project_files_with(workspace, query, &|| false)
+    search_project_files_with(workspace, query, false, &|| false)
 }
 
 fn search_project_files_with(
     workspace: &Path,
     query: &str,
+    global: bool,
     superseded: &dyn Fn() -> bool,
 ) -> Result<Vec<ProjectSearchMatch>, String> {
     let query = query.trim();
@@ -124,7 +143,48 @@ fn search_project_files_with(
         files_scanned: 0,
         results: Vec::new(),
     };
-    walk.directory(&root)?;
+    if global {
+        for entry in ignore::WalkBuilder::new(&root)
+            .hidden(false)
+            .require_git(false)
+            .git_global(false)
+            .follow_links(false)
+            .sort_by_file_path(|a, b| a.cmp(b))
+            .filter_entry(|e| {
+                e.depth() == 0
+                    || !matches!(
+                        e.file_name().to_str(),
+                        Some(
+                            ".git"
+                                | ".pi"
+                                | ".DS_Store"
+                                | "node_modules"
+                                | "target"
+                                | "dist"
+                                | "build"
+                                | "coverage"
+                                | ".next"
+                                | ".svelte-kit"
+                        )
+                    )
+            })
+            .build()
+        {
+            if superseded() {
+                return Err(SUPERSEDED.to_owned());
+            }
+            if walk.exhausted() {
+                break;
+            }
+            if let Ok(entry) = entry {
+                if entry.file_type().is_some_and(|t| t.is_file()) {
+                    walk.file(entry.path())?;
+                }
+            }
+        }
+    } else {
+        walk.directory(&root)?;
+    }
     Ok(walk.results)
 }
 
@@ -199,15 +259,14 @@ impl SearchWalk<'_> {
             if (self.superseded)() {
                 return Err(SUPERSEDED.to_owned());
             }
-            self.file(&entry)?;
+            self.file(&entry.path())?;
         }
         Ok(())
     }
 
-    fn file(&mut self, entry: &fs::DirEntry) -> Result<(), String> {
+    fn file(&mut self, path: &Path) -> Result<(), String> {
         self.files_scanned += 1;
-        let relative = entry
-            .path()
+        let relative = path
             .strip_prefix(self.root)
             .map_err(|_| "project search path resolves outside the workspace".to_owned())?
             .to_string_lossy()
@@ -224,13 +283,13 @@ impl SearchWalk<'_> {
             }
         }
 
-        let Ok(metadata) = entry.metadata() else {
+        let Ok(metadata) = path.metadata() else {
             return Ok(());
         };
         if metadata.len() > MAX_PROJECT_SEARCH_FILE_BYTES {
             return Ok(());
         }
-        let Ok(bytes) = fs::read(entry.path()) else {
+        let Ok(bytes) = fs::read(path) else {
             return Ok(());
         };
         let Ok(content) = String::from_utf8(bytes) else {
@@ -297,13 +356,32 @@ mod tests {
                 .expect("write file");
         }
         let checks = Cell::new(0usize);
-        let result = search_project_files_with(&workspace, "needle", &|| {
+        let result = search_project_files_with(&workspace, "needle", false, &|| {
             checks.set(checks.get() + 1);
             checks.get() > 3
         });
         assert_eq!(result, Err(SUPERSEDED.to_owned()));
         assert!(checks.get() < 10, "walk kept scanning after supersession");
         fs::remove_dir_all(workspace).expect("remove temporary workspace");
+    }
+
+    #[test]
+    fn global_search_finds_paths_and_lines_without_indexing_ignored_files() {
+        let root = temporary_workspace("global");
+        fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
+        fs::write(root.join("needle.txt"), "").unwrap();
+        fs::write(root.join("content.txt"), "first\nneedle").unwrap();
+        fs::write(root.join("ignored.txt"), "needle").unwrap();
+        let hits = search_project_files_with(&root, "needle", true, &|| false).unwrap();
+        assert_eq!(hits.len(), 2);
+        assert!(hits
+            .iter()
+            .any(|h| h.path == "needle.txt" && h.line.is_none()));
+        assert!(hits
+            .iter()
+            .any(|h| h.path == "content.txt" && h.line == Some(2)));
+        assert!(!root.join(".pi").exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

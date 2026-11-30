@@ -50,7 +50,7 @@ export the full Pi parent prompt, `coding-discipline`, DCP or other
 - `session` — one `session` tool for naming and bounded raw-history recovery through `action: name | overview | read | search | recovery`; no old tool aliases
 - `truncation-metadata-normalizer` — default-on metadata cleanup for SDK-truncated `Read` / shell / `ast_grep` results; removes only a proven duplicate `details.truncation.content` copy while preserving visible content and structural truncation metadata; can be disabled through the normal module config
 - Native search child facade — internal child facade for native project search, not a catalog module or command registrar.
-- `project-search` — always-registered `project_search`, with the same full schema and execution for ordinary Pi and every async/provider/council child: authoritative
+- `project-search` — `project_search` (deferred exposure) with the same schema and execution for ordinary Pi and every async/provider/council child, limited to project sources enabled in `.pi/workspace.jsonc` (all off by default): authoritative
   project stores are read-only; explicitly opted-in semantic searches can
   incrementally write the project-owned search-vector cache.
   Searches saved Sessions (first user/last completed assistant on the active
@@ -62,10 +62,8 @@ export the full Pi parent prompt, `coding-discipline`, DCP or other
   `indexMode: "lexical"` avoids embedding calls; repository semantic retrieval
   is authorized by `search.embedding` in the shared global `~/.config/pi/pi-tools-suite.jsonc` config.
 
-- `project-tasks` — default-enabled `project_tasks` reads and edits saved
-  cwd `.pi/tasks.sqlite` tasks (`list`, `get`, `update`, `create`), plus
-  explicit-user-request `run` via Pix Desktop Tasks Run (separate session or
-  open an already-linked session; no duplicate prompt),
+- `project-tasks` — default-enabled module; the `project_tasks` agent tool is opt-in via `agentTools.project_tasks` (default off; a Desktop task launch session may still `get` and set `done`/`failed` on its own linked task, see [project_tasks](../work-management/tasks/project-tasks-agent-tool.md)). It reads and edits saved
+  cwd `.pi/tasks.sqlite` tasks (`list`, `get`, `update`, `create`),
   independently of repository search. Updates are scoped to a single row and protected by
   SQLite transactions plus optimistic task revisions. The agent tool cannot
   delete or write SQL; user-invoked `/tasks list`, `/task get|add|update|delete`
@@ -199,7 +197,7 @@ preserves historical storage/quorum/ledger rationale, not legacy continuation ri
 ## Repository knowledge and spec maintenance
 
 Use `project_search` for both broad repository discovery and focused lookup,
-selecting sources and options as needed. It defaults to all five sources; Code and
+selecting sources and options as needed. It defaults to all enabled project sources (none until enabled); Code and
 Knowledge use native search exclusively. Follow
 truncation/degradation diagnostics and read primary sources before relying on a
 summary. The former `repo_context`, `repo_inspect`, `repo_audit` and `repo_search`
@@ -1092,11 +1090,13 @@ credentials/fallback and is for public evidence only, never secrets/private repo
 data; missing prerequisites are reported to the parent. Council shares web
 registration but retains its stricter guard and does not gain AST.
 
-Every role also gets the full `project_search` tool without external search setup.
+Every role also gets the tools-only `project_search` registration (deferred; sources limited to enabled project sources, none by default) without external search setup.
 Common spawn loads only the tools-only entrypoint, never setup/update commands
-or the full suite. Restricted/empty tool lists and exclusions retain private
-todo and `project_search`, not other work tools. All five sources and `patch:`
-are available, with the same consent, provider and cancellation safeguards as
+or the full suite. Restricted/empty tool lists and exclusions keep private todo
+and `compress`; `project_search` stays in the CLI allowlist but is active and
+executable only when the child's project sets `agentTools.project_search`
+(see [project search](../search/project-search-agent-tool.md)). Enabled sources
+and `patch:` then have the same consent, provider and cancellation safeguards as
 ordinary Pi. No implicit external-backend setup is attempted.
 
 Sub-agent child sessions are stored in the current project's `.pi/subagents/<scope>/` and survive main-session shutdown; the `runDir` compatibility key identifies a batch but is not a run directory. Run and agent records are kept session-natively as lifecycle entries in the parent session; there is no `registry.json`, and legacy run directories are ignored. `subagents({ action: "status" })`, `wait`, and `stop` can omit `runDir` to target the latest batch of the current parent scope, and `subagents({ action: "result", agentId: "..." })` resolves the latest-launched record for that `agentId` even if the exact `runDir` was lost during compaction or the session closed. Result reads always return a summary-first response with artifact paths; raw transcripts and full diagnostic logs are not inlined, which avoids IPC/socket buffer overflows. Include `runDir` when you need an older or non-latest run, and use `cleanup` with `delete=true` to remove collected old runs. On normal main-session shutdown, Pi stops that session's sub-agents but preserves run files, reports, attachments and session records; reload and fork shutdowns also skip stopping. Desktop scratch evidence keeps its 72-hour background TTL and immediate manual Clean. Parent-scoped sessions instead follow parent existence plus 24 hours of subtree inactivity after the parent is gone; Manual Clean preserves unretired owned-launch records (see the [artifact contract](../operations/harness-artifact-storage.md)). The draft macOS owned launcher prevents explicit cleanup while containment or either UUID launchd service's retirement is uncertain; stopping the bridge alone never authorizes deletion. This candidate remains gated on G1/T3 acceptance (see `wiki/tools/agents/async-subagents.md` in the Pix repository).

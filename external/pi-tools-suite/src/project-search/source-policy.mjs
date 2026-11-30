@@ -15,7 +15,7 @@ const expectedRevision = (root, revision) => revision ?? (policyContext.getStore
 // Protocol twin: acp/src/search/source-policy.js (import extensions only; tested).
 export const SEARCH_SOURCES = Object.freeze(["settings", "code", "knowledge", "sessions", "tasks", "commits"]);
 export const DEFAULT_SEARCH_SOURCES = Object.freeze(Object.fromEntries(SEARCH_SOURCES.map(source =>
-  [source, source === "settings" || source === "code"])));
+  [source, source === "settings"])));
 const OFF = Object.freeze(Object.fromEntries(SEARCH_SOURCES.map(source => [source, false])));
 const PROJECT_SOURCES = SEARCH_SOURCES.filter(source => source !== "settings");
 const MAX_WORKSPACE_BYTES = 64 * 1024;
@@ -53,7 +53,7 @@ function projectSelection(text) {
   // between polling ticks; file identity remains only a torn-read check.
   return { enabled, revision: JSON.stringify([search?.revision ?? "", PROJECT_SOURCES.map(source => enabled[source])]) };
 }
-/** Missing policy means Settings + Code. Invalid/redirected policy fails closed;
+/** Missing policy enables only global Settings. Invalid/redirected policy fails closed;
  * reads never initialize storage or silently restore defaults over bad data. */
 export async function readSourcePolicy(root) {
   try {
@@ -87,6 +87,11 @@ async function readProjectPolicy(root) {
       return { ...projectSelection(content), content };
     } finally { await handle.close(); }
   } catch { return { enabled: { ...OFF }, revision: "unavailable", error: "Search source policy unavailable; repair .pi/workspace.jsonc or retry" }; }
+}
+/** Read the opt-in tool loadout from the same bounded, validated workspace snapshot. */
+export async function projectAgentTools(root) {
+  const config = getNodeValue(parseTree(await readWorkspaceConfig(root), [], { allowTrailingComma: true }));
+  return ["project_search", "project_tasks", "wiki_conflicts"].filter(name => config.agentTools?.[name] === true);
 }
 export async function sourceEnabled(root, source, revision) {
   const policy = await readSourcePolicy(root), expected = expectedRevision(root, revision);

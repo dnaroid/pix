@@ -6,8 +6,7 @@ import { PIX_USAGE_STATS_CHANGED_METHOD } from "../../../acp/src/acp/usage-stats
 import { createSessionActivityStore } from "../app/session-activity.svelte";
 import { TODO_STATE_CHANNEL } from "./session-todos";
 import { parseQueueState } from "./acp-response-parsers";
-import { TASK_RUN_METHOD, TASK_RUN_CANCEL_METHOD } from "../../../acp/src/acp/task-run-contract";
-import { PIX_SUPERVISOR_START_METHOD, PIX_SUPERVISOR_CLOSE_TAB_METHOD } from "../../../acp/src/acp/supervisor-contract";
+import { PIX_SUPERVISOR_START_METHOD, PIX_SUPERVISOR_START_CANCEL_METHOD, PIX_SUPERVISOR_CLOSE_TAB_METHOD } from "../../../acp/src/acp/supervisor-contract";
 
 class FakeTransport implements AcpTransport {
   handlers?: AcpTransportHandlers;
@@ -94,23 +93,7 @@ describe("ACP JSON-RPC client", () => {
     await client.dispose();
   });
 
-  it("routes validated agent task requests and acknowledges launch without another user prompt", async () => {
-    const transport = new FakeTransport();
-    const onTaskRun = vi.fn(async () => ({ sessionId: "child", outcome: "started" }));
-    const client = await startedClient(transport, { onTaskRun });
-    const request = { requestId: "r1", taskId: "task", sourceSessionId: "parent", cwd: "/workspace" };
-    transport.message({ jsonrpc: "2.0", id: 100, method: TASK_RUN_METHOD, params: request });
-    await vi.waitFor(() => expect(transport.sent).toHaveLength(2));
-    expect(onTaskRun).toHaveBeenCalledWith(request, expect.any(AbortSignal));
-    expect(requestAt(transport, 1)).toMatchObject({ id: 100, result: { sessionId: "child", outcome: "started" } });
-    transport.message({ jsonrpc: "2.0", id: 101, method: TASK_RUN_METHOD, params: { taskId: "task" } });
-    await vi.waitFor(() => expect(transport.sent).toHaveLength(3));
-    expect(requestAt(transport, 2)).toHaveProperty("error");
-    expect(onTaskRun).toHaveBeenCalledOnce();
-    await client.dispose();
-  });
-
-  it("routes validated supervisor starts and cancels them through the shared task-run cancel", async () => {
+  it("routes validated supervisor starts and cancels them by request id", async () => {
     const transport = new FakeTransport();
     let signal!: AbortSignal;
     let finish!: () => void;
@@ -126,7 +109,7 @@ describe("ACP JSON-RPC client", () => {
     expect(requestAt(transport, 1)).toHaveProperty("error");
     transport.message({ jsonrpc: "2.0", id: 101, method: PIX_SUPERVISOR_START_METHOD, params: request });
     await vi.waitFor(() => expect(onSupervisorStart).toHaveBeenCalledWith(request, expect.any(AbortSignal)));
-    transport.message({ jsonrpc: "2.0", method: TASK_RUN_CANCEL_METHOD, params: { requestId: "s1" } });
+    transport.message({ jsonrpc: "2.0", method: PIX_SUPERVISOR_START_CANCEL_METHOD, params: { requestId: "s1" } });
     expect(signal.aborted).toBe(true);
     finish();
     await vi.waitFor(() => expect(transport.sent).toHaveLength(3));
@@ -147,21 +130,21 @@ describe("ACP JSON-RPC client", () => {
     await client.dispose();
   });
 
-  it.each(["cancel", "dispose", "exit"])("cancels in-flight task preparation on %s and rejects duplicate request ids", async (reason) => {
+  it.each(["cancel", "dispose", "exit"])("cancels in-flight supervisor launch on %s and rejects duplicate request ids", async (reason) => {
     const transport = new FakeTransport();
     let signal!: AbortSignal;
     let finish!: () => void;
-    const client = await startedClient(transport, { onTaskRun: async (_request: unknown, abort: AbortSignal) => {
+    const client = await startedClient(transport, { onSupervisorStart: async (_request: unknown, abort: AbortSignal) => {
       signal = abort;
       await new Promise<void>((resolve) => { finish = resolve; });
-      return { sessionId: "child", outcome: "started" };
+      return { sessionId: "worker" };
     } });
-    const request = { requestId: "r1", taskId: "task", sourceSessionId: "parent", cwd: "/workspace" };
-    transport.message({ jsonrpc: "2.0", id: 100, method: TASK_RUN_METHOD, params: request });
-    transport.message({ jsonrpc: "2.0", id: 101, method: TASK_RUN_METHOD, params: request });
+    const request = { requestId: "r1", cwd: "/workspace", sourceSessionId: "sup", item: { kind: "prompt", text: "x" } };
+    transport.message({ jsonrpc: "2.0", id: 100, method: PIX_SUPERVISOR_START_METHOD, params: request });
+    transport.message({ jsonrpc: "2.0", id: 101, method: PIX_SUPERVISOR_START_METHOD, params: request });
     await vi.waitFor(() => expect(transport.sent).toHaveLength(2));
     expect(requestAt(transport, 1)).toHaveProperty("error");
-    if (reason === "cancel") transport.message({ jsonrpc: "2.0", method: TASK_RUN_CANCEL_METHOD, params: { requestId: "r1" } });
+    if (reason === "cancel") transport.message({ jsonrpc: "2.0", method: PIX_SUPERVISOR_START_CANCEL_METHOD, params: { requestId: "r1" } });
     else if (reason === "dispose") await client.dispose();
     else transport.exit({ generation: 1, code: 1, success: false, requested: false, error: null });
     expect(signal.aborted).toBe(true);

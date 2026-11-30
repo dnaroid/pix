@@ -1,4 +1,5 @@
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
+import type { AgentToolSelection } from "./project-agent-tools";
 import { withWorkspaceSchema } from "./workspace-config-schema";
 
 export const WORKSPACE_CONFIG_PATH = ".pi/workspace.jsonc";
@@ -51,7 +52,7 @@ export function workspaceConfigWithProjectColor(source: string | undefined, colo
  */
 export function workspaceConfigWithProjectSettings(
   source: string | undefined,
-  settings: { color?: string | undefined; icon?: string | undefined },
+  settings: { agentTools?: AgentToolSelection; color?: string | undefined; icon?: string | undefined },
 ): string {
   const base = source?.trim() ? source : "{}\n";
   const errors: ParseError[] = [];
@@ -68,6 +69,9 @@ export function workspaceConfigWithProjectSettings(
     const icon = settings.icon === undefined ? undefined : normalizeProjectIconPath(settings.icon);
     if (settings.icon !== undefined && !icon) throw new Error("Project logo must be a canonical .pi/project-icon file.");
     next = applyEdits(next, modify(next, ["icon"], icon, { formattingOptions }));
+  }
+  for (const [name, enabled] of Object.entries(settings.agentTools ?? {})) {
+    next = applyEdits(next, modify(next, ["agentTools", name], enabled, { formattingOptions }));
   }
   return withWorkspaceSchema(next);
 }

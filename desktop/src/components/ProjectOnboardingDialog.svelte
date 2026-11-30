@@ -1,5 +1,7 @@
 <script lang="ts">
   import { invoke, isTauri } from "@tauri-apps/api/core";
+  import ProjectAgentToolFields from "./ProjectAgentToolFields.svelte";
+  import type { AgentToolSelection } from "../lib/project-agent-tools";
   import { onMount } from "svelte";
   import { createProjectOnboardingActions, loadOnboardingResources } from "../app/project-onboarding-actions";
   import type { AcpClient } from "../lib/acp-client";
@@ -33,7 +35,8 @@
   let plan: ReturnType<typeof projectOnboardingPlan> | undefined;
   let git = $state(true);
   let wiki = $state(true);
-  let knowledge = $state(true);
+  let knowledge = $state(false);
+  let agentTools = $state<AgentToolSelection>({});
   let autoCheck = $state(false);
   let catalog = $state<OnboardingResource[]>();
   let catalogLoading = $state(false);
@@ -117,7 +120,7 @@
       }
       if (apply) {
         plan ??= projectOnboardingPlan({
-          git, wiki, knowledge, autoCheck,
+          git, wiki, knowledge, autoCheck, agentTools: { ...agentTools },
           resources: catalog?.filter(item => selected.includes(item.id)) ?? [],
           icon: iconMode === "generate" ? { kind: "generate", prompt: iconPrompt.trim() }
             : iconMode === "file" && pickedIcon ? { kind: "file", image: pickedIcon } : undefined,
@@ -160,6 +163,7 @@
             checked={wiki && knowledge && autoCheck} onchange={event => autoCheck = event.currentTarget.checked} /> Enable background Wiki checks</label>
           <p class="pl-5 text-muted-foreground">Requires Wiki and Knowledge indexing. Model charges may apply.</p>
         </fieldset>
+        <ProjectAgentToolFields bind:value={agentTools} disabled={busy || claimed || unavailable} />
         <fieldset disabled={busy || claimed || unavailable} class="space-y-1.5 border-t border-border pt-2 disabled:opacity-60">
           <legend class="sr-only">Agents and skills</legend>
           <div class="flex items-center justify-between gap-2">

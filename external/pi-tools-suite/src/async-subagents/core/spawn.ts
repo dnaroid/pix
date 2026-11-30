@@ -1038,6 +1038,8 @@ function subagentEnvironment(env: NodeJS.ProcessEnv, agentDir?: string): NodeJS.
 		]),
 	};
 	delete result[SUBAGENT_AGENT_DIR_ENV];
+	// A task launch grant belongs to the parent Desktop session only.
+	delete result.PIX_ACP_SESSION_ID;
 	delete result.PI_BROWSER_QA_RUNNER; // Never propagate the retired browser runner path.
 	delete result[UI_QA_RUNNER_ENV];
 	if (agentDir) {

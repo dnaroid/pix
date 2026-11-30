@@ -39,7 +39,7 @@ test("ACP and suite share identical policy/locking implementation apart from imp
   }
 });
 
-test("missing policy defaults only Settings/Code without creating storage; project selections are isolated", async () => {
+test("missing policy defaults only Settings without creating storage; project selections are isolated", async () => {
   const a = await fixture(), b = await fixture();
   expect((await readSourcePolicy(a)).enabled).toEqual(SOURCE_DEFAULTS);
   expect(existsSync(join(a, ".pi"))).toBe(false);
@@ -49,7 +49,7 @@ test("missing policy defaults only Settings/Code without creating storage; proje
   for (const source of ["settings", "code", "tasks"] as const) await writeSourcePolicy(a, source, false);
   expect(Object.values((await readSourcePolicy(a)).enabled).some(Boolean)).toBe(false);
   expect((await readSourcePolicy(b)).enabled.settings).toBe(false);
-  expect((await readSourcePolicy(b)).enabled.code).toBe(true);
+  expect((await readSourcePolicy(b)).enabled.code).toBe(false);
   expect(existsSync(join(b, ".pi"))).toBe(false);
 });
 
@@ -154,7 +154,7 @@ test("native knowledge defaults off, retains its cache when disabled, and reuses
 test("policy changes reject stale completion immediately, without waiting for the watcher tick", async () => {
   const root = await fixture();
   await expect(withSourcePolicy(root, signal(), async () => {
-    await writeSourcePolicy(root, "code", false); return "stale";
+    await writeSourcePolicy(root, "code", true); return "stale";
   })).rejects.toThrow("selection changed");
 });
 
@@ -197,6 +197,7 @@ test("unsafe or malformed global Settings policy fails closed without mutating i
 
 test("policy revisions distinguish disable/re-enable from an unchanged enabled map", async () => {
   const root = await fixture();
+  await writeSourcePolicy(root, "code", true);
   const before = await readSourcePolicy(root);
   await writeSourcePolicy(root, "code", false);
   const written = await writeSourcePolicy(root, "code", true);
@@ -221,6 +222,7 @@ test("disable/re-enable fences paid-work checkpoints as well as returned results
 
 test("tool metadata refresh advertises enabled sources only; all-off schema has no source choices", async () => {
   const root = await fixture();
+  await writeSourcePolicy(root, "code", true);
   const events = new Map<string, Function[]>(); const tools: any[] = [];
   projectSearchExtension({ registerTool: (tool: any) => tools.push(tool), registerCommand: () => {},
     on: (name: string, callback: Function) => events.set(name, [...events.get(name) ?? [], callback]),

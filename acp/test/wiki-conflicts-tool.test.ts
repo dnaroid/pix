@@ -23,11 +23,19 @@ function result(): KnowledgeCheckResult {
     uncertainties: [{ draft, existing: other, explanation: "Unclear scope." }], notices: [] };
 }
 
+async function optIn(root: string, enabled: boolean): Promise<void> {
+  await mkdir(join(root, ".pi"), { recursive: true });
+  await writeFile(join(root, ".pi", "workspace.jsonc"), JSON.stringify({ agentTools: { wiki_conflicts: enabled } }));
+}
+
 async function project(t: test.TestContext, withIndex = true): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "pix-wiki-conflicts-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, "wiki", "nested"), { recursive: true });
-  if (withIndex) await writeFile(join(root, "wiki", "index.md"), "# Index\n");
+  if (withIndex) {
+    await writeFile(join(root, "wiki", "index.md"), "# Index\n");
+    await optIn(root, true);
+  }
   return root;
 }
 
@@ -83,36 +91,50 @@ test("validates tool parameters with an open default", () => {
   assert.throws(() => parseWikiConflictsParams({ limit: 0 }), /limit/u);
 });
 
-test("the tool is inactive by default and activated only for runs in a project with an initialized Wiki", async (t) => {
+test("the tool is deferred and requires an initialized Wiki at execution", async (t) => {
   const ready = await project(t);
   const bare = await project(t, false);
-  let active: string[] = ["read"];
-  let tool: any, handler: any;
-  const api = {
-    registerTool: (definition: unknown) => { tool = definition; },
-    on: (event: string, fn: unknown) => { if (event === "before_agent_start") handler = fn; },
-    getActiveTools: () => [...active],
-    setActiveTools: (names: string[]) => { active = names; },
-  };
-  wikiConflictsExtension(api as never);
+  let tool: any;
+  wikiConflictsExtension({ on: () => undefined, registerTool: (definition: unknown) => { tool = definition; } } as never);
   assert.equal(tool.name, WIKI_CONFLICTS_TOOL);
-  assert.equal(tool.defaultActive, false);
-
-  const run = (cwd: string) => handler({ systemPromptOptions: { cwd } });
-  await run(bare);
-  assert.deepEqual(active, ["read"]);
-  await run(ready);
-  assert.deepEqual(active, ["read", WIKI_CONFLICTS_TOOL]);
-  await run(ready);
-  assert.deepEqual(active, ["read", WIKI_CONFLICTS_TOOL]);
-  await run(bare);
-  assert.deepEqual(active, ["read"]);
+  assert.equal(tool.exposure, "deferred");
 
   const refused = await tool.execute("1", {}, undefined, undefined, { cwd: bare });
   assert.equal(refused.isError, true);
   const listed = await tool.execute("2", { status: "all" }, undefined, undefined, { cwd: ready });
   assert.equal(listed.isError, undefined);
   assert.deepEqual(JSON.parse(listed.content[0].text).summary.total, 0);
+});
+
+test("project opt-in gates both activation and execution", async (t) => {
+  const root = await project(t);
+  let tool: any;
+  const handlers: Function[] = [];
+  let active = ["read", WIKI_CONFLICTS_TOOL];
+  wikiConflictsExtension({
+    on: (event: string, handler: Function) => { if (event === "before_agent_start") handlers.push(handler); },
+    registerTool: (definition: unknown) => { tool = definition; },
+    getAllTools: () => [{ name: "read" }, tool],
+    getActiveTools: () => active,
+    setActiveTools: (names: string[]) => { active = names; },
+  } as never);
+  const start = () => Promise.all(handlers.map(handler => handler({}, { cwd: root })));
+  await start();
+  assert.deepEqual(active, ["read", WIKI_CONFLICTS_TOOL]);
+
+  await optIn(root, false);
+  await start();
+  assert.deepEqual(active, ["read"]);
+  const refused = await tool.execute("1", {}, undefined, undefined, { cwd: root });
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /not enabled/u);
+
+  await writeFile(join(root, ".pi", "workspace.jsonc"), "{ invalid");
+  await start();
+  assert.deepEqual(active, ["read"]);
+  await optIn(root, true);
+  await start();
+  assert.deepEqual(active, ["read", WIKI_CONFLICTS_TOOL]);
 });
 
 function toolOf(extension: (pi: never) => void) {

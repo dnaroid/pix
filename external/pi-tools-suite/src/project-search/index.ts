@@ -6,6 +6,7 @@ import { registerSearchIndexCommand } from "./index-command.js";
 import { readSourcePolicy, watchSourcePolicy } from "./source-policy.mjs";
 import { findProjectRoot } from "../lib/project.js";
 import { suiteDiagnostics } from "../lib/suite-diagnostics.js";
+import { agentToolEnabled, disabledAgentToolResult, gateAgentToolActivation } from "../lib/agent-tool-opt-in.js";
 import type { ProjectSearchSource } from "./engine.js";
 import { formatProjectSearch, INDEX_SEARCH_MODES, parseProjectSearchParams, PROJECT_SEARCH_SOURCES, searchProject } from "./engine.js";
 
@@ -18,10 +19,12 @@ export default function projectSearch(pi: ExtensionAPI): void {
   registerSessionChunkSync(pi);
   registerSemanticConsentCommand(pi, refreshTasks);
   registerSearchIndexCommand(pi);
+  gateAgentToolActivation(pi, "project_search");
   let unwatch: (() => void) | undefined;
   let revision = 0;
   const register = (available: ProjectSearchSource[]) => pi.registerTool({
     name: "project_search",
+    exposure: "deferred",
     label: "Project Search",
     description: `Project search. Enabled sources for this project: ${available.join(", ") || "none"}. Returns ranked evidence pointers within 60 s. Project-local source selection controls indexing and search; disabled caches are retained but not searched. Hybrid/semantic uses the globally configured provider and may upload selected chunks and queries and incur costs. indexMode=lexical avoids embedding calls. Never modifies canonical project data. Read original sources for context; excerpts may enter the calling model context.`,
     promptSnippet: `Start focused lookup with project_search using only enabled sources: ${available.join(", ") || "none (do not call until a source is enabled)"}. First pass maxFiles=3, no includeContent; read returned ranges. Lexical makes no provider calls. No second LLM.`,
@@ -60,6 +63,7 @@ export default function projectSearch(pi: ExtensionAPI): void {
       additionalProperties: false,
     },
     async execute(_id, params, signal, _update, ctx) {
+      if (!await agentToolEnabled(ctx.cwd, "project_search")) return disabledAgentToolResult("project_search");
       const parsed = parseProjectSearchParams(params);
       if (!parsed.params) return {
         content: [{ type: "text" as const, text: parsed.error ?? "Invalid project_search request" }],
@@ -83,7 +87,7 @@ export default function projectSearch(pi: ExtensionAPI): void {
       }
     },
   });
-  register(["code"]);
+  register([]);
   pi.on("session_start", async (_event, ctx) => {
     unwatch?.();
     const current = ++revision;

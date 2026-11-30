@@ -83,6 +83,12 @@ impl Attention {
         icons
     }
 
+    /// Whether some attention owner has no project icon to represent it.
+    /// Call after `snapshot`.
+    pub(crate) fn has_unbadged(&self) -> bool {
+        self.owners.values().any(|owner| owner.icon.is_none())
+    }
+
     /// Records the natively shown project icons and returns the previous set.
     pub(crate) fn replace_shown(&mut self, shown: HashSet<String>) -> HashSet<String> {
         std::mem::replace(&mut self.shown, shown)
@@ -155,6 +161,9 @@ mod tests {
         state.snapshot(&live);
         let labels = |state: &Attention| state.icons().into_iter().map(|(l, _)| l).collect::<Vec<_>>();
         assert_eq!(labels(&state), ["a", "b"]);
+        assert!(state.has_unbadged());
+        state.set("c", 3, 3, false, None);
+        assert!(!state.has_unbadged());
         state.set("a", 1, 1, false, None);
         state.snapshot(&[("a".into(), 1), ("b".into(), 9)]);
         assert!(labels(&state).is_empty());

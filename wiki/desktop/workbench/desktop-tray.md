@@ -18,8 +18,9 @@ status: active
   the Dock icon, native application menus and standard window behavior.
   The icon is a non-template image so its amber attention dot retains its color.
   The default mode has no menu-bar icon.
-- An amber dot indicates unseen input requests (including approvals), errors or
-  completed work. Successful completion waits until the prompt has stopped,
+- Unseen attention covers input requests (including approvals), errors and
+  completed work; it is shown by project icons, or by the main icon's amber dot
+  when a project icon is unavailable. Successful completion waits until the prompt has stopped,
   the agent is idle and no subagents remain active. Cancellation and pauses do
   not mark attention. This works independently of OS notification permission
   and notification settings. Attention is retained per conversation and window
@@ -32,8 +33,9 @@ status: active
   when that attention clears. Each is a 44 px rounded-square project badge drawn
   by the renderer on canvas: the project logo (`.pi/project-icon.*`,
   cover-cropped), or the project color with a two-letter abbreviation when no
-  logo is available. It carries the same amber `#ffc15a` dot, cut out with a
-  transparent ring; there are no per-kind colors. Left-click release restores
+  logo is available. The badge has no dot: its presence is the indicator, and
+  the main icon's amber dot is shown only while some attention has no project
+  icon (for example, a failed badge render or decode). Left-click release restores
   and focuses that window; project icons have no menu. Tooltip is the window
   title without the `Pix — ` prefix. Native ordering is controlled by macOS.
   Changing a window's project logo or color republishes its active attention so

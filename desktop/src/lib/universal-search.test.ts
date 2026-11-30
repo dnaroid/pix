@@ -39,7 +39,7 @@ describe("universal native search", () => {
 
   it("shows diagnostic guidance on native failure without inventing a setup gate", async () => {
     const repository = vi.fn(async () => { throw new Error("unconfigured"); });
-    const result = await queryUniversalSearch({ repository }, "/repo", "needle", ["code"], [], new AbortController().signal);
+    const result = await queryUniversalSearch({ repository, selection: allSources }, "/repo", "needle", ["code"], [], new AbortController().signal);
 
     expect(repository).toHaveBeenCalledTimes(1);
     expect(result.notices).toContain("Native Code/Knowledge search is unavailable. Retry the search or inspect Search indexes for diagnostics.");
@@ -55,14 +55,16 @@ describe("universal native search", () => {
     expect(commitHybrid).toHaveBeenCalledWith("/repo", "patch:needle", expect.any(AbortSignal));
     expect(result.results).toEqual([]);
   });
-  it("defaults to Settings/Code and never dispatches disabled sources, including local fallbacks", async () => {
+  it("searches file paths, matching lines and settings locally without any indexed adapter", async () => {
     const tasks = vi.fn<NonNullable<SearchSources["tasks"]>>(async () => ({ version: 1, tasks: [] })), commits = vi.fn(async () => []);
     const local = vi.fn<NonNullable<SearchSources["local"]>>(async () => ({ results: [], notices: [], status: { enabled: false, keyAvailable: false, indexing: false } }));
     const repository = vi.fn<NonNullable<SearchSources["repository"]>>(async () => nativeResponse);
-    await queryUniversalSearch({ tasks, commits, local, repository }, "/repo", "needle", [...SEARCH_KINDS], [], new AbortController().signal);
+    const files = vi.fn(async () => [{ path: "needle.ts", preview: "File path match" }, { path: "app.ts", line: 9, preview: "needle" }]);
+    const result = await queryUniversalSearch({ files, tasks, commits, local, repository }, "/repo", "needle", [...SEARCH_KINDS],
+      [{ id: "example", label: "needle", description: "Example", synonyms: [], section: "General" }], new AbortController().signal);
+    expect(result.results.map(hit => hit.id)).toEqual(["settings:example", "file:needle.ts:0:0", "file:app.ts:9:0"]);
     expect(tasks).not.toHaveBeenCalled(); expect(commits).not.toHaveBeenCalled();
-    expect(local.mock.calls[0]?.[0].types).toEqual(["settings"]);
-    expect(repository.mock.calls[0]?.[1].sources).toEqual(["code"]);
+    expect(local).not.toHaveBeenCalled(); expect(repository).not.toHaveBeenCalled();
   });
   it("all-off or unreadable policy invokes no data adapters", async () => {
     const repository = vi.fn(async () => nativeResponse), tasks = vi.fn<NonNullable<SearchSources["tasks"]>>(async () => ({ version: 1, tasks: [] }));

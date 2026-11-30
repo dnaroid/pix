@@ -2,7 +2,7 @@ import { render } from "svelte/server";
 import { expect, it, vi } from "vitest";
 import SessionSkillsStatus from "./SessionSkillsStatus.svelte";
 
-it("keeps the load history alongside a picker for the current runtime's skills", () => {
+it("renders the current runtime's skills as searchable switches without marking the draft skill as loaded", () => {
   const choose = vi.fn();
   const findSkills = vi.fn();
   const html = render(SessionSkillsStatus, { props: {
@@ -10,11 +10,13 @@ it("keeps the load history alongside a picker for the current runtime's skills",
     findSkills,
     picker: { selected: "demo", options: [{ value: "demo", label: "demo", description: "Demo skill" }], choose },
   } }).body;
-  expect(html).toContain('aria-label="Session skills"');
-  expect(html).toContain("Available skills");
-  expect(html).toContain('aria-label="Skill for next message"');
-  expect(html).toContain(">demo</span>");
-  expect(html).toContain("Loaded skills");
+  expect(html).toContain('aria-label="Skills in context"');
+  expect(html).not.toMatch(/>(On|Off)</);
+  expect(html).toContain('aria-label="Search skills"');
+  expect(html).toContain('role="switch"');
+  expect(html).toContain('aria-label="demo: not loaded; add to draft"');
+  expect(html).toContain('aria-checked="false"');
+  expect(html).toContain("In draft");
   expect(html).not.toContain("title=");
   expect(choose).not.toHaveBeenCalled();
   expect(findSkills).not.toHaveBeenCalled();

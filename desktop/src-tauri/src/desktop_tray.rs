@@ -84,8 +84,22 @@ mod native {
             .unwrap_or_default()
     }
 
+    /// The main icon's dot marks only attention without its own project icon;
+    /// a shown project icon is itself the indicator.
     fn attention(app: &AppHandle) -> bool {
-        !attention_labels(app).is_empty()
+        let live = app
+            .webview_windows()
+            .into_iter()
+            .filter_map(|(label, window)| window.ns_view().ok().map(|view| (label, view as usize)))
+            .collect::<Vec<_>>();
+        app.state::<crate::desktop_tray_attention::State>()
+            .0
+            .lock()
+            .map(|mut state| {
+                state.snapshot(&live);
+                state.has_unbadged()
+            })
+            .unwrap_or_default()
     }
 
     fn update_icon(app: &AppHandle) -> tauri::Result<()> {

@@ -8,6 +8,7 @@ import { SUBAGENT_TYPE_SELECTION_GUIDANCE } from "../async-subagents/core/agent-
 import { assertPatchWorkspace, assertWorkspacePath } from "./workspace.js";
 import { withHeadlessTodoSession, type HeadlessTodoSession } from "./session-todo.js";
 import { createHeadlessSessionManager, type HeadlessSessionManager } from "./subagent-journal.js";
+import { OPT_IN_AGENT_TOOLS, optedInAgentTools } from "../lib/agent-tool-opt-in.js";
 
 /** ChatGPT is an OpenAI GPT model, NOT Pi's default/unknown (Claude) profile. */
 export const CHATGPT_HEADLESS_MODEL = Object.freeze({ provider: "openai", id: "gpt-6" });
@@ -262,8 +263,11 @@ export async function createHeadlessToolApi(options: HeadlessApiOptions): Promis
 	const readOnly = options.readOnly !== false;
 	const taskWrites = !readOnly && options.projectTaskWrites === true;
 	const { registered, active, sessionManager } = await loadTools(root, model, options.todoSession?.key);
+	// Project-scoped tools follow the same workspace opt-in as interactive sessions.
+	const optedIn = await optedInAgentTools(root);
 	const visible = [...registered.values()].filter((tool) =>
-		active.includes(tool.name) && !(readOnly && MUTATING_TOOLS.has(tool.name) && tool.name !== "todo"));
+		active.includes(tool.name) && !(readOnly && MUTATING_TOOLS.has(tool.name) && tool.name !== "todo")
+		&& (!(OPT_IN_AGENT_TOOLS as readonly string[]).includes(tool.name) || optedIn.includes(tool.name)));
 	const listTools = (): HeadlessTool[] => visible.map((tool) => {
 		const schema = structuredClone(tool.parameters);
 		if (tool.name === "project_tasks") {
@@ -304,9 +308,6 @@ export async function createHeadlessToolApi(options: HeadlessApiOptions): Promis
 			if (!tool || !visible.includes(tool)) throw new Error(`Headless tool not available: ${name}`);
 			if (!rawArgs || typeof rawArgs !== "object" || Array.isArray(rawArgs)) throw new Error("Tool arguments must be an object");
 			const args = tool.prepareArguments ? tool.prepareArguments(rawArgs) : rawArgs;
-			if (name === "project_tasks" && (args as Record<string, unknown>)?.op === "run") {
-				throw new Error("project_tasks run requires Pix Desktop");
-			}
 			if (!taskWrites && name === "project_tasks" && args && typeof args === "object"
 				&& !Array.isArray(args) && !["list", "get"].includes(String((args as Record<string, unknown>).op))) {
 				throw new Error("Headless project_tasks is read-only; only list/get are allowed");

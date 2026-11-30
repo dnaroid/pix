@@ -17,6 +17,7 @@ export const SEARCH_KINDS: readonly SearchKind[] = ["settings", "sessions", "tas
 export const SEARCH_LABELS: Record<SearchKind, string> = { settings: "Settings", sessions: "Sessions", tasks: "Tasks", commits: "Commits", code: "Code", knowledge: "Knowledge" };
 export type SearchHit = LocalSearchHit | NativeSearchHit | TaskSearchHit | CommitSearchHit | HybridCommitHit;
 export interface SearchSources {
+  files?: (workspace: string, query: string, signal: AbortSignal) => Promise<{ path: string; line?: number; column?: number; preview: string }[]>;
   prepareRerank?: (workspace: string, sources: FederatedSource[], signal: AbortSignal) => Promise<{ context?: FederatedRerankContext }>;
   rerank?: (workspace: string, request: FederatedRerankRequest, signal: AbortSignal) => Promise<FederatedRerankResponse>;
   selection?: (workspace: string, signal: AbortSignal) => Promise<SourcePolicy>;
@@ -80,7 +81,19 @@ export async function queryUniversalSearch(
       }, () => owner.abort(new Error("Search source selection timed out")), () => {}, 5000);
       if (outcome !== "completed" || !policy || policy.error) throw new Error("Search source selection unavailable");
     }
-    const enabled = policy?.enabled ?? { settings: true, code: true, knowledge: false, sessions: false, tasks: false, commits: false };
+    const enabled = policy?.enabled ?? { settings: true, code: false, knowledge: false, sessions: false, tasks: false, commits: false };
+    // Without project indexes the palette is entirely local, including settings.
+    if (sources.files && !SEARCH_KINDS.some(kind => kind !== "settings" && enabled[kind])) {
+      if (enabled.settings && types.includes("settings")) result.results = settingsFallback(settings, query);
+      if (workspace && types.includes("code") && !signal.aborted) {
+        try {
+          const matches = await sources.files(workspace, query, signal);
+          for (const match of matches.slice(0, 60)) result.results.push({ kind: "code", id: `file:${match.path}:${match.line ?? 0}:${match.column ?? 0}`,
+            title: match.path, path: match.path, startLine: match.line ?? 1, endLine: match.line ?? 1, snippet: match.preview, score: 1 });
+        } catch (error) { result.notices.push(`File search failed: ${searchErrorDetail(error)}`); }
+      }
+      return signal.aborted ? { results: [], notices: [] } : result;
+    }
     types = types.filter(kind => enabled[kind]);
     if (!types.length) result.notices.push("Selected search sources are disabled for this project.");
   } catch {

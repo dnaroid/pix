@@ -49,7 +49,12 @@ async function inventory(tools: string[] | undefined, indexed = false, extraArgs
 	const home = join(work, "home"), agent = join(work, "agent"), cwd = join(work, "cwd");
 	for (const dir of [home, agent, cwd]) mkdirSync(dir);
 	mkdirSync(join(cwd, ".git"));
-	if (indexed) mkdirSync(join(cwd, ".indexer-cli"));
+	if (indexed) {
+		mkdirSync(join(cwd, ".indexer-cli"));
+		// Indexed fixtures also opt in to project_search; others prove the default-off gate.
+		mkdirSync(join(cwd, ".pi"));
+		writeFileSync(join(cwd, ".pi", "workspace.jsonc"), JSON.stringify({ agentTools: { project_search: true } }));
+	}
 	writeFileSync(join(home, "fake-exit-code"), "0");
 	writeFileSync(join(agent, "settings.json"), JSON.stringify({ retry: { enabled: false },
 		enableAnalytics: false, extensions: [], packages: [], skills: [], prompts: [], themes: [] }));
@@ -121,7 +126,7 @@ offline("default role: private todo is active; provider web search and other sui
 	expect(tools.length).toBeGreaterThan(0);
 	expect(tools).toContain("todo");
 	expect(tools).toContain("compress");
-	expect(tools).toContain("project_search");
+	expect(tools).not.toContain("project_search");
 	for (const name of ["BashOutput", "KillShell"]) expect(tools).toContain(name);
 	for (const name of ["repo_context", "repo_inspect", "repo_audit"]) expect(all).not.toContain(name);
 	expect(piArgs).toContain("--session-dir");
@@ -143,10 +148,10 @@ offline("restricted role: only the selected tools, never the provider web search
 	for (const name of tools) expect(["read", "grep", "todo", "compress", "project_search"]).toContain(name.toLowerCase());
 }, 60_000);
 
-offline("no-work-tools role: private todo, DCP and native repository search are available without IDX", async () => {
+offline("no-work-tools role: private todo and DCP are active; project_search stays off without project opt-in", async () => {
 	const { tools, piArgs } = await inventory([]);
 	expect(piArgs[piArgs.indexOf("--tools") + 1]).toBe(SUBAGENT_COMMON_TOOLS.join(","));
-	expect(tools.sort()).toEqual(["compress", "project_search", "todo"]);
+	expect(tools.sort()).toEqual(["compress", "todo"]);
 }, 60_000);
 
 for (const selected of [undefined, ["read", "grep"], []]) {

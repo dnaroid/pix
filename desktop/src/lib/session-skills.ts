@@ -7,7 +7,7 @@ export type FindSessionSkills = (sessionId: string, signal: AbortSignal) => Prom
 export type SessionSkillPicker = {
   options: ReturnType<typeof sessionSkillOptions>;
   selected?: string;
-  choose: (name: string) => void;
+  choose?: (name: string) => boolean;
 };
 
 export function sessionSkillOptions(commands: readonly AvailableCommand[]) {
@@ -18,6 +18,18 @@ export function sessionSkillOptions(commands: readonly AvailableCommand[]) {
     if (name && !skills.has(name)) skills.set(name, { value: name, label: name, description: command.description });
   }
   return [...skills.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+export function sessionSkillRows(options: SessionSkillPicker["options"], loadedNames: readonly string[], query: string) {
+  const loaded = new Set(loadedNames);
+  const names = new Set(options.map(({ value }) => value));
+  const entries = options.map(({ value: name, description }) => ({ name, description, loaded: loaded.has(name) }));
+  for (const name of loaded) {
+    if (!names.has(name)) entries.push({ name, description: "", loaded: true });
+  }
+  const filter = query.trim().toLowerCase();
+  return entries.filter(({ name, description }) =>
+    name.toLowerCase().includes(filter) || description.toLowerCase().includes(filter));
 }
 
 /** Explicit slash and shell commands retain their normal behavior. */

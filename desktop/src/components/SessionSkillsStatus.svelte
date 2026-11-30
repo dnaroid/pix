@@ -2,9 +2,10 @@
   import GraduationCap from "@lucide/svelte/icons/graduation-cap";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import { onDestroy } from "svelte";
+  import { sessionSkillRows } from "../lib/session-skills";
   import type { FindSessionSkills, SessionSkillPicker, SessionSkillsResult } from "../lib/session-skills";
   import StatusBarPopover from "./StatusBarPopover.svelte";
-  import TaskFieldSelect from "./TaskFieldSelect.svelte";
+  import SettingsSwitch from "./settings/SettingsSwitch.svelte";
 
   let { sessionId, findSkills, picker }: {
     sessionId: string;
@@ -13,6 +14,8 @@
   } = $props();
   let result = $state<SessionSkillsResult>();
   let loading = $state(false);
+  let query = $state("");
+  const rows = $derived(sessionSkillRows(picker?.options ?? [], result?.names ?? [], query));
   const lifetime = new AbortController();
   onDestroy(() => { lifetime.abort(); });
 
@@ -26,7 +29,7 @@
   }
 </script>
 
-<StatusBarPopover label="Session skills" onOpen={() => { void search(); }}>
+<StatusBarPopover label="Skills in context" onOpen={() => { query = ""; void search(); }}>
   {#snippet trigger({ open, toggle, id })}
     <button
       class={[
@@ -34,7 +37,7 @@
         open && "bg-chrome-hover",
       ]}
       type="button"
-      aria-label="Session skills"
+      aria-label="Skills in context"
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-controls={id}
@@ -44,49 +47,40 @@
     </button>
   {/snippet}
 
-  <div class="rounded-md border border-border bg-popover text-popover-foreground shadow-md">
-    {#if picker}
+  {#snippet children({ close })}
+    <div class="rounded-md border border-border bg-popover text-popover-foreground shadow-md">
       <div class="space-y-1.5 border-b border-border px-2.5 py-2">
-        <h2 class="text-xs font-semibold">Available skills</h2>
-        {#if picker.options.length}
-          <TaskFieldSelect
-            ariaLabel="Skill for next message"
-            value={picker.selected ?? ""}
-            options={picker.options}
-            onChange={picker.choose}
-            placeholder="Choose a skill…"
-            searchPlaceholder="Search skills…"
-            emptyLabel="No matching skills"
-            size="sm"
-            searchable
-            mono
-            nativeTooltips={false}
-          />
-        {:else}
-          <p class="text-xs text-muted-foreground">No skills available in this session.</p>
-        {/if}
+        <h2 class="text-xs font-semibold">Skills in context</h2>
+        <input type="search" aria-label="Search skills" placeholder="Search skills…" bind:value={query}
+          class="w-full rounded-sm border border-input bg-panel-strong px-2 py-1 text-xs" />
       </div>
-    {/if}
-    <h2 class="border-b border-border px-2.5 py-1.5 text-xs font-semibold">Loaded skills</h2>
-    {#if loading}
-      <p class="flex items-center gap-1.5 px-2.5 py-1.5 text-muted-foreground" role="status">
-        <LoaderCircle class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-        Searching session…
-      </p>
-    {:else if result}
-      {#if result.names.length}
-        <ul class="max-h-60 overflow-y-auto px-2.5 py-1.5 font-mono">
-          {#each result.names as name (name)}
-            <li class="break-words py-0.5">{name}</li>
+      {#if loading}
+        <p class="flex items-center gap-1.5 px-2.5 py-1.5 text-muted-foreground" role="status">
+          <LoaderCircle class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          Searching session…
+        </p>
+      {/if}
+      {#if rows.length}
+        <ul class="max-h-60 space-y-1 overflow-y-auto px-2.5 py-1.5" aria-busy={loading}>
+          {#each rows as { name, loaded: isLoaded } (name)}
+            <li class="flex items-center justify-between gap-2">
+              <span class="min-w-0 break-words font-mono">{name}{#if !isLoaded && picker?.selected === name}
+                  <span class="font-sans text-muted-foreground"> · In draft</span>{/if}</span>
+              <SettingsSwitch compact value={isLoaded} ariaLabel={`${name}: ${isLoaded ? "loaded" : "not loaded; add to draft"}`}
+                disabled={!result || loading || isLoaded || !picker?.choose}
+                onChange={() => { if (picker?.choose?.(name)) close(true); }} />
+            </li>
           {/each}
         </ul>
-      {:else if result.source !== "error"}
-        <p class="px-2.5 py-1.5 text-muted-foreground">No skill loads found.</p>
+      {:else if !loading && result}
+        <p class="px-2.5 py-1.5 text-muted-foreground">{query.trim() ? "No matching skills." : "No skills available in this session."}</p>
       {/if}
-      <p class="border-t border-border px-2.5 py-1.5 text-muted-foreground">
-        {result.source === "file" ? "From the session file and loaded chat" : result.source === "chat"
-          ? "From loaded chat history" : "Could not search the session file. Showing loaded chat only."}
-      </p>
-    {/if}
-  </div>
+      {#if !loading && result}
+        <p class="border-t border-border px-2.5 py-1.5 text-muted-foreground">
+          {result.source === "file" ? "From the session file and loaded chat" : result.source === "chat"
+            ? "From loaded chat history" : "Could not search the session file. Showing loaded chat only."}
+        </p>
+      {/if}
+    </div>
+  {/snippet}
 </StatusBarPopover>

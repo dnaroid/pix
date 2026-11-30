@@ -1,3 +1,4 @@
+import type { AgentToolSelection } from "./project-agent-tools";
 import type { ProjectIconImage } from "./project-icon";
 import { registryPublicationScope, type RegistryItem } from "./registry";
 
@@ -5,6 +6,7 @@ export type OnboardingResource = RegistryItem & { type: "agent" | "skill" };
 export type OnboardingIcon = { kind: "file"; image: ProjectIconImage } | { kind: "generate"; prompt: string };
 
 export interface ProjectOnboardingChoices {
+  agentTools?: AgentToolSelection;
   git: boolean;
   wiki: boolean;
   knowledge: boolean;
@@ -14,6 +16,7 @@ export interface ProjectOnboardingChoices {
 }
 
 export interface ProjectOnboardingActions {
+  tools(selection: AgentToolSelection, signal: AbortSignal): Promise<void>;
   git(): Promise<void>;
   wiki(signal: AbortSignal): Promise<void>;
   knowledge(signal: AbortSignal): Promise<void>;
@@ -37,6 +40,8 @@ export function projectOnboardingPlan(choices: ProjectOnboardingChoices, actions
   if (choices.wiki && choices.knowledge && choices.autoCheck) {
     steps.push({ label: "Enable background Wiki checks", run: actions.autoCheck });
   }
+  const selection = choices.agentTools;
+  if (selection && Object.values(selection).some(Boolean)) steps.push({ label: "Enable agent tools", run: signal => actions.tools(selection, signal) });
   for (const resource of choices.resources) {
     steps.push({ label: `Install ${resource.type} ${resource.name}`, run: signal => actions.install(resource, signal) });
   }

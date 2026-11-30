@@ -82,7 +82,7 @@ export function asyncSubagentToolDescriptions(_options: ToolDescriptionSetOption
 				"Keep the ui-qa task payload at the user-visible acceptance level: known target URL/app/command, actions to perform, expected observable outcome, and requested evidence. Do not turn it into a repository investigation plan, name internal files or commands, dictate setup, or invent a mock/synthetic target. Leave unknown prerequisites to the QA sub-agent.",
 				"Relay ui-qa's manual Chrome sign-in or profile-switch request without asking for secrets in chat. If a credential template is reported, preserve its path; never inspect, populate, or edit a credential file in the parent.",
 				"After ui-qa completes a test, preserve its clickable screenshot, terminal capture, video, trace, and other evidence links in the final user-facing response whenever those artifacts exist.",
-				"Use project_search for repository discovery and read original sources. Delegate independent tracks/hypotheses/review axes, not trivial lookups.",
+				"Read original sources for repository evidence. Delegate independent tracks/hypotheses/review axes, not trivial lookups.",
 				"For incident triage, release readiness, or risk/test strategy with separate hypotheses/review tracks, prefer focused agents over serial parent-context work.",
 				"Do not use subagents for trivial exact-string lookups, typo replacements, or interactive user input; use the cheapest direct path.",
 				"Spawn multiple focused agents in one action='spawn' call for independent questions; set subagentType for clear role matches, timeoutSeconds for bounded probes, and use oracle sparingly for high-stakes uncertainty/final checks.",

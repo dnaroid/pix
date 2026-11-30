@@ -31,8 +31,8 @@ function directRead(name: unknown, args: Record<string, unknown> | undefined): s
 	return undefined;
 }
 
-/** Search the persisted file (all branches), retaining only skill names and pending read IDs. */
-export async function scanSessionSkillReads(path: string, signal?: AbortSignal): Promise<string[]> {
+/** Search all persisted branches, or return null when the session file is absent. */
+export async function scanSessionSkillReads(path: string, signal?: AbortSignal): Promise<string[] | null> {
 	signal?.throwIfAborted();
 	const input = createReadStream(path, { encoding: "utf8", signal });
 	const lines = createInterface({ input, crlfDelay: Infinity });
@@ -76,6 +76,11 @@ export async function scanSessionSkillReads(path: string, signal?: AbortSignal):
 		}
 		signal?.throwIfAborted();
 		return [...names];
+	} catch (error) {
+		signal?.throwIfAborted();
+		// The runtime can assign a session path before its first save.
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+		throw error;
 	} finally {
 		lines.close();
 		input.destroy();

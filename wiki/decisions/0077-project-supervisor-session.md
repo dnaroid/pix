@@ -31,7 +31,8 @@ an explicit user request for every action.
 
 ## Observations and sources
 
-- Verified in source: `project_tasks run` goes through a per-runtime host bridge
+- Verified in source (at decision time; `project_tasks run` and its bridge were
+  later removed, leaving supervisor `start` as the only agent launch path): it went through a per-runtime host bridge
   (`acp/src/pi/task-run-host.js`) → ACP `pix/tasks/run` client request
   (`acp/src/acp/task-run-bridge.ts`) → Desktop `onTaskRun`, which reuses the
   sidebar Tasks Run action. The receipt arrives when the prompt is sent, not

@@ -14,7 +14,11 @@ import { createProjectPlanActions } from "./project-plan-actions.svelte";
 import { buildProjectPlanPrompt } from "./project-plan-prompt";
 import { buildTaskPlanAuthoringPrompt, linkedTaskPlan, taskPlanPath, taskPlanRunContext, withTaskPlanLink } from "../lib/project-task-plans";
 import type { PlanLaunchOutcome } from "../lib/plan-launches";
-import type { TaskRunResult } from "../../../acp/src/acp/task-run-contract";
+/** Receipt of an agent-initiated task launch, resolved on prompt dispatch. */
+export interface TaskRunResult {
+  sessionId: string;
+  outcome: "started" | "opened";
+}
 
 export type ProjectActionsOptions = {
   client: () => AcpClient | null;

@@ -1,3 +1,4 @@
+import "./isolated-env.js";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -479,7 +480,10 @@ function createTestAdapter(overrides: Partial<ConstructorParameters<typeof PixAc
 	const sessionMapPath = join(mkdtempSync(join(tmpdir(), "pix-acp-test-")), "sessions.json");
 	const adapter = new PixAcpAgent({
 		createPiClient: (opts): PiClient => {
-			options.push(opts);
+			// Every runtime learns its Desktop session id; keep the remaining env assertions exact.
+			assert.equal(typeof opts.env?.["PIX_ACP_SESSION_ID"], "string");
+			const { PIX_ACP_SESSION_ID: _sessionId, ...env } = opts.env ?? {};
+			options.push({ ...opts, env });
 			const fake = new FakePiClient();
 			clients.push(fake);
 			return fake;

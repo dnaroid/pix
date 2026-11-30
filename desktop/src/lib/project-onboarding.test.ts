@@ -16,7 +16,7 @@ describe("project setup", () => {
     const calls: string[] = [];
     const step = (name: string) => vi.fn(async () => { calls.push(name); });
     const actions = {
-      git: step("git"), wiki: step("wiki"), knowledge: step("knowledge"), autoCheck: step("autoCheck"),
+      tools: step("tools"), git: step("git"), wiki: step("wiki"), knowledge: step("knowledge"), autoCheck: step("autoCheck"),
       install: step("install"), icon: step("icon"),
     } satisfies ProjectOnboardingActions;
     actions.knowledge.mockRejectedValueOnce(new Error("policy"));
@@ -32,7 +32,7 @@ describe("project setup", () => {
   it("omits unchecked steps and never starts background checks without both dependencies", async () => {
     const invoke = vi.fn(async () => {});
     const plan = projectOnboardingPlan({ ...choices, wiki: false, git: false, resources: [], icon: undefined }, {
-      git: invoke, wiki: invoke, knowledge: invoke, autoCheck: invoke, install: invoke, icon: invoke,
+      tools: invoke, git: invoke, wiki: invoke, knowledge: invoke, autoCheck: invoke, install: invoke, icon: invoke,
     });
     const progress = vi.fn();
     await plan.run(new AbortController().signal, progress);
@@ -44,7 +44,7 @@ describe("project setup", () => {
     let finish!: () => void;
     const git = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
     const wiki = vi.fn(async () => {});
-    const plan = projectOnboardingPlan(choices, { git, wiki, knowledge: wiki, autoCheck: wiki, install: wiki, icon: wiki });
+    const plan = projectOnboardingPlan(choices, { tools: wiki, git, wiki, knowledge: wiki, autoCheck: wiki, install: wiki, icon: wiki });
     const controller = new AbortController();
     const run = plan.run(controller.signal, vi.fn());
     await plan.run(controller.signal, vi.fn());

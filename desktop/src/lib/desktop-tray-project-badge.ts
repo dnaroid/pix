@@ -1,6 +1,5 @@
-/** Menu-bar project badge: logo (or color + initials) with the amber attention dot. */
+/** Menu-bar project badge: logo, or color + initials. Its presence is the attention indicator. */
 export const TRAY_PROJECT_BADGE_SIZE = 44;
-const ATTENTION_COLOR = "#ffc15a";
 
 export type TrayProjectBadgeInput = {
   /** Data URL of the canonical project logo, when configured. */
@@ -62,17 +61,5 @@ export async function renderTrayProjectBadge(input: TrayProjectBadgeInput): Prom
     context.fillText(input.abbreviation, body / 2, body / 2 + 1);
   }
   context.restore();
-  // Transparent ring separates the dot from the badge, as on the main icon.
-  const dot = size * 0.2;
-  const center = size - dot - 1;
-  context.globalCompositeOperation = "destination-out";
-  context.beginPath();
-  context.arc(center, center, dot + 3, 0, Math.PI * 2);
-  context.fill();
-  context.globalCompositeOperation = "source-over";
-  context.fillStyle = ATTENTION_COLOR;
-  context.beginPath();
-  context.arc(center, center, dot, 0, Math.PI * 2);
-  context.fill();
   return canvas.toDataURL("image/png").replace(/^data:image\/png;base64,/u, "");
 }

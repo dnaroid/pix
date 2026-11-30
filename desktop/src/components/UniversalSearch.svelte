@@ -58,6 +58,7 @@
   }));
   const ragMarkdown = $derived(linkRagCitations(ragAnswer, ragReferences.length));
   let types = $state<SearchKind[]>(["settings", "code"]);
+  let indexed = $state(false);
   let availableTypes = $state<SearchKind[]>([]);
   let view = $state(emptySearchDialogState());
   // Restored memory is not visible until this workspace's policy is known.
@@ -113,6 +114,13 @@
     const restored = untrack(() => requestMemory.restore(requestWorkspace, requestClient));
     let latestState = restored.view;
     const searchSources: SearchSources = {
+        files: async (workspace, query, signal) => {
+          const cancel = () => { void invoke("cancel_search_project_files", { globalSearch: true }).catch(() => {}); };
+          signal.throwIfAborted();
+          signal.addEventListener("abort", cancel, { once: true });
+          try { return await invoke("search_project_files", { workspace, query, globalSearch: true }); }
+          finally { signal.removeEventListener("abort", cancel); }
+        },
         selection: readSearchSourceSelection,
         repository: (workspace, query, signal) => queryNativeRepository(invoke, workspace, query, signal),
         prepareRerank: (workspace, sources, signal) => prepareNativeRerank(invoke, workspace, sources, signal),
@@ -129,7 +137,11 @@
     const execute = (requestQuery: string, requestTypes: readonly SearchKind[], signal: AbortSignal, onUpdate: (result: UnifiedSearchResult) => void) =>
       queryUniversalSearch(searchSources, requestWorkspace, requestQuery, requestTypes,
         SETTINGS_SEARCH_CATALOG.map(field => ({ ...field, description: field.description ?? "" })), signal, onUpdate);
-    ragSearch = execute;
+    // Never pass an unindexed file walk to RAG, even if policy changes mid-query.
+    const { files: _files, ...indexedSources } = searchSources;
+    const executeRag: typeof execute = (query, types, signal, update) => queryUniversalSearch(
+      indexedSources, requestWorkspace, query, types, SETTINGS_SEARCH_CATALOG.map(field => ({ ...field, description: field.description ?? "" })), signal, update);
+    ragSearch = executeRag;
     const next = new SearchDialogController(execute,
       requestClient ? signal => requestClient.searchConfig(requestWorkspace, {}, signal) : undefined,
       nextState => untrack(() => {
@@ -140,12 +152,12 @@
       }), 1500, restored.view);
     requests = next;
     untrack(() => {
-      availableTypes = [];
+      indexed = false; availableTypes = [];
       query = restored.query; types = restored.types; view = restored.view;
       mode = restored.mode ?? "auto";
       intentNotice = restored.intentNotice ?? "";
       active = restored.active >= 0 && restored.active < restored.view.result.results.length ? restored.active : -1;
-      navigationError = ""; next.start();
+      navigationError = "";
     });
     const selectionOwner = new AbortController();
     const readSelection = createSearchIndexReadLane(signal => readSearchSourceSelection(requestWorkspace, signal), 5000);
@@ -167,19 +179,24 @@
         if (policy.error) throw new Error(policy.error);
         untrack(() => {
           const previous = availableTypes;
-          const enabled = SEARCH_KINDS.filter(kind => policy.enabled[kind]);
+          const hasIndex = SEARCH_KINDS.some(kind => kind !== "settings" && policy.enabled[kind]);
+          if (selectionLoaded && indexed !== hasIndex) invalidate();
+          indexed = hasIndex;
+          if (!indexed) { mode = "search"; next.stopPolling(); }
+          else next.start();
+          const enabled = SEARCH_KINDS.filter(kind => policy.enabled[kind] || (!indexed && kind === "code"));
           const selectionChanged = previous.join() !== enabled.join();
           if (selectionLoaded && (selectionChanged || policyRevision !== policy.revision)) invalidate();
           policyRevision = policy.revision;
           availableTypes = enabled;
-          types = types.filter(kind => policy.enabled[kind]);
+          types = types.filter(kind => enabled.includes(kind));
           if (changed || (selectionLoaded && selectionChanged)) types = [...new Set([...types, ...availableTypes.filter(kind => !previous.includes(kind))])];
           selectionLoaded = true;
-          if (view.result.results.some(hit => !policy.enabled[hit.kind])) invalidate();
+          if (view.result.results.some(hit => !enabled.includes(hit.kind))) invalidate();
         });
       } catch {
         if (!signal.aborted && revision === selectionRevision) untrack(() => {
-          availableTypes = []; types = []; invalidate();
+          indexed = false; next.stopPolling(); availableTypes = []; types = []; invalidate();
         });
       } finally {
         if (!selectionOwner.signal.aborted && revision === selectionRevision) {
@@ -211,7 +228,7 @@
         query, types: [...types], view: latestState, active, mode,
         intentNotice,
       }));
-      if (ragSearch === execute) ragSearch = undefined;
+      if (ragSearch === executeRag) ragSearch = undefined;
       if (requests === next) requests = undefined;
     };
   });
@@ -250,8 +267,8 @@
     if (!query.trim() || !types.length) return;
     active = -1;
     navigationError = "";
-    if (mode === "rag") { void runRag(); return; }
-    if (mode === "auto") {
+    if (indexed && mode === "rag") { void runRag(); return; }
+    if (indexed && mode === "auto") {
       currentRequests?.invalidate();
       intentNotice = "";
       intentBusy = true;
@@ -392,7 +409,7 @@
     <form onsubmit={(event) => { event.preventDefault(); submit(); }} class="flex items-center gap-2 border-b border-border px-3 py-2">
       <Search class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <input bind:this={input} bind:value={query} oninput={() => invalidate()} oncompositionstart={() => { composing = true; invalidate(); }} oncompositionend={() => { composing = false; }} type="text" maxlength="2048"
-        aria-label={mode === "rag" ? "Ask about this project" : "Search settings, sessions, tasks, commits, code and knowledge"}
+        aria-label={!indexed ? "Search settings and files" : mode === "rag" ? "Ask about this project" : "Search settings, sessions, tasks, commits, code and knowledge"}
         placeholder={mode === "rag" ? "Ask about this project…" : "Search this project…"}
         class="min-w-0 flex-1 bg-transparent py-1 text-sm outline-none" />
       {#if voiceSupported}
@@ -414,7 +431,7 @@
         {#if voiceError}<p class="text-destructive" role="alert">{voiceError}</p>{:else}<p role="status">{voiceState === "starting" ? "Starting microphone…" : "Listening…"} {voiceInterim}</p>{/if}
       </div>
     {/if}
-    <div class="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1.5">
+    {#if indexed}<div class="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1.5">
       <div class="flex items-center gap-1" role="group" aria-label="Search mode">
         {#each [{ id: "auto", label: "Auto" }, { id: "search", label: "Search" }, { id: "rag", label: "RAG" }] as option}
           <button type="button" aria-pressed={mode === option.id} onclick={() => selectMode(option.id as "search" | "auto" | "rag")}
@@ -424,6 +441,7 @@
       {#if mode === "auto"}<span class="text-xs text-muted-foreground">Submitted query sent to OpenRouter; RAG may send source excerpts to the answer model</span>
       {:else if mode === "rag"}<span class="text-xs text-muted-foreground">Retrieved excerpts sent to the configured answer model</span>{/if}
     </div>
+    {/if}
     <div class="overflow-auto p-1.5" aria-busy={searching} aria-label="Search results">
       {#if intentBusy}
         <p class={emptyStateClass} role="status">Jev is choosing Search or RAG…</p>
@@ -462,9 +480,9 @@
         </div>
       {:else if !query.trim()}
         <p class={emptyStateClass}>Search this project.</p>
-      {:else if !view.submitted}<p class={emptyStateClass} role="status">{types.length ? "Press Go or Enter to search or answer." : "Select at least one result type."}</p>
+      {:else if !view.submitted}<p class={emptyStateClass} role="status">{types.length ? (indexed ? "Press Go or Enter to search or answer." : "Press Enter to search settings and files.") : "Select at least one result type."}</p>
       {:else if searching && !result.results.length}<p class={emptyStateClass}>Waiting for results…</p>
-      {:else if !result.results.length && notices.length}<p class={emptyStateClass} role="status">No results. Check search details.</p>
+      {:else if !result.results.length && notices.length}<p class={emptyStateClass} role="status">{indexed ? "No results. Check search details." : notices.join(" ")}</p>
       {:else if !result.results.length}<p class={emptyStateClass} role="status">{types.length ? 'No results.' : 'Select at least one result type.'}</p>{/if}
       {#each result.results as hit, index (hit.id)}
         <button type="button" data-search-result={index} data-active={index === active ? "true" : undefined}
@@ -487,7 +505,7 @@
         </span>
         {#if intentNotice}<span class="text-xs" role="status">{intentNotice}</span>{/if}
       </div>
-      <details class="group/search-details mt-1">
+      {#if indexed}<details class="group/search-details mt-1">
         <summary class="flex w-fit list-none items-center gap-1.5 rounded px-1 py-0.5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
           <ChevronRight class="h-3.5 w-3.5 shrink-0 transition-transform group-open/search-details:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
           <span>Search details{notices.length || view.statusError || status?.error || status?.warning ? " · warnings" : ""}</span>
@@ -514,7 +532,7 @@
           {#if voiceSupported}<p>Microphone audio is sent to Deepgram.</p>{/if}
           </div>
         </div>
-      </details>
+      </details>{/if}
     </footer>
   </section>
 </dialog>

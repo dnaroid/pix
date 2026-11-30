@@ -71,15 +71,15 @@ async function fixture(t: TestContext) {
 for (const host of ["ACP", "suite"] as const) for (const phase of ["before", "after"] as const) {
   test(`${host}: crash ${phase} policy rename releases ownership for two competing successors`, { timeout: 15000 }, async t => {
     const f = await fixture(t);
-    const old = f.launch(host, "code", false, phase);
+    const old = f.launch(host, "code", true, phase);
     await old.wait("barrier");
-    assert.equal((await readSourcePolicy(f.root)).enabled.code, phase === "before");
+    assert.equal((await readSourcePolicy(f.root)).enabled.code, phase === "after");
     old.child.kill("SIGKILL");
     await old.finished;
     const tasks = f.launch("ACP", "tasks", true), knowledge = f.launch("suite", "knowledge", true);
     await Promise.all([tasks.wait("done"), knowledge.wait("done"), tasks.finished, knowledge.finished]);
     const policy = await readSourcePolicy(f.root);
-    assert.equal(policy.enabled.code, phase === "before");
+    assert.equal(policy.enabled.code, phase === "after");
     assert.equal(policy.enabled.tasks, true);
     assert.equal(policy.enabled.knowledge, true);
     assert.equal(policy.error, undefined);

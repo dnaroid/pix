@@ -189,8 +189,8 @@ decision outside its mandate.
 ## Supervisor tool
 
 One tool, `supervisor`, registered only in the supervisor session on Desktop
-hosts. It calls ACP through a correlated request bridge modelled on
-`pix/tasks/run`. Operations:
+hosts. It calls ACP through a correlated request bridge (`pix/supervisor/*`
+methods, see `acp/src/acp/supervisor-contract.ts`). Operations:
 
 | op | effect |
 |---|---|
@@ -464,7 +464,7 @@ rationale.
   (so ACP does not treat it as a user takeover) and replies with the new
   session id once the prompt is dispatched. ACP checks that the session
   belongs to the project, registers it `managed` and `briefed`, and journals
-  `started`. After 50 s ACP gives up and sends `pix/tasks/run_cancel` with the
+  `started`. After 50 s ACP gives up and sends `pix/supervisor/start_cancel` with the
   same request id; a failed or timed-out start may still have launched, so the
   supervisor checks `status` before retrying.
 - A user message into a `managed` session (prompt or queued message) switches

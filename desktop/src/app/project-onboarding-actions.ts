@@ -1,3 +1,4 @@
+import { workspaceConfigWithProjectSettings } from "../lib/project-colors";
 import { invoke } from "@tauri-apps/api/core";
 import type { AcpClient } from "../lib/acp-client";
 import { initializeProjectWiki } from "../lib/initialize-project-wiki";
@@ -23,6 +24,14 @@ export function createProjectOnboardingActions(options: {
   const { workspace } = options;
   let generatedIcon: ProjectIconImage | undefined;
   return {
+    async tools(agentTools, signal) {
+      let failure: { error: unknown } | undefined;
+      await persistWorkspaceConfigEdit(workspace, source => {
+        signal.throwIfAborted();
+        return workspaceConfigWithProjectSettings(source, { agentTools });
+      }, "agent tools", error => { failure = { error }; });
+      if (failure) throw failure.error;
+    },
     git: () => invoke("git_initialize", { workspace, ensureIgnores: true }),
     async wiki(signal) {
       const config = getProjectWikiConfig((await readWorkspaceConfig(workspace))?.content);

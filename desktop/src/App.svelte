@@ -162,7 +162,6 @@
   const scrollToTranscriptEntry = transcriptScroll.scrollToEntry;
 
   const connection = createDesktopConnectionServices({
-    onTaskRun: (request, signal) => projectActionServices.runTaskFromAgent(request, signal),
     onSupervisorStart: (request, signal) => projectActionServices.startFromSupervisor(request, signal),
     onSupervisorCloseTab: (request) => supervisorTabAutoClose(request),
     workspace: () => workspace,

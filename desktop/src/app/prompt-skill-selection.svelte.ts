@@ -21,8 +21,9 @@ export function createPromptSkillSelection(options: {
     get current() { return current; },
     available: (name: string) => catalog.some((option) => option.value === name),
     choose(sessionId: string, name: string) {
-      if (sessionId !== options.sessionId() || !catalog.some((option) => option.value === name)) return;
+      if (sessionId !== options.sessionId() || !catalog.some((option) => option.value === name)) return false;
       selection = { owner: options.draftKey(), name };
+      return true;
     },
     clear(expected = current) {
       if (expected === current) selection = undefined;

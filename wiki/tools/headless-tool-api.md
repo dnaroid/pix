@@ -157,16 +157,16 @@ sidecar-based test narratives describe the replaced implementation.
 ## Boundaries
 
 - The default is **read-only**: `read`, `ast_grep`, `project_search`,
-  `project_tasks` list/get, `todo` list/get/export, and `subagents_catalog`.
+  `project_tasks` list/get (both only when the project opts in through
+  `agentTools`), `todo` list/get/export, and `subagents_catalog`.
   `readOnly: false` also enables original Pix `shell`, `apply_patch`,
   `ast_apply`, writable `todo`, and async `subagents`.
   Project task mutations require `projectTaskWrites: true` in the direct API.
   The writable headless CLI enables these original Pix operations only with
   the independent `--allow-write` host flag. Callers must ensure task changes
   follow an explicit user request.
-- `project_tasks run` is Desktop-only and is never advertised or accepted by
-  headless/MCP, including writable hosts. Use the Desktop Tasks Run entry point
-  for normal task sessions; async subagents remain a separate API.
+- `project_tasks` cannot launch tasks in any host. Use the Desktop Tasks Run
+  entry point for normal task sessions; async subagents remain a separate API.
 - The **host** sets an absolute canonical cwd for every call. Relative paths
   resolve from this root; absolute paths are accepted for `read`/`apply_patch`
   only when they stay within it. The wrapper rejects `../` escapes, symlink

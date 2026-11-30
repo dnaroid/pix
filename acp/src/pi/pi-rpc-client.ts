@@ -11,7 +11,6 @@ import type { ChildProcess } from "node:child_process";
 import { rpcStartupFailure } from "./startup-diagnostics.js";
 import { startRpcClient } from "./rpc-stdout.js";
 import { parseBtwState, type BtwCommand, type BtwEvent, type BtwState } from "../btw/contract.js";
-import { TASK_RUN_RESPONSE_PREFIX, type TaskRunResponse } from "../acp/task-run-contract.js";
 import { SUPERVISOR_RESPONSE_PREFIX } from "../acp/supervisor-contract.js";
 import {
 	RpcClient,
@@ -54,8 +53,6 @@ export type PiEvent = ((JsonAgentSessionEvent | RpcExtensionUIRequest) & {
 	readonly pixForkLeafId?: string | null;
 	readonly pixForkSessionPath?: string;
 }) | { readonly type: "pix_btw_event"; readonly data: BtwEvent }
-  | { readonly type: "pix_task_run_request"; readonly requestId: string; readonly op?: "run" | "models"; readonly taskId?: string; readonly modelRef?: string }
-  | { readonly type: "pix_task_run_cancel"; readonly requestId: string }
   | { readonly type: "pix_supervisor_request"; readonly requestId: string; readonly request: unknown }
   | { readonly type: "pix_supervisor_setup_cancel"; readonly requestId: string };
 
@@ -227,7 +224,6 @@ export interface PiClient {
 	start(): Promise<void>;
 	stop(): Promise<void>;
 	onEvent(listener: PiEventListener): () => void;
-  respondToTaskRun?(requestId: string, response: { result?: TaskRunResponse; error?: string }): Promise<void>;
   /** Reply to a `supervisor` tool request of the project supervisor runtime (0077). */
   respondToSupervisor?(requestId: string, response: { result?: unknown; error?: string }): Promise<void>;
 	/**
@@ -407,15 +403,6 @@ export class PiRpcClient implements PiClient {
 		const response = await rawClient.send({ type: "prompt", message: "\u0000pix:clear-todos" });
 		rawClient.getData<Record<string, never>>(response);
 	}
-
-  async respondToTaskRun(requestId: string, response: { result?: TaskRunResponse; error?: string }): Promise<void> {
-    const client = this.requireClient() as unknown as {
-      send(command: { type: "prompt"; message: string }): Promise<unknown>;
-      getData<T>(response: unknown): T;
-    };
-    const reply = await client.send({ type: "prompt", message: TASK_RUN_RESPONSE_PREFIX + JSON.stringify({ requestId, ...response }) });
-    client.getData<Record<string, never>>(reply);
-  }
 
   async respondToSupervisor(requestId: string, response: { result?: unknown; error?: string }): Promise<void> {
     const client = this.requireClient() as unknown as {

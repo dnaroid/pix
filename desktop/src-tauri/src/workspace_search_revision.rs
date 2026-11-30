@@ -39,7 +39,7 @@ fn selection(content: &str) -> Option<Value> {
                     sources
                         .and_then(|value| value.get(source))
                         .and_then(Value::as_bool)
-                        .unwrap_or(*source == "code"),
+                        .unwrap_or(false),
                 )
             })
             .collect(),

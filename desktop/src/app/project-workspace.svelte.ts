@@ -230,7 +230,7 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
         if (existingIcon && existingIcon !== iconPath) return "Setup cannot replace the configured project icon.";
         const content = workspaceConfigWithProjectSettings(
           current?.content,
-          { ...(!onboarding ? { color } : {}), ...(icon.kind !== "keep" ? { icon: iconPath } : {}) },
+          { agentTools: draft.agentTools, ...(!onboarding ? { color } : {}), ...(icon.kind !== "keep" ? { icon: iconPath } : {}) },
         );
         const result = await invoke<{ written: boolean; document: ProjectFilePreview | null }>(
           "write_project_workspace_config_if_unchanged",

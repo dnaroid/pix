@@ -9,7 +9,10 @@
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import Pipette from "@lucide/svelte/icons/pipette";
   import { vividColorFromImageUrl } from "../lib/project-logo-color";
-  import { onDestroy, untrack } from "svelte";
+  import ProjectAgentToolFields from "./ProjectAgentToolFields.svelte";
+  import { readWorkspaceConfig } from "../app/workspace-config-persistence";
+  import { agentToolNames, readAgentTools, type AgentToolSelection } from "../lib/project-agent-tools";
+  import { onMount, onDestroy, untrack } from "svelte";
   import { activateModalDialog } from "../lib/modal-dialog";
   import { createDiagnosticLogger } from "../lib/diagnostic-logging";
   import { normalizeProjectColor } from "../lib/project-colors";
@@ -62,6 +65,20 @@
   const diagnostics = createDiagnosticLogger(() => ({ workspace }));
   const MAX_ICON_PROMPT_CHARS = 1000;
   const imageActionClass = "flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-xs hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60";
+  let originalTools = $state<AgentToolSelection>();
+  let agentTools = $state<AgentToolSelection>({});
+  let toolsError = $state("");
+  onMount(() => {
+    void readWorkspaceConfig(workspace).then(doc => {
+      if (destroyed) return;
+      originalTools = readAgentTools(doc?.content);
+      agentTools = { ...originalTools };
+    }).catch(cause => {
+      if (destroyed) return;
+      diagnostics.warn("project-tools:load", cause);
+      toolsError = "Could not load project tool settings.";
+    });
+  });
   let destroyed = false;
   onDestroy(() => { destroyed = true; crop?.source.dispose?.(); });
 
@@ -182,7 +199,7 @@
 
   function submit(): void {
     if (saveDisabled) return;
-    onSave({ color: custom ? normalizedColor : undefined, icon: iconChange() });
+    onSave({ agentTools: Object.fromEntries(agentToolNames.filter(name => agentTools[name] !== originalTools?.[name]).map(name => [name, agentTools[name]])), color: custom ? normalizedColor : undefined, icon: iconChange() });
   }
 
   function handleSubmit(event: SubmitEvent): void {
@@ -390,6 +407,8 @@
       </section>
 
       <p class="font-mono text-xs text-muted-foreground">.pi/workspace.jsonc</p>
+      <ProjectAgentToolFields bind:value={agentTools} disabled={!originalTools || saving} />
+      {#if toolsError}<p class="text-xs text-tool-error">{toolsError}</p>{/if}
       {#if error}<p class="rounded-md border border-tool-error/30 bg-tool-error/5 px-2.5 py-2 text-xs leading-4 text-tool-error">{error}</p>{/if}
     </div>
 

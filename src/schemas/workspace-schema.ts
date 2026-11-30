@@ -3,10 +3,13 @@ import { Type } from "typebox";
 
 export const WorkspaceConfigSchema = Type.Object({
 	$schema: Type.Optional(Type.String({ description: "JSON Schema URL for editor validation and autocomplete." })),
+	agentTools: Type.Optional(Type.Object(Object.fromEntries(
+		["project_search", "project_tasks", "wiki_conflicts"].map(name => [name, Type.Optional(Type.Boolean({ default: false }))]),
+	), { additionalProperties: false })),
 	search: Type.Optional(Type.Object({
 		sources: Type.Optional(Type.Object(Object.fromEntries(
 			["code", "knowledge", "sessions", "tasks", "commits"].map(source => [source, Type.Optional(Type.Boolean())]),
-		), { additionalProperties: false, description: "Project search/index sources. Code defaults on; other project sources default off. Settings is global." })),
+		), { additionalProperties: false, description: "Project search/index sources. All project sources default off. Settings is global." })),
 		revision: Type.Optional(Type.String({ maxLength: 128, description: "Search-only generation nonce managed by source selection writers." })),
 	}, { additionalProperties: true })),
 	color: Type.Optional(Type.String({

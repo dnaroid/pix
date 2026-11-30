@@ -85,7 +85,7 @@ Zed (Agent Panel)  <--ACP JSON-RPC over stdio-->  pix-acp  <--JSONL RPC over std
   under a per-project lock shared with user takeover, handover and the
   Desktop-only `pix/supervisor/mandate` RPC. `start` asks Desktop to launch
   through the ACP→client request `pix/supervisor/start` (50 s timeout, then
-  `pix/tasks/run_cancel` with the same request id) and registers the returned
+  `pix/supervisor/start_cancel` with the same request id) and registers the returned
   session as managed. See [project supervisor](../work-management/project-supervisor.md).
 - Manual handover (decision [0077](../decisions/0077-project-supervisor-session.md)):
   Desktop-only `pix/supervisor/handover` with `{cwd, sessionId, supervised}`

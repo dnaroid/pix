@@ -42,12 +42,12 @@ describe("search category presentation", () => {
   });
   it("defaults to Auto, routes Jev to Search or in-place RAG, and cancels stale work", () => {
     expect(source).toContain('let mode = $state<"search" | "auto" | "rag">("auto")');
-    expect(source).toContain('if (mode === "auto") {');
+    expect(source).toContain('if (indexed && mode === "auto") {');
     expect(source).toContain('requestClient.searchIntent({ cwd: requestWorkspace, query: query.trim() }, signal)');
     expect(source).toContain("intentController.cancel()");
     expect(source).toContain("Jev unavailable; using regular Search.");
     expect(source).toContain('if (decision.intent === "ask") { void runRag(); return; }');
-    expect(source).toContain('if (mode === "rag") { void runRag(); return; }');
+    expect(source).toContain('if (indexed && mode === "rag") { void runRag(); return; }');
     expect(source).toContain("ragController?.abort()");
     expect(source).toContain("requestClient.searchRag(");
     expect(source).toContain("handleRagCitationClick");

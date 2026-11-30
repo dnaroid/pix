@@ -11,14 +11,12 @@ import type { AcpExit, ForkReadyNotification } from "../lib/acp-client-types";
 import { TauriAcpTransport } from "../lib/tauri-transport";
 import { emitUsageStatsChanged } from "../lib/usage-stats-events";
 import type { DesktopDiagnosticEvent } from "../lib/diagnostic-logging";
-import type { TaskRunRequest, TaskRunResponse } from "../../../acp/src/acp/task-run-contract";
 import type { SupervisorStartRequest, SupervisorStartResponse } from "../../../acp/src/acp/supervisor-contract";
 import type { SupervisorCloseTabRequest, SupervisorCloseTabResponse } from "../../../acp/src/acp/supervisor-contract";
 
 export type ConnectionStatus = "starting" | "ready" | "error" | "stopped";
 
 type ConnectionStoreOptions = {
-  onTaskRun?: (request: TaskRunRequest, signal: AbortSignal) => Promise<TaskRunResponse>;
   onSupervisorStart?: (request: SupervisorStartRequest, signal: AbortSignal) => Promise<SupervisorStartResponse>;
   onSupervisorCloseTab?: (request: SupervisorCloseTabRequest) => Promise<SupervisorCloseTabResponse>;
   workspace: () => string;
@@ -97,10 +95,6 @@ export function createConnectionStore(options: ConnectionStoreOptions) {
     options.setErrorMessage(null);
     const transport = new TauriAcpTransport();
     const next: AcpClient = new AcpClient(transport, {
-      onTaskRun: async (request, signal) => {
-        if (client !== next || !options.onTaskRun) throw new Error("Task launch connection is unavailable");
-        return options.onTaskRun(request, signal);
-      },
       onSupervisorStart: async (request, signal) => {
         if (client !== next || !options.onSupervisorStart) throw new Error("Supervisor launch connection is unavailable");
         return options.onSupervisorStart(request, signal);

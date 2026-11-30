@@ -8,7 +8,6 @@ import type { ForkReadyNotification } from "../lib/acp-client-types";
 import type { SessionStateNotification } from "../lib/session-state";
 import { createConnectionStore } from "./connection.svelte";
 import type { DesktopDiagnosticEvent } from "../lib/diagnostic-logging";
-import type { TaskRunRequest, TaskRunResponse } from "../../../acp/src/acp/task-run-contract";
 import type { SupervisorCloseTabRequest, SupervisorCloseTabResponse, SupervisorStartRequest, SupervisorStartResponse } from "../../../acp/src/acp/supervisor-contract";
 
 type SessionCoordinatorBridge = {
@@ -31,7 +30,6 @@ type WorkspaceSessionStartupBridge = {
 };
 
 type DesktopConnectionServicesOptions = {
-  onTaskRun?: (request: TaskRunRequest, signal: AbortSignal) => Promise<TaskRunResponse>;
   onSupervisorStart?: (request: SupervisorStartRequest, signal: AbortSignal) => Promise<SupervisorStartResponse>;
   onSupervisorCloseTab?: (request: SupervisorCloseTabRequest) => Promise<SupervisorCloseTabResponse>;
   workspace: () => string;
@@ -49,7 +47,6 @@ type DesktopConnectionServicesOptions = {
 
 export function createDesktopConnectionServices(options: DesktopConnectionServicesOptions) {
   return createConnectionStore({
-    onTaskRun: options.onTaskRun,
     onSupervisorStart: options.onSupervisorStart,
     onSupervisorCloseTab: options.onSupervisorCloseTab,
     workspace: options.workspace,

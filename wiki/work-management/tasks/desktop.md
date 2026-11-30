@@ -144,15 +144,10 @@ and save clear the known revision.
 
 ## Running a saved task
 
-Agents can request this same flow in Pix Desktop with
-`project_tasks {"op":"run","id":"<task-id>"}` after an explicit user request.
-Desktop reloads the saved row and uses the same Run/Open action as the sidebar;
-the tool returns `sessionId` and `outcome: "started" | "opened"` on prompt
-dispatch/opening, not after execution finishes. Already-linked tasks are never
-restarted. Other hosts do not support this launch bridge. After interrupted
-launches inspect the task's session link before retrying; cancellation may arrive
-after the session was linked or started. See the
-[agent launch contract](project-tasks-agent-tool.md#agent-initiated-desktop-launch).
+Ordinary agent sessions cannot launch tasks. The only agent launch path is the
+project supervisor's `start` op, which reloads the saved row and uses the same
+Run action with the worker rules prepended; it refuses tasks already linked to a
+session. See [project supervisor](../project-supervisor.md).
 
 1. If a linked session exists, open it without creating another session or
    emitting another prompt; a stale session is an actionable error.

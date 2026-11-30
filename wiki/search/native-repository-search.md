@@ -103,8 +103,8 @@ source/provider configuration and performs no answer generation.
 - Native search has no external fallback. Empty results and failures are reported as native
   results/notices; no legacy index is queried.
 - Every Pi caller, including async/provider/council children, receives the same
-  unrestricted `project_search` schema and execution across sessions, tasks,
-  commits, code and knowledge, including `patch:`. Children suppress suite setup
+  `project_search` schema and execution, searching only the project sources enabled
+  in `.pi/workspace.jsonc` (sessions, tasks, commits, code and knowledge; all off by default), including `patch:`. Children suppress suite setup
   commands and parent orchestration guidance only. Repository semantic embeddings
   use the same explicitly configured global provider. Removed `repo_*` tools are not
   part of ordinary search.

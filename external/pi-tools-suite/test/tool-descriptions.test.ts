@@ -101,12 +101,14 @@ describe("tool descriptions", () => {
 			"session_start", "session_shutdown",
 			"session_start", "agent_start", "agent_end", "turn_end", "message_end", "session_tree", "session_shutdown",
 			"session_start", "session_shutdown",
+			"before_agent_start",
 			"session_start", "session_shutdown",
 		]);
 		expect(registered.name).toBe("project_search");
 		expect(registered.promptSnippet).toContain("First pass maxFiles=3, no includeContent");
 		expect(registered.promptSnippet).toContain("Start focused lookup with project_search using only enabled sources");
-		expect(registered.parameters.properties.sources.items.enum).toEqual(["code"]);
+		// Code is off by default: the initial schema offers no source choices.
+		expect(registered.parameters.properties.sources).toBeUndefined();
 		const guidance = registered.promptGuidelines.join("\n");
 		expect(guidance).toContain("Only enabled project sources may be searched or indexed");
 		expect(guidance).toContain("Global embedding configuration authorizes uploads but does not override the project selection");
@@ -313,7 +315,7 @@ describe("tool descriptions", () => {
 		expect(promptText).not.toContain("sequential task qualifies");
 		expect(promptText).not.toContain("A substantive bounded edit can be delegated");
 		expect(promptText).toContain("Delegate independent tracks/hypotheses/review axes");
-		expect(promptText).toContain("repository discovery");
+		expect(promptText).toContain("Read original sources for repository evidence");
 		expect(promptText).toContain("subagentType: \"ui-qa\"");
 		expect(promptText).toContain("identify the generated project-local template and explicitly ask the user to fill it");
 		expect(promptText).toContain("the parent relays that request without reading or editing the credential file");

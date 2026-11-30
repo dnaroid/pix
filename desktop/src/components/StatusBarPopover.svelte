@@ -5,7 +5,7 @@
     label: string;
     fillHeight?: boolean;
     trigger: Snippet<[{ open: boolean; toggle: (event: MouseEvent) => void; id: string }]>;
-    children: Snippet;
+    children: Snippet<[{ close: (restoreFocus?: boolean) => void }]>;
     onOpen?: () => void;
   } = $props();
 
@@ -52,6 +52,6 @@
   {@render trigger({ open, toggle, id })}
   <div {id} hidden={!open} role="dialog" aria-label={label} tabindex="0"
     class="absolute right-0 bottom-full z-40 max-h-[max(0px,calc(100dvh-70px))] w-80 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain">
-    {@render children()}
+    {@render children({ close })}
   </div>
 </div>

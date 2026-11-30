@@ -43,7 +43,16 @@ export class SearchDialogController {
     initialState = emptySearchDialogState(),
   ) { this.state = initialState; }
 
+  private polling = false;
+  stopPolling(): void {
+    this.polling = false;
+    this.statusController?.abort();
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
   start(): void {
+    this.polling = true;
     if (this.disposed || this.statusController || this.timer) return;
     if (this.readStatus) void this.pollStatus();
   }
@@ -98,12 +107,12 @@ export class SearchDialogController {
       const status = await cancellable(controller.signal, () => this.readStatus!(controller.signal));
       if (!controller.signal.aborted) this.update({ status, statusError: undefined });
     } catch {
-      if (!this.disposed) this.update({ statusError: "Index status unavailable. Retrying…" });
+      if (!this.disposed && this.polling) this.update({ statusError: "Index status unavailable. Retrying…" });
     } finally {
       clearTimeout(timeout);
       controller.abort();
       if (this.statusController === controller) this.statusController = undefined;
-      if (!this.disposed) this.timer = setTimeout(() => { this.timer = undefined; void this.pollStatus(); }, this.pollMs);
+      if (!this.disposed && this.polling) this.timer = setTimeout(() => { this.timer = undefined; void this.pollStatus(); }, this.pollMs);
     }
   }
 

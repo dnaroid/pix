@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadedSessionSkills, sessionSkillOptions } from "./session-skills";
+import { loadedSessionSkills, sessionSkillOptions, sessionSkillRows } from "./session-skills";
 import type { MessageItem, ToolItem } from "./transcript-types";
 
 function tool(skillName: string | undefined, status: ToolItem["status"]): ToolItem {
@@ -25,6 +25,19 @@ it("lists only distinct skill commands advertised by the session", () => {
     { value: "alpha", label: "alpha", description: "first" },
     { value: "zeta", label: "zeta", description: "second" },
   ]);
+});
+
+it("marks loaded skills once, keeps history-only names and filters the unified list", () => {
+  const catalog = [
+    { value: "alpha", label: "alpha", description: "First" },
+    { value: "beta", label: "beta", description: "Second" },
+  ];
+  const history = ["alpha", "legacy", "alpha"];
+  expect(sessionSkillRows(catalog, history, "").map(({ name, loaded }) => [name, loaded])).toEqual([
+    ["alpha", true], ["beta", false], ["legacy", true],
+  ]);
+  expect(sessionSkillRows(catalog, history, " SECOND ").map(({ name }) => name)).toEqual(["beta"]);
+  expect(sessionSkillRows(catalog, history, "leg").map(({ name }) => name)).toEqual(["legacy"]);
 });
 
 describe("loadedSessionSkills", () => {

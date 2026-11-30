@@ -9,6 +9,8 @@ test("streams codemode skill loads from persisted history, not script or failure
 	const dir = await mkdtemp(join(tmpdir(), "pix-skill-reads-"));
 	try {
 		const path = join(dir, "session.jsonl");
+		assert.equal(await scanSessionSkillReads(path), null, "session has not been saved yet");
+		await assert.rejects(scanSessionSkillReads(path, AbortSignal.abort()), { name: "AbortError" });
 		const rows = [
 			{ role: "toolResult", toolName: "codemode", isError: true, nestedCalls: { calls: [
 				{ name: "Read", status: "ok", arguments: { file_path: "/repo/.pi/skills/game-designer/SKILL.md" } },
@@ -32,7 +34,7 @@ test("streams codemode skill loads from persisted history, not script or failure
 		];
 		await writeFile(path, `${rows.map((message) => JSON.stringify({ type: "message", message })).join("\n")}\n{"type":"message"`);
 		assert.deepEqual(await scanSessionSkillReads(path), ["game-designer", "legacy", "direct", "godot", "explicit"]);
-		await assert.rejects(scanSessionSkillReads(join(dir, "missing.jsonl")), { code: "ENOENT" });
+		await assert.rejects(scanSessionSkillReads(join(path, "child.jsonl")), { code: "ENOTDIR" });
 		await assert.rejects(scanSessionSkillReads(path, AbortSignal.abort()), { name: "AbortError" });
 	} finally {
 		await rm(dir, { recursive: true, force: true });

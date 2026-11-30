@@ -13,7 +13,8 @@ status: active
   `tasks.json`, `tasks.d/`, Markdown task lists or old attachment markers.
   Files left by older versions remain untouched and are **never consulted**.
 - `project-tasks` is a default-enabled pi-tools-suite module, independent
-  of repository search. The `project_tasks` tool and user-invoked `/tasks`/`/task`
+  of repository search. The `project_tasks` agent tool is opt-in through
+  `agentTools.project_tasks` in `.pi/workspace.jsonc` (default `false`); without it the tool is inactive and its execution is refused (user `/tasks`/`/task` commands are unaffected). Exception: a Desktop task launch grants its own session narrow access without opt-in. ACP passes each runtime its Desktop session id as `PIX_ACP_SESSION_ID`; when exactly one saved task has that `sessionId`, the tool is activated and allows only `get` of that task and `update` of its `status` to `done`/`failed` (no other fields). Every other call returns a refusal naming the allowed operations. The grant is re-derived from SQLite on each run/call, so it survives runtime restarts, and async subagents never inherit it (`PIX_ACP_SESSION_ID` is stripped from their environment, and `PI_SUBAGENT_AGENT_DIR` disables it). Implementation: `external/pi-tools-suite/src/project-tasks/launch-grant.ts`. The `project_tasks` tool and user-invoked `/tasks`/`/task`
   commands use the same validated SQLite storage layer.
 - Tasks returned to a model enter that model's context. Reads do not copy
   attachment bytes into context or trigger another model/network call.
@@ -52,12 +53,11 @@ status: active
   - `list` with optional status/priority/type filters (compact results);
   - `get` with id (full task and attachment metadata);
   - `create` with type and content, **only at an explicit user request**;
-  - `update` with id and at least one of status/priority/title/description;
-  - `run` with id, **only when the user asks to execute that saved task**,
-    in Pix Desktop only.
-- Desktop-only `models` lists the selectable model catalog and supported
-  thinking levels. `run` may include `modelRef` in `provider/model[:thinking]`
-  form; it must match that catalog and a supported thinking level.
+  - `update` with id and at least one of status/priority/title/description.
+- The tool cannot launch tasks or list launch models. Users launch a task with
+  Desktop **Tasks → Run**; the only agent launch path is the project
+  supervisor's `start` op (see [project supervisor](../project-supervisor.md)),
+  so ordinary sessions cannot start tasks or plans.
 - Tool schema **does not expose delete, bulk modification, reorder, arbitrary
   SQL, project-root override, attachment write, raw file write or storage
   reset**. Unsupported fields are errors. Type, id, links, sessionId and
@@ -72,43 +72,6 @@ status: active
   privileged shell/file tool could still modify SQLite directly if its
   permissions allow it. Agent system guidance must prohibit bypassing the
   task API; stronger guarantees require OS-level capabilities.
-
-### Agent-initiated Desktop launch
-
-`project_tasks {"op":"models"}` returns
-`{op:"models",models:[{modelRef,name,thinkingLevels}]}` from the source
-runtime's ACP options, filtered by Desktop's `visibleModels` preference. An
-undefined preference exposes all available models; `[]` exposes none. The
-`pix:auto` entry is excluded. Unlike the interactive picker, a hidden current
-model is not added automatically. This operation is Desktop-only; the storage
-engine and non-Desktop/headless hosts reject it.
-
-`project_tasks {"op":"run","id":"<task-id>"}` delegates to the existing
-Desktop **Tasks Run** action. It creates a separate normal ACP session, not a
-subagent, and uses the saved task's model/thinking, attachments and linked-plan
-behavior. An optional `modelRef` overrides the saved task assignment only for a
-new session; it is not persisted and does not change the source session. A linked
-task only opens its existing session without another prompt and ignores the
-override. No prompt override or cross-project cwd is accepted. Create/update
-still cannot set `modelRef`.
-
-- The receipt is `{op:"run", id, sessionId, outcome:"started"|"opened"}`.
-  `started` means prompt dispatch, **not task completion**; the caller does not
-  wait for the child agent's response. Completion/status authorization stays in
-  the existing task launch prompt.
-- Desktop reloads SQLite before selecting the row, rejects busy/unavailable or
-  foreign workspaces, and reuses the launch preparation guard. The source
-  runtime owns correlated requests/replies; cancellation, disposal and stale
-  runtime replies cannot submit a control envelope as a model prompt.
-- Cancellation is best effort once launch is accepted. On cancellation, timeout
-  or transport failure, inspect `get`/the task's `sessionId` before retrying:
-  a session may already have been linked or started. No automatic retry occurs.
-  Cancellation is honored before the task-link save begins; once linking starts,
-  dispatch continues while the same workspace/runtime and target session own the
-  operation, so a late abort cannot leave a linked task with no prompt.
-- Standalone TUI, headless/MCP (even with writes enabled), and subagent runtimes
-  cannot use this Desktop capability. They return an explicit unsupported-host
-  error; the storage engine never launches a session or edits `sessionId`.
 
 ## Database contract
 

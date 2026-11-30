@@ -38,8 +38,6 @@ installContextInventoryHost(AgentSession, {
 	onReadError: (path, error) => logPixEvent("warn", "context:project-agents-read-failed", { path, error }, { project: process.cwd(), module: "resources" }),
 });
 installBtwHost(AgentSession);
-const { installTaskRunHost, handleTaskRunResponse } = await import("./task-run-host.js");
-installTaskRunHost(AgentSession);
 // Only the project supervisor's runtime gets the supervisor bridge (0077).
 const supervisorHost = process.env.PIX_SUPERVISOR_BRIDGE === "1" ? await import("./supervisor-host.js") : undefined;
 supervisorHost?.installSupervisorHost(AgentSession);
@@ -558,10 +556,6 @@ async function handleQuotaControl(session, action, isCurrent) {
 
 const originalPrompt = AgentSession.prototype.prompt;
 AgentSession.prototype.prompt = async function pixPrompt(text, options) {
-  if (typeof text === "string" && text.startsWith("\u0000pix:task-run-response:")) {
-    handleTaskRunResponse(this, text, options);
-    return;
-  }
   if (typeof text === "string" && text.startsWith("\u0000pix:supervisor-response:")) {
     // Without the bridge (non-supervisor runtime) the reply is dropped, never sent to the model.
     if (supervisorHost) supervisorHost.handleSupervisorResponse(this, text, options);

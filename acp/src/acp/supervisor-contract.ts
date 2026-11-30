@@ -5,8 +5,8 @@
  * - `pix/supervisor/open`: Desktop asks ACP to open the project's single
  *   supervisor session, creating it on first use.
  * - The `supervisor` agent tool reaches ACP through a correlated request
- *   bridge (`pix_supervisor_request` event, prompt-prefixed response), like
- *   `project_tasks run`. Phase 2 adds mutating ops on managed sessions
+ *   bridge (`pix_supervisor_request` event, prompt-prefixed response).
+ *   Its `start` op is the only agent path that launches tasks/plans. Phase 2 adds mutating ops on managed sessions
  *   (`send`, `cancel`, `close`, `escalate`) behind atomic ACP checks.
  * - `pix/supervisor/mandate`: Desktop reads or patches the saved mandate
  *   (enable, pause/resume, limits and policy).
@@ -45,6 +45,8 @@ export const SUPERVISOR_QUESTION_RESOLVED_CHANNEL = "supervisor:question-resolve
  * prompt is dispatched; ACP then registers the session as managed.
  */
 export const PIX_SUPERVISOR_START_METHOD = "pix/supervisor/start";
+/** ACP -> Desktop notification: abort an in-flight `pix/supervisor/start` by requestId. */
+export const PIX_SUPERVISOR_START_CANCEL_METHOD = "pix/supervisor/start_cancel";
 export type SupervisorStartItem =
 	| { kind: "task"; taskId: string }
 	| { kind: "plan"; path: string }

@@ -32,8 +32,8 @@ the selected sources (up to 60 seconds) and returns one combined response. See
   suppresses stale results. Selection is stored in `.pi/workspace.jsonc` under
   `search.sources`; caches are retained and reused if a source is re-enabled. The
   optional map accepts boolean `code`, `knowledge`, `sessions`, `tasks`, and
-  `commits` flags. Missing workspace/search/map/flags defaults Code on and all
-  other project sources off. Settings remains a separate global selection, default
+  `commits` flags. Missing workspace/search/map/flags defaults all five project sources
+  off. Settings remains a separate global selection, default
   enabled. Malformed/unsafe workspace config or an invalid source map fails closed
   for all six sources. Embedding configuration remains global and does not override
   project selection. The former `.pi/search-sources.json` and its lock are not read,
@@ -88,7 +88,16 @@ the selected sources (up to 60 seconds) and returns one combined response. See
 - Search runs only on Search or Enter in the input. Typing/changing types cancels
   stale requests and clears results but never runs a query. Empty queries do not
   search. Activating a result is separate from submitting a query.
-- Search modes are **Auto** (the default), **Search**, and **RAG**.
+- Search modes are **Auto** (the default), **Search**, and **RAG** only when at
+  least one project index source is enabled. With no enabled project index source,
+  the dialog is local-only: it forces **Search** mode, shows no Auto/RAG or index
+  controls, and searches Settings plus local project file names/text without an index.
+  The local file walk (`search_project_files` with `globalSearch`, in
+  `desktop/src-tauri/src/project_file_search.rs`) honors `.gitignore` files via
+  `ignore::WalkBuilder`, skips `.pi`, `.git` and common dependency/build
+  directories, and uses its own cancellation lane separate from Project Explorer
+  search. Project Explorer's literal search uses its own walker and does not apply
+  `.gitignore` filtering.
   Search remains the existing direct source lookup without an intent classifier.
   Auto calls the private ACP `pix/search/intent` method **only after an explicit
   search submission** (never while typing). The stateless classifier uses
@@ -173,7 +182,8 @@ the selected sources (up to 60 seconds) and returns one combined response. See
   Static implementation explanations (ranking, index mechanics, vector dimensions,
   query syntax and healthy backend diagnostics) are not shown here. A redundant
   `Current project` label is not shown; the dialog is already project-scoped.
-  The mode switcher remains always visible and says only `Auto / Search / RAG`,
+  The mode switcher is shown only when at least one project index source is
+  enabled (`{#if indexed}` in `UniversalSearch.svelte`) and says only `Auto / Search / RAG`,
   with a short query/excerpt transmission notice for Auto/RAG. Expanded details
   disclose embedding-provider transmission/costs when configured and microphone
   transmission when supported. Warnings remain scrollable without clipping.

@@ -46,8 +46,8 @@ maintenance, without treating generated answers as semantic proof.
   authorized only by that saved global configuration, with no separate consent
   step, and keep the same provider safeguards. See [decision 0060](../decisions/0060-subagent-read-only-repo-tools.md)
   and [project search](project-search-agent-tool.md).
-- `project_search` is the single project retrieval tool. It defaults to all five
-  sources for every caller; choose sources explicitly to narrow scope. Code and
+- `project_search` is the single project retrieval tool. It defaults to all enabled
+  project sources for every caller (none until enabled in `.pi/workspace.jsonc`); choose sources explicitly to narrow scope. Code and
   Knowledge use native search; unsupported legacy filters are removed from the
   schema. See its spec for supported options and privacy details. Markdown
   documents are searched subject to ignore/exclusion filters. Explicit frontmatter

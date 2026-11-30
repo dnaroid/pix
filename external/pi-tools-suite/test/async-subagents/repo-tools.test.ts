@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import subagentRepoDiscovery from "../../src/repo-discovery/subagent.js";
 import projectSearch from "../../src/project-search/index.js";
-import { enableSearchSources } from "../support/search-sources.js";
+import { enableAgentTools, enableSearchSources } from "../support/search-sources.js";
 import { writeSourcePolicy } from "../../src/project-search/source-policy.mjs";
 import { removeDirsWithRetry } from "../support/fs-retry.js";
 
@@ -76,7 +76,7 @@ test("common repo facade registers full project_search, no setup or orchestratio
 		child.restrict(["read", "todo"]);
 		await child.emit(event);
 		await child.emit(event);
-		expect(child.active()).toEqual(["read", "todo", "project_search"]);
+		expect(child.active()).toEqual(["read", "todo"]);
 	}
 });
 
@@ -89,7 +89,7 @@ for (const legacyConfig of [false, true]) {
         expect(child.registered.map(tool => tool.name)).toEqual(["project_search"]);
 		expect(child.commands).toEqual([]);
 		expect(child.calls).toEqual([]);
-        expect(child.active()).toEqual(["read", "todo", "project_search"]);
+        expect(child.active()).toEqual(["read", "todo"]);
 		expect(existsSync(join(root, ".indexer-cli"))).toBe(legacyConfig);
 	});
 }
@@ -126,8 +126,10 @@ test("child project_search shares the parent schema and permits explicitly enabl
     expect(child.calls).toEqual([]);
 });
 
-test("native child search works without IDX and keeps the shared default sources", async () => {
+test("native child search works without IDX when Code is explicitly enabled", async () => {
     const root = workspace();
+    enableAgentTools(root, "project_search");
+    await writeSourcePolicy(root, "code", true);
     writeFileSync(join(root, "worker.ts"), "export const uniqueSemaphoreSignal = true;\n");
     const child = harness(root);
     await child.emit("session_start");

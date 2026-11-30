@@ -68,16 +68,27 @@ saved-name vectors and require a second Continue to populate them.
   No external index setup commands, RAG generation or writes
   to canonical task/session/Git data occur. Search-cache writes are limited
   to source-local caches. Tasks and public session messages also synchronize in the background.
+- Direct agent tools are opt-in per project through `agentTools` in
+  `.pi/workspace.jsonc`: `project_search`, `project_tasks` and `wiki_conflicts`
+  are boolean entries that each default to `false`. Desktop edits them in
+  onboarding and Project Settings. The gate has two parts: each tool's own
+  module adds or removes it from the active loadout in `before_agent_start`, and
+  `execute` rechecks the selection and refuses with a "not enabled for this
+  project" error. Deferred exposure alone is not a gate, because codemode
+  scripts and `tool_search` can reach deferred tools. Invalid configuration
+  fails closed and is logged. The suite gate lives in
+  `external/pi-tools-suite/src/lib/agent-tool-opt-in.ts`; it applies equally to
+  sub-agents and the headless tool API.
 - Required `query` is a nonempty string of at most 2,048 characters.
   Project-local source selection is shared with Desktop through
   `.pi/workspace.jsonc` under `search.sources`. The optional map accepts boolean
   `code`, `knowledge`, `sessions`, `tasks`, and `commits` flags. Missing
-  workspace/search/map/flags enables **Code only** among the five project sources;
+  workspace/search/map/flags enables **none** of the five project sources;
   malformed/unsafe workspace config or an invalid source map fails closed for all six
   sources. The tool's available-source description, prompt guidance and parameter
   schema track the enabled sources dynamically. `sources` optionally selects
   unique enabled values from `sessions`, `tasks`, `commits`, `code`, and
-  `knowledge` (all enabled tool sources by default, initially Code only).
+  `knowledge` (all enabled tool sources by default; initially none).
   Settings is a Desktop-only source, never a tool parameter choice. Explicit
   requests for disabled sources are skipped without dispatch. Disabling a source cancels/rejects stale work and
   retains its caches for reuse if re-enabled. Global embedding configuration
