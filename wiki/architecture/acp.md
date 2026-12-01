@@ -59,6 +59,19 @@ Zed (Agent Panel)  <--ACP JSON-RPC over stdio-->  pix-acp  <--JSONL RPC over std
   forwarded to pi unchanged.
 - Thin wrapper around the SDK `RpcClient`
   (`@earendil-works/pi-coding-agent`) that spawns its Node-readable RPC entry.
+  The Pix RPC entry (`acp/src/pi/pix-rpc-entry.js`) loads the SDK through
+  `acp/src/pi/sdk-bundle.js` `loadPixSdk()`: it imports the SDK bundle, publishes
+  the bundle's virtual-module map at `Symbol.for('pix.sdk.bundle-modules')`, and
+  installs a `node:module` `registerHooks` redirect so bare SDK specifiers
+  (including native `.js`/`.mjs` extensions) share the bundle's instances. If
+  `registerHooks` is missing or the layout/identity check fails, it logs
+  `rpc:sdk-bundle-fallback` and uses the unbundled dist.
+  The ACP process entry (`acp/src/main.ts`, built to `acp/dist/main.js`) is a
+  thin bootstrap: it awaits the same `loadPixSdk()` before dynamically importing
+  the adapter logic in `acp/src/acp-main.ts` (`acp/dist/acp-main.js`), so the
+  redirect is installed before the static SDK importers are evaluated. On
+  fallback it logs `acp:sdk-bundle-fallback`. Both processes use the bundle by
+  default.
 - Retain SDK RPC parsing,
   request correlation and timeouts while replacing SDK 1.4.0's quadratic stdout
   line framing with LF-delimited, linear chunk scanning. Startup synchronously
@@ -107,6 +120,7 @@ Zed (Agent Panel)  <--ACP JSON-RPC over stdio-->  pix-acp  <--JSONL RPC over std
 | `PIX_ACP_PI_BIN`    | unset                                    | Deprecated alias for `PIX_ACP_PI_ENTRY`             |
 | `PIX_ACP_LOG`       | `info`                                   | Log level: debug, info, warn, error                 |
 | `PIX_ACP_SESSION_MAP` | `~/.pi/agent/pix-acp/sessions.json`    | ACP↔pi session map for list/load/resume/fork        |
+| `PIX_RPC_SDK`       | unset (bundle)                           | `unbundled` forces the unbundled SDK dist in both the ACP process and the Pix RPC entry (the spawned pi child inherits it) |
 
 ## Development
 

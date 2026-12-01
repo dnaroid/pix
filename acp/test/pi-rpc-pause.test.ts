@@ -40,7 +40,7 @@ function pauseFixture() {
 	});
 	vm.runInContext(source.slice(source.indexOf("const records = new WeakMap();"),
 		source.indexOf("// --- Quota-wait hidden control messages"))
-		+ source.slice(source.indexOf("const originalPrompt = AgentSession.prototype.prompt;"), source.indexOf("const { main } ="))
+		+ source.slice(source.indexOf("const originalPrompt = AgentSession.prototype.prompt;"), source.indexOf("await main("))
 		+ "\nglobalThis.control = { bindPause, requestPause, cancelPause, continueSession };", sandbox);
 	const control = sandbox.control as {
 		bindPause(session: Session): { state: string; pauseBoundaryReached: boolean };

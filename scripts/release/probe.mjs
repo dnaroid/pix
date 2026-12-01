@@ -55,9 +55,13 @@ assert.equal(typeof await jiti.import(join(app, "external/pi-tools-suite/index.t
 verifyEsbuildInventory(app, dependencyInventory);
 
 if (manifest.variant === "desktop") {
-for (const path of ["acp/dist/main.js", "acp/dist/pi/pix-rpc-entry.js"]) {
+for (const path of ["acp/dist/main.js", "acp/dist/acp-main.js", "acp/dist/pi/pix-rpc-entry.js", "acp/dist/pi/sdk-bundle.js"]) {
   assert.ok(existsSync(join(app, path)), `Missing Desktop payload file: ${path}`);
 }
+// ACP and Pix RPC silently fall back to the unbundled SDK; the payload must keep the bundle usable.
+const { loadPixSdk } = await import(pathToFileURL(join(app, "acp/dist/pi/sdk-bundle.js")).href);
+const sdkLoad = await loadPixSdk({ onFallback: (error) => { throw error; } });
+assert.equal(sdkLoad.mode, "bundle", "Pix RPC must load the SDK bundle");
 const child = spawn(process.execPath, [join(app, "acp/dist/main.js")], {
   cwd: process.cwd(), env: process.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
 });

@@ -15,10 +15,12 @@ const reportStartup = (progress) => {
 		"rpc:startup-stage", progress, { project: process.cwd(), module: "rpc-process" },
 	);
 };
-const codingAgentIndex = import.meta.resolve("@earendil-works/pi-coding-agent");
-const { AgentSession, DefaultResourceLoader, ModelRuntime } = await traceRpcStartup(
-	"sdk-import", () => import("@earendil-works/pi-coding-agent"), reportStartup,
-);
+// Must run before any other SDK importer: it installs the bundle redirect.
+const { loadPixSdk } = await import("./sdk-bundle.js");
+const { sdk, main } = await traceRpcStartup("sdk-import", () => loadPixSdk({
+	onFallback: (error) => logPixEvent("warn", "rpc:sdk-bundle-fallback", { error }, { project: process.cwd(), module: "rpc-process" }),
+}), reportStartup);
+const { AgentSession, DefaultResourceLoader, ModelRuntime } = sdk;
 // Observe public startup boundaries, not SDK internals or extension payloads.
 const startupMethods = [
 	[ModelRuntime, "create", "model-runtime"],
@@ -644,5 +646,4 @@ AgentSession.prototype.prompt = async function pixPrompt(text, options) {
 	return originalPrompt.call(this, text, options);
 };
 
-const { main } = await import(new URL("./main.js", codingAgentIndex).href);
 await main(["--mode", "rpc", ...process.argv.slice(2)]);

@@ -7,6 +7,23 @@ independently of the repo-wide `pi-ui-extend` package; the
 `@earendil-works/pi-coding-agent` dependency stays exactly pinned per the
 constraints in [`README.md`](../wiki/architecture/acp.md).
 
+## Unreleased
+
+### Changed
+
+- The ACP process and the Pix RPC entry load the Pi SDK through the SDK bundle
+  (`acp/src/pi/sdk-bundle.js` `loadPixSdk()`). Native `.ts`/`.mts`/`.mjs`/`.js`
+  extensions now share the bundle's `AgentSession`/`SessionManager` instances.
+  If the bundle layout or identity check fails, it logs `rpc:sdk-bundle-fallback`
+  and uses the unbundled dist. `acp/src/main.ts` is now a thin bootstrap that
+  installs the bundle before dynamically importing `acp/src/acp-main.ts`
+  (formerly `main.ts`); on fallback it logs `acp:sdk-bundle-fallback`.
+  `PIX_RPC_SDK=unbundled` forces the unbundled SDK in both the ACP process and
+  the Pix RPC entry. ACP spawn-to-initialize on a dev machine: 1168/1412 ms
+  (was 2180/2581 ms unbundled); RSS 142–144 MB (was 151–162 MB).
+  Measured on a dev machine: RPC ready ~2.4 s (was ~3.2 s), SDK import
+  615–872 ms (was 1369–1664 ms), footprint 175–192 MB (was 202–206 MB).
+
 ## 0.1.0 — 2026-09-02
 
 First functionally complete milestone: prompt pipeline, event translation,

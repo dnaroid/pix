@@ -104,7 +104,7 @@ test("Pix RPC pauses through finishTurn while preserving an existing end decisio
 
 test("Pix RPC clears todos through the handler, never a prompt, and acknowledges only completion", async () => {
 	const source = await readFile(new URL("../src/pi/pix-rpc-entry.js", import.meta.url), "utf8");
-	const patch = source.slice(source.indexOf("const originalPrompt ="), source.indexOf("const { main }"));
+	const patch = source.slice(source.indexOf("const originalPrompt ="), source.indexOf("await main("));
 	let calls = 0;
 	let idle = true;
 	let handlerError: Error | undefined;
@@ -158,7 +158,7 @@ test("Pix RPC clears todos through the handler, never a prompt, and acknowledges
 
 test("Pix RPC dispatches hidden LSP control and emits only a correlated status snapshot", async () => {
 	const source = await readFile(new URL("../src/pi/pix-rpc-entry.js", import.meta.url), "utf8");
-	const patch = source.slice(source.indexOf("const originalPrompt ="), source.indexOf("const { main }"));
+	const patch = source.slice(source.indexOf("const originalPrompt ="), source.indexOf("await main("));
 	const output: string[] = [];
 	let calls = 0;
 	let forwarded = 0;
@@ -209,7 +209,7 @@ test("Pix RPC dispatches hidden LSP control and emits only a correlated status s
 
 test("Pix RPC pause preflight reports SDK dispositions only on success", async () => {
 	const source = await readFile(new URL("../src/pi/pix-rpc-entry.js", import.meta.url), "utf8");
-	const patch = source.slice(source.indexOf("const originalPrompt ="), source.indexOf("const { main }"));
+	const patch = source.slice(source.indexOf("const originalPrompt ="), source.indexOf("await main("));
 	let streaming = false;
 	class Session {
 		isStreaming = false;

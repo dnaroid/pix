@@ -148,6 +148,10 @@ export async function recoverQuestions(session: AgentSession, isCurrent = () => 
 }
 
 async function loadToolRunner(): Promise<ToolRunner> {
+	// Pix RPC on the SDK bundle publishes the bundle's own module instances.
+	const bundled = (globalThis as Record<symbol, Record<string, unknown> | undefined>)[Symbol.for("pix.sdk.bundle-modules")]
+		?.["@earendil-works/pi-agent-core"] as ToolRunner | undefined;
+	if (typeof bundled?.runToolCall === "function") return bundled;
 	// Core is ESM-only and may be nested under the SDK, not a root dependency.
 	const manifestPath = requireSdk.resolve("@earendil-works/pi-agent-core/package.json");
 	const manifest = requireSdk(manifestPath) as { exports: { ".": { import: string } } };
