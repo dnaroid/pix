@@ -69,7 +69,7 @@ test("gate executes in order, isolates only configuration-sensitive steps, and s
   assert.ok(calls.every((call) => call.options.env.PIX_CONFIG_PROFILE === undefined));
   assert.equal(calls[2].options.env.CI, "true");
   assert.ok(calls.every(call => call.options.env.PATH?.startsWith(`${join(repoRoot, "node_modules/.bin")}${delimiter}`)),
-    "nested npm scripts must inherit the root ast-grep executable");
+    "nested npm scripts must inherit the root node_modules/.bin executables");
   assert.notEqual(calls[2].options.env.HOME, "original-home");
   assert.equal(calls[2].options.env.USERPROFILE, calls[2].options.env.HOME);
   assert.equal(calls[2].options.env.PI_CODING_AGENT_DIR, join(calls[2].options.env.HOME!, ".pi/agent"));

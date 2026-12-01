@@ -138,15 +138,14 @@ in memory; it exposes tool + slash-command interfaces. `[confirmed by code]`
    - `repo-discovery/subagent.ts` is loaded for every child role and attempt. It registers the same `project_search` schema and execution as ordinary Pi, limited to project sources enabled in `.pi/workspace.jsonc` (sources `sessions`, `tasks`, `commits`, `code`, `knowledge`; all off by default), with all supported options and `patch:<literal>`. The facade no longer force-activates the tool on session start or model select; exposure is `deferred`, and it is activated and executable only when the child's project has at least one project search source enabled in `search.sources`. This applies equally to async children, provider children and council participants. The child facade only suppresses suite setup commands and parent orchestration guidance; ordinary role work-tool restrictions and parent-only delegation guards remain. Repository semantic embedding requires valid explicit global `search.embedding` configuration and respects enabled project sources; there is no independent consent flag or confirmation step. Children inherit this authorization but cannot configure providers. Legacy external-backend setup/update commands are removed. See [0060](../../decisions/0060-subagent-read-only-repo-tools.md), [0068](../../decisions/0068-global-semantic-configuration.md) and [project search](../../search/project-search-agent-tool.md). `[confirmed by repo-discovery/subagent.ts, core/child-tools.ts; tests: test/async-subagents/repo-tools.test.ts, provider-child-inventory.test.ts]`
    - `dcp/subagent.ts` loads DCP for **every role and attempt**, including project-local replacements and read-only council participants. It uses normal DCP configuration/model overrides, prompts, compression and lifecycle hooks but registers no interactive `/dcp` commands. `compress` is a common capability alongside private todo and `project_search` (deferred; limited to enabled project sources): empty/restricted tool lists, CLI exclusions and model changes cannot remove it when DCP is enabled. Read-only guards permit context compression, not product-source mutation. Disabled DCP configuration still suppresses registration. Child sessions are always persisted and use the normal journal contract (and survive `send` cold resume). This does not enable session persistence or load the whole suite. See [DCP lifecycle](../../context/dcp.md#lifecycle-and-persistence). `[confirmed by dcp/subagent.ts, core/child-tools.ts, core/spawn.ts; tests: test/async-subagents/dcp.test.ts, provider-child-inventory.test.ts, work-tools.test.ts]`
    - Optional work capabilities are tool-driven, not universal or granted by role
-     name. Bundled `research`, `implement-core`, `mechanical` and
-     `oracle` opt into read-only `ast_grep`; only bundled `research`
-     adds `web_search`/`web_fetch`. Executors explicitly retain the existing
-     seven builtin work tools. Project-local full replacements do not inherit
+     name. Bundled `research` opts into `web_search`/`web_fetch`; no bundled
+     role opts into an AST or other optional structural tool. Executors
+     explicitly retain the existing seven builtin work tools. Project-local full replacements do not inherit
      these optional choices. Common launch preserves supported extension names
      through model alias selection, derives capabilities from the final CLI
      allowlist/exclusions and loads `async-subagents/work-tools.ts` only when an
      optional tool survives. It registers only requested tools, no commands,
-     `ast_apply`, LSP or full suite. Empty/no-tools selections, later lists and
+     LSP or full suite. Empty/no-tools selections, later lists and
      exclusions may remove optional tools; universal todo/DCP/repo is unchanged.
      Every attempt overwrites `PI_SUBAGENT_WORK_TOOLS`, preventing inherited
      capability contamination. Optional selections limited to read-only tools
@@ -1309,7 +1308,7 @@ session mutation/startup from the viewer.
 
 - Command-free child DCP, lifecycle activation, disabled configuration and actual compression under an in-memory (`SessionManager.inMemory()`) host without journal/session writes or raw-history mutation. Real async children are persisted and journal normally.
 
-- Optional policy, CLI removals, project replacements, read-only lifecycle/call guard, AST preview-only execution and actual SDK inventories for Claude/Codex models.
+- Optional policy, CLI removals, project replacements, read-only lifecycle/call guard and actual SDK inventories for Claude/Codex models.
 
 - Existing search/apply behavior.
 

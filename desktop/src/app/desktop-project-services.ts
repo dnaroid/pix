@@ -22,6 +22,8 @@ import { readWikiCheckDocument } from "../lib/wiki-check-inventory";
 type DesktopProjectServicesOptions = {
   client: () => AcpClient | null;
   knowledgeBackgroundReady?: () => boolean;
+  /** ACP finished `initialize`; requests sent earlier fail with "transport is not started". */
+  backendReady?: () => boolean;
   workspace: () => string;
   revealProjectEntry?: (path: string) => Promise<void>;
   openKnowledgeChecks?: () => void | Promise<void>;
@@ -174,7 +176,8 @@ export function createDesktopProjectServices(options: DesktopProjectServicesOpti
   });
 
   const planLaunches = createPlanLaunchesStore({
-    client: options.client,
+    // Readers retry reactively once the backend is ready; loading earlier only logs a failure.
+    client: () => (options.backendReady?.() ?? true) ? options.client() : null,
     report: (label, error) => backgroundDiagnostics.warn(label, error),
   });
 

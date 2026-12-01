@@ -30,10 +30,6 @@ export function preflightPlan(platform = process.platform) {
     );
   } else if (platform === "linux") {
     plan.push(
-      bun("linux-ast", [
-        ...suiteTest("headless.test.ts"),
-        "--test-name-pattern", "uses the real Pix AST engine and enforces read-only restrictions",
-      ]),
       bun("linux-lsp", suiteTest("lsp-broker-client.test.ts", "lsp-broker.test.ts")),
     );
   } else {

@@ -20,7 +20,7 @@ workbench tab.
 ## Trigger
 
 - Onboarding is driven by successful mutation tool results, not repository
-  discovery or reads. `write`, `edit`, `apply_patch`, and `ast_apply` participate
+  discovery or reads. `write`, `edit`, and `apply_patch` participate
   through the existing LSP mutation-path extractor.
 - The changed path must exist after the mutation and map to a language in the
   trusted automatic-installer catalog.

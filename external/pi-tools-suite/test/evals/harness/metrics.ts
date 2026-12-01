@@ -3,7 +3,7 @@ import * as path from "node:path";
 import type { EvalEvent, EvalMetrics, EvalUsage } from "./types.js";
 
 const EMPTY_USAGE: EvalUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 };
-const MUTATION_TOOLS = new Set(["edit", "Edit", "write", "Write", "apply_patch", "ast_apply"]);
+const MUTATION_TOOLS = new Set(["edit", "Edit", "write", "Write", "apply_patch"]);
 const SHELL_TOOLS = new Set(["bash", "Bash", "shell", "shell_command"]);
 const VERIFY_COMMAND = /(?:^|\s)(?:npm|pnpm|yarn|bun|node|npx|pytest|python|cargo|go|make)\b[^\n]*(?:test|check|lint|typecheck|verify)|(?:^|\s)(?:pytest|go\s+test|cargo\s+test)\b/i;
 

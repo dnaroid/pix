@@ -8,7 +8,6 @@ import {
 	SESSION_TOOL_DESCRIPTION,
 	TODO_TOOL_DESCRIPTION,
 	asyncSubagentToolDescriptions,
-	astGrepToolDescriptions,
 	codexAliasToolDescriptions,
 } from "../src/tool-descriptions.js";
 import projectSearch from "../src/project-search/index.js";
@@ -28,17 +27,6 @@ describe("tool descriptions", () => {
 				expect(text).toContain("After BLOCKED, retry only once the concrete blocker is resolved");
 			}
 		}
-	});
-	test("text and path lookups have available-tool fallbacks without weakening AST-first routing", () => {
-		const tool = astGrepToolDescriptions(2000, "50KB").astGrep;
-		for (const text of [tool.description, tool.promptSnippet, tool.promptGuidelines.join("\n")]) {
-			expect(text).toContain("Grep/grep");
-			expect(text).toContain("Glob/find");
-			expect(text).toContain("shell with rg");
-			expect(text).toContain("shell with rg --files");
-		}
-		expect(tool.description).toContain("ast_grep must be the FIRST tool call");
-		expect(tool.promptGuidelines.join("\n")).toContain("Never call unavailable tools");
 	});
 	test("shell aliases share a compact pre-delivery test-output contract", () => {
 		const prompts = [
@@ -101,7 +89,7 @@ describe("tool descriptions", () => {
 			"session_start", "session_shutdown",
 			"session_start", "agent_start", "agent_end", "turn_end", "message_end", "session_tree", "session_shutdown",
 			"session_start", "session_shutdown",
-			"before_agent_start",
+			"session_start", "before_agent_start",
 			"session_start", "session_shutdown",
 		]);
 		expect(registered.name).toBe("project_search");

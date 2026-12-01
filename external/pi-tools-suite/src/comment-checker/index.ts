@@ -10,7 +10,7 @@ type ExtensionContext = import("@earendil-works/pi-coding-agent").ExtensionConte
 /**
  * comment-checker: AI-slop comment guard.
  *
- * Listens to the pi "tool_result" event for write/edit/apply_patch/ast_apply
+ * Listens to the pi "tool_result" event for write/edit/apply_patch
  * mutation tools, extracts the net-new comment lines the agent just added,
  * classifies them, and appends a nudge to the tool result when they look
  * unnecessary so the agent removes them on their next turn.
@@ -26,7 +26,7 @@ type ExtensionContext = import("@earendil-works/pi-coding-agent").ExtensionConte
 const DEDUP_WINDOW_MS = 30_000;
 const MAX_FINDINGS = 8;
 
-const MUTATION_TOOL_NAMES = new Set(["write", "edit", "apply_patch", "ast_apply", "multiedit"]);
+const MUTATION_TOOL_NAMES = new Set(["write", "edit", "apply_patch", "multiedit"]);
 
 interface CommentCheckerOptions {
 	strictness: Strictness;
@@ -129,13 +129,6 @@ function editsFromApplyPatch(input: Record<string, unknown>): Edit[] {
 	return edits;
 }
 
-function editsFromAstApply(details: unknown): Edit[] {
-	void details;
-	// ast_apply does not expose per-file diffs cheaply in details; the caller
-	// would have to re-read. Skip diffing here and rely on write/edit/apply_patch.
-	return [];
-}
-
 function extractEdits(toolName: string, input: Record<string, unknown>, details: unknown): Edit[] {
 	const base = toolName.includes(".") ? toolName.split(".").pop() ?? toolName : toolName;
 	const lower = base.toLowerCase();
@@ -143,7 +136,6 @@ function extractEdits(toolName: string, input: Record<string, unknown>, details:
 	if (lower === "write") return editsFromWrite(input);
 	if (lower === "edit" || lower === "multiedit") return editsFromEdit(input);
 	if (lower === "apply_patch") return editsFromApplyPatch(input);
-	if (lower === "ast_apply") return editsFromAstApply(details);
 	return [];
 }
 

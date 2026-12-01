@@ -80,7 +80,7 @@ remain true when CI or UI-QA tests change.
 - `npm run check:ci:preflight` is a short, independently reported gate using
   the same isolated test HOME and log/summary protocol. Every host first runs
   the tools-suite dependency parity/install repair tests, then test contracts.
-  Linux checks the real AST binary and LSP broker ownership; Windows checks
+  Linux checks LSP broker ownership; Windows checks
   SQLite fixture cleanup, detached broker receipts and PTY-exit timers; macOS
   checks process-group exit races. In GitHub CI and
   authorized full local runs, `check:ci` follows a successful preflight; a

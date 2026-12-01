@@ -25,7 +25,7 @@ a cross-platform TUI is also available.
   commits; lexical retrieval is local, semantic retrieval is optional.
 - **Continuity:** reopen and fork Pi sessions, restore workspace tabs, and
   recover raw session evidence after context compaction.
-- **Execution and review:** file/shell tools, AST search and rewrites, diagnostics,
+- **Execution and review:** file/shell tools, diagnostics,
   test commands and Source Control for reviewing the resulting diff.
 
 **Example workflow:** open a project → define a task and acceptance criteria →
@@ -75,7 +75,7 @@ own configuration; semantic search can upload selected text to a configured
 provider. [Observer](wiki/assistants/index.md) is experimental and opt-in.
 
 **Stack:** TypeScript / Node.js · Svelte 5 · Tauri 2 / Rust · Pi SDK · ACP ·
-SQLite · ast-grep. Verification uses Node's test runner, Bun, Vitest, Rust tests
+SQLite. Verification uses Node's test runner, Bun, Vitest, Rust tests
 and Playwright, with different scopes described below.
 
 ## Quick start

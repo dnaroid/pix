@@ -9,7 +9,7 @@ vendorsByParentVendor:
   "*": [openai, anthropic]
 parentProviderPolicy: require-other
 thinking: high
-tools: [read, grep, bash, ast_grep]
+tools: [read, grep, bash]
 ---
 
 # Oracle agent

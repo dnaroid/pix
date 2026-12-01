@@ -28,7 +28,7 @@ Render Pix Desktop chat tool rows with the same compact headers and mutation out
 
 - Porting TUI body previews or per-project `toolRenderer` overrides to desktop.
 - Synthesizing a clean comment-checker result when the hook emits no notice.
-- Producing an `ast_apply` diff when the tool result does not contain enough before/after data; its textual result and LSP diagnostics still render.
+- Producing a diff for legacy saved `ast_apply` rows when the tool result does not contain enough before/after data; its textual result and LSP diagnostics still render.
 - Changing tool-result content or the per-tool result disclosure affordance. The activity group's gutter collapse control is specified separately in `wiki/desktop/rendering/desktop-activity-row-timing.md`.
 
 ## Behavior
@@ -39,7 +39,7 @@ Render Pix Desktop chat tool rows with the same compact headers and mutation out
 - Read ranges use the TUI `path:offset+limit` form.
 - Expanded source reads use theme-aware syntax highlighting by file extension, including `.gd` GDScript (keywords, types, strings and hash comments). Legacy read titles with range suffixes also resolve their source language. Unknown languages and oversized sources retain escaped, untruncated plaintext; directory listings remain plain.
 - Shell commands collapse whitespace to one line.
-- Expanded `codemode`, shell/execution aliases, `repo_*`, `ast_grep`, `ast_apply`, `subagents`, `brainstorm`, `web_search`, and `question` rows show full raw input in an explicitly labeled Input block before Result. Fields and nested tasks/questions are readable without JSON string escaping; multiline strings remain intact. No separate input block is added for `apply_patch`, reads, web fetches, planning or session tools. Existing patch presentation remains unchanged.
+- Expanded `codemode`, shell/execution aliases, `repo_*`, legacy saved `ast_grep`/`ast_apply` rows, `subagents`, `brainstorm`, `web_search`, and `question` rows show full raw input in an explicitly labeled Input block before Result. Fields and nested tasks/questions are readable without JSON string escaping; multiline strings remain intact. No separate input block is added for `apply_patch`, reads, web fetches, planning or session tools. Existing patch presentation remains unchanged.
 - Selected calls with input but no result can still expand. Input formatting is deferred until the individual disclosure mounts; lightweight replay continues hydrating input/result only on demand.
 - Expanded executable inputs use the shared theme-aware syntax highlighter: JavaScript for `codemode`, shell syntax for shell/execution aliases. Other tool inputs remain plain text. Input keeps soft wrapping and all supplied fields; the shared large-source safeguard falls back to escaped plaintext without truncation.
 - Expanded text input/result panels grow to at most `min(480px, 60vh)` rather than 220px. They contain scroll chaining at both boundaries, so wheel/trackpad scrolling inside a panel does not move the surrounding chat at its start/end. Outside the panels chat scrolling remains normal.

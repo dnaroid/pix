@@ -805,7 +805,6 @@ describe.serial("LSP library post-edit diagnostics", () => {
 	test.serial("top-level suite loads the LSP post-edit hook", async () => {
 		process.env.HOME = tempDir();
 		process.env.PI_TOOLS_SUITE_DISABLED_MODULES = [
-			"ast-grep",
 			"async-subagents",
 			"repo-discovery",
 			"antigravity-auth",
@@ -946,7 +945,7 @@ describe.serial("LSP library post-edit diagnostics", () => {
 		writeGlobalLspConfig({ agentDir, cwd, serverScript, pidLog, mode: "diagnostic" });
 
 		const ctx = { cwd, signal: undefined };
-		const result = await appendMutationDiagnostics("ast_apply", {}, { details: { changedFiles: ["a.ts", " a.ts ", ""] }, content: [{ type: "text", text: "ok" }] }, ctx);
+		const result = await appendMutationDiagnostics("apply_patch", {}, { details: { changedFiles: ["a.ts", " a.ts ", ""] }, content: [{ type: "text", text: "ok" }] }, ctx);
 
 		const summary = result.content.at(-1).text;
 		expect(summary.match(new RegExp(`${LSP_DIAGNOSTIC_ICON} fake:`, "g"))).toHaveLength(1);

@@ -1481,7 +1481,7 @@ setTimeout(() => {}, 1000);
 			{ role: "implement-core", tools: ["bash"], extra: [], enabled: true },
 			{ role: "verify", tools: ["bash"], extra: [], enabled: true },
 			{ role: "custom", tools: undefined, extra: [], enabled: true },
-			{ role: "research", tools: ["read", "ast_grep"], extra: [], enabled: false },
+			{ role: "research", tools: ["read", "web_fetch"], extra: [], enabled: false },
 			{ role: "ui-qa", tools: ["bash"], extra: ["--no-tools"], enabled: false },
 			{ role: "verify", tools: ["bash"], extra: ["--exclude-tools", "shell"], enabled: false },
 		];

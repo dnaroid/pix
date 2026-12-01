@@ -8,6 +8,8 @@
 
 ### Changed
 
+- Startup preflight results are cached across Pi processes in `<agent dir>/cache/claude-code-provider-preflight.json`, so a warm start no longer launches `claude` three times. Successful results only are stored, keyed by executable identity and login-selecting environment; entries are revalidated in the background after 10 minutes and dropped after 24 hours. `PI_CLAUDE_CODE_PROVIDER_PREFLIGHT_CACHE=off` disables it. The doctor always runs a fresh preflight.
+- Stale runtime-directory cleanup runs in the background instead of blocking extension startup; the doctor awaits its result.
 - Supervised Claude process-group SIGTERM→SIGKILL grace rises from 500 ms to 3000 ms, because Claude can take up to 2 s on exit to persist a rotated refresh token; an earlier kill could lose it and revoke the login.
 - Claude Code 2.1.300's `rate_limit_info.unifiedWindows` now updates the five-hour and weekly quota from each `rate_limit_event`, including `allowed` events, rather than waiting for OAuth polling. Invalid windows are ignored individually; these telemetry-only updates do not show user-facing warnings. Older CLI versions continue to use polling and warning/429 observations.
 - Historical thinking blocks are no longer replayed into the serialized transcript. Without signatures they were only plain prompt text, and long tool loops resent tens of kilobytes of it on every request. `PI_CLAUDE_CODE_PROVIDER_REPLAY_THINKING=1` restores the previous replay; any value other than `1`/`true`/`0`/`false` fails the request with `replay_thinking_config`.

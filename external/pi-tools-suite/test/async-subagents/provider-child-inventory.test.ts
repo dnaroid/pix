@@ -92,23 +92,22 @@ async function inventory(tools: string[] | undefined, indexed = false, extraArgs
 }
 
 offline("research can write reports without shell or edit tools in the actual child provider inventory", async () => {
-	const allowed = ["read", "grep", "write", "ast_grep", "web_search", "web_fetch", ...SUBAGENT_COMMON_TOOLS];
+	const allowed = ["read", "grep", "write", "web_search", "web_fetch", ...SUBAGENT_COMMON_TOOLS];
 	const { tools, all, piArgs } = await inventory(allowed, true);
 	for (const name of allowed) expect(tools).toContain(name);
 	expect(piArgs.some((arg) => arg.endsWith("async-subagents/work-tools.ts"))).toBe(true);
-	expect(all).not.toContain("ast_apply");
+	for (const name of ["ast_grep", "ast_apply"]) expect(all).not.toContain(name);
 	for (const name of tools) expect(allowed).toContain(name);
 }, 60_000);
 
-offline("coding tools gain only AST; CLI exclusions can remove optional capabilities", async () => {
-	const coding = await inventory(["read", "grep", "bash", "edit", "write", "ast_grep"], true);
-	expect(coding.tools).toContain("ast_grep");
+offline("coding tools gain no optional tools; CLI exclusions can remove optional capabilities", async () => {
+	const coding = await inventory(["read", "grep", "bash", "edit", "write"], true);
 	expect(coding.tools).toContain("Bash");
 	for (const name of ["BashOutput", "KillShell"]) expect(coding.tools).toContain(name);
-	for (const name of ["ast_apply", "web_search", "web_fetch"]) expect(coding.all).not.toContain(name);
-	const removed = await inventory(["read", "ast_grep", "web_search", "web_fetch"], true, ["-xt", "ast_grep,web_search,web_fetch"]);
+	for (const name of ["ast_grep", "ast_apply", "web_search", "web_fetch"]) expect(coding.all).not.toContain(name);
+	const removed = await inventory(["read", "web_search", "web_fetch"], true, ["-xt", "web_search,web_fetch"]);
 	expect(removed.piArgs.some((arg) => arg.endsWith("async-subagents/work-tools.ts"))).toBe(false);
-	for (const name of ["ast_grep", "web_search", "web_fetch"]) expect(removed.all).not.toContain(name);
+	for (const name of ["web_search", "web_fetch"]) expect(removed.all).not.toContain(name);
 	for (const name of SUBAGENT_COMMON_TOOLS) expect(removed.tools).toContain(name);
 }, 60_000);
 

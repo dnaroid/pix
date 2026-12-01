@@ -9,7 +9,7 @@ import { DEFAULT_PI_TOOLS_SUITE_CONFIG_JSONC } from "../src/default-pi-tools-sui
 import { MODULES as REGISTERED_MODULES } from "../src/index.js";
 import { PI_TOOLS_SUITE_MODULE_CATALOG } from "../src/module-catalog.js";
 
-const MODULES = ["ast-grep", "usage", "dcp", "prompt-commands"];
+const MODULES = ["lsp", "usage", "dcp", "prompt-commands"];
 const PI_TOOLS_SUITE_SCHEMA_URL = "https://unpkg.com/pi-ui-extend/schemas/pi-tools-suite.json";
 
 function tempDir(): string {
@@ -53,7 +53,7 @@ describe("pi-tools-suite config", () => {
 			join(homeDir, ".config", "pi", "pi-tools-suite.jsonc"),
 			`{
 				// array and map syntaxes are both accepted
-				"disabledModules": ["ast-grep"],
+				"disabledModules": ["lsp"],
 				"modules": { "usage": false, "prompt-commands": true }
 			}`,
 		);
@@ -61,7 +61,7 @@ describe("pi-tools-suite config", () => {
 		const config = loadPiToolsSuiteConfig(MODULES, { cwd, homeDir, env: {} });
 
 		expect(config.enabled).toBe(true);
-		expect(config.disabledModules).toEqual(["ast-grep", "usage"]);
+		expect(config.disabledModules).toEqual(["lsp", "usage"]);
 		expect(config.todoThinking).toBe(false);
 		expect(config.todoThinkingOverrides).toEqual({ "zai/glm-5.4": { min: "max", max: "max" } });
 	});
@@ -205,10 +205,10 @@ describe("pi-tools-suite config", () => {
 		const config = loadPiToolsSuiteConfig(MODULES, {
 			cwd: tempDir(),
 			homeDir: tempDir(),
-			env: { PI_TOOLS_SUITE_DISABLED_MODULES: "ast-grep, dcp" },
+			env: { PI_TOOLS_SUITE_DISABLED_MODULES: "lsp, dcp" },
 		});
 
-		expect(config.disabledModules).toEqual(["ast-grep", "dcp"]);
+		expect(config.disabledModules).toEqual(["dcp", "lsp"]);
 	});
 
 	test("environment variable can disable the whole suite", () => {
@@ -247,7 +247,7 @@ describe("pi-tools-suite config", () => {
 		expect(content).not.toContain('"repoDiscovery"');
 		expect(content).toContain('"resourceRegistry"');
 		expect(content).toContain('"branch": "main"');
-		expect(content).toContain('// "ast-grep",');
+		expect(content).not.toContain('ast-grep');
 		expect(content).toContain('// "dcp"');
 		expect(content).not.toContain('"asyncSubagents"');
 		expect(content).toContain('"promptCommands"');

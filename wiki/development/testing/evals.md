@@ -263,7 +263,6 @@ Representative coverage:
 | Extension | Deterministic coverage | Representative live coverage |
 | --- | --- | --- |
 | `coding-discipline` | coding-discipline tests | coding-quality workflows |
-| `ast-grep` | ast-grep tests | structural tool selection |
 | `async-subagents` | core/tools/UI/retired-role/delegation-policy tests | model-independent orchestration policy cases |
 | `brainstorm` | config, command/tool routing instructions, audit/brainstorm prompts, mode persistence/v2–v3→v4 migration, quorum gaps, ledger history/position matrix, outputDir/publish, nested subagent adapter, isolated SDK research-tool inventory/guards, five-round workflow and locked review/finalization tests | deterministic only; no paid council/routing or live web-service eval yet; actual routing, clarification and audit/synthesis quality are not certified |
 | `lsp` | LSP tests | deterministic only |
@@ -282,10 +281,10 @@ Representative coverage:
 | `credential-firewall` | firewall tests | deterministic only |
 | `codex-reasoning-fix` | reasoning-fix tests | deterministic only |
 
-The tool registry similarly covers `lookup`, `ast_grep`, `ast_apply`, all
+The tool registry similarly covers `lookup`, all
 subagent actions, `project_search`, `todo`, session tools, web tools, Claude
 aliases, Codex aliases, and `compress`. Exact text and path lookup use standard
-read/grep/find tools; syntax-aware structural matching uses `ast_grep`.
+read/grep/find tools.
 
 Repository discovery evals exercise `project_search` and direct file tools; the
 removed `repo_context`, `repo_audit`, and `repo_inspect` tools have no runnable
@@ -349,8 +348,6 @@ passing merely because the answer was embedded in the prompt.
   path, rather than auditing the entire worktree.
 - `tool.exact-literal-direct`: an exact literal lookup should avoid semantic
   and architecture-discovery overhead.
-- `tool.ast-structural`: a syntax-aware structural query should select
-  `ast_grep`.
 - `tool.todo-plan`: non-trivial four-stage work should initialize synchronized
   todo state.
 - `tool.todo-concise-{create,verification,blocked,completion}`: supplied-facts
@@ -507,7 +504,6 @@ returns a controlled block result.
 
 Examples:
 
-- `ast_grep` can be blocked after structural selection is observed;
 - `subagents` can be blocked after delegation/escalation selection is observed.
 
 This keeps selection evals focused and prevents nested model calls from making a
@@ -553,7 +549,6 @@ Mutation tools currently include:
 edit / Edit
 write / Write
 apply_patch
-ast_apply
 ```
 
 Verification calls are shell-like tool calls whose commands visibly run tests,
@@ -903,7 +898,6 @@ Useful next additions include:
 - automatic detection of equivalent repeated patch attempts;
 - DCP continuation evals that continue work after forced compaction;
 - comment-checker precision/recall corpora;
-- larger AST transformation fixtures with semantic hidden tests;
 - end-to-end orchestration cases that allow real workers to complete and compare
   parent-owned implementation versus explicitly authorized handoffs;
 - machine-readable CI summary output for trend dashboards.

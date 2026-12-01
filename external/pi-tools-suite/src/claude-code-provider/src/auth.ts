@@ -71,8 +71,13 @@ export function parseAuthStatus(stdout: string): ClaudeSubscriptionType {
   return subscription as ClaudeSubscriptionType;
 }
 
+/** Real path of the configured Claude Code executable; a filesystem lookup only. */
+export function resolveClaudeExecutable(): Promise<string> {
+  return resolveExecutable(claudeExecutable());
+}
+
 export async function inspectClaudeInstallation(): Promise<ClaudeInstallation> {
-  const executable = await resolveExecutable(claudeExecutable());
+  const executable = await resolveClaudeExecutable();
 
   try {
     await validateProcessTerminationCapability();

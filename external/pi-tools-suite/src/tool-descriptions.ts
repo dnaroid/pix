@@ -30,32 +30,6 @@ export const COMPRESS_TOOL_DESCRIPTION: ToolDescription = {
 	],
 };
 
-export function astGrepToolDescriptions(maxLines: number, maxBytesLabel: string) {
-	return {
-		astGrep: {
-			name: "ast_grep",
-			label: "ast-grep",
-			description: `Read-only AST structural search/scan. MANDATORY ROUTING: for structural, syntax-aware, AST, language-aware, or code-shape matching, ast_grep must be the FIRST tool call. Never preflight with Glob, Grep, Read, or shell even when files are unknown; omit paths to scan the current project. Use for sgconfig/rule scans, JSON matches, and rewrite previews. For text-only search use available Grep/grep, otherwise shell with rg; for paths use available Glob/find, otherwise shell with rg --files. Use ast_apply for mutations. Output truncates at ${maxLines} lines or ${maxBytesLabel} with full output saved to a temp file.`,
-			promptSnippet: "MANDATORY: structural/syntax-aware/AST/code-shape matching => call ast_grep FIRST, without preliminary file discovery. Text-only search: available Grep/grep or shell with rg; paths only: available Glob/find or shell with rg --files. Use ast_apply for mutations.",
-			promptGuidelines: [
-				"The first tool for syntax relationships or code-shape matching must be ast_grep, even when the file or language is unknown. Do not make a preliminary Glob/Grep/Read/shell call; start at the current project and narrow within ast_grep when needed.",
-				"For exact literal/regex lookups use available Grep/grep or shell with rg; for filename/path-only discovery use available Glob/find or shell with rg --files. Read known paths directly. Never call unavailable tools or route text-only searches through ast_grep.",
-				"ast_grep is read-only: use rewrite to preview only; use ast_apply for mutations or command=scan fixes.",
-			],
-		},
-		astApply: {
-			name: "ast_apply",
-			label: "ast-apply",
-			description: `Mutating AST rewrite/fix tool powered by ast-grep. Use for structural replacements or scan fixes after you know the pattern/rule is correct. Reports changedFiles for post-edit diagnostics and truncates output at ${maxLines} lines or ${maxBytesLabel}.`,
-			promptSnippet: "Use ast_apply only when you intend to mutate files with ast-grep structural rewrites or scan fixes.",
-			promptGuidelines: [
-				"Use ast_apply for AST-aware bulk edits, not simple one-off text replacements; preview with ast_grep when matches are uncertain.",
-				"Pattern rewrites: command=run with pattern/rewrite/lang; rule fixes: command=scan with rule, inlineRules, or config.",
-			],
-		},
-	} satisfies Record<string, ToolDescription>;
-}
-
 export function asyncSubagentToolDescriptions(_options: ToolDescriptionSetOptions | boolean = false) {
 
 	return {
@@ -146,7 +120,7 @@ export const ASYNC_SUBAGENT_TOOL_DESCRIPTIONS = asyncSubagentToolDescriptions(fa
 export const ASYNC_SUBAGENT_TOOL_DESCRIPTIONS_WITH_REPO = asyncSubagentToolDescriptions(true);
 
 export const REPOSITORY_DISCOVERY_GUIDELINES: string[] = [
-"Before a material behavior change, use project_search with sources=['code','knowledge'] to find the primary contract and relevant implementation/tests, then read the original files. Use standard file/path search for inventories and ast_grep for structural questions; do not assume search provides architecture or dependency graphs.",
+"Before a material behavior change, use project_search with sources=['code','knowledge'] to find the primary contract and relevant implementation/tests, then read the original files. Use standard file/path search for inventories; do not assume search provides architecture or dependency graphs.",
 			"Documents remain searchable even without frontmatter. Retrieval rankings are navigation, not authoritative contracts; an empty result does not prove no contract exists.",
 			"Before significant changes, read linked decision records as well as the current spec; search docs/decisions when needed. Check status and superseding links: historical rationale is not the current contract. Default to no new decision record. Record only when explicitly requested by the user, or when a choice involves materially different plausible alternatives, consequential accepted risk or costly reversal AND its durable rationale helps avoid repeating a dispute or mistake not already captured by an existing record. Ask whether the rationale will still be useful in six months. Features, UX changes, bug fixes, implementation details, dependency/model changes and changed specs alone are not triggers; keep ordinary behavior in specs. Do not invent alternatives; link existing applicable records. Do not prune or rewrite historical records merely to apply this prospective threshold.",
 			"Keep or create the primary spec for material behavior changes. Review affected documentation against final source and tests and fix actual semantic drift. Before completion, use the available knowledge-auditor to update affected documentation; no dirty check, acknowledgment or exhaustive dependency review is required.",
@@ -248,8 +222,8 @@ export function claudeAliasToolDescriptions(options: ToolDescriptionSetOptions |
 			name: "Grep",
 			label: "Grep",
 			description: repoDiscovery
-				? "Search file contents with ripgrep when you know the exact text or regex pattern. Narrow with path/glob/context/limit; use project_search for semantic exploration and ast_grep for AST structure."
-				: "Search file contents with ripgrep when you know the exact text or regex pattern. Narrow with path/glob/context/limit; use ast_grep for AST structure.",
+				? "Search file contents with ripgrep when you know the exact text or regex pattern. Narrow with path/glob/context/limit; use project_search for semantic exploration."
+				: "Search file contents with ripgrep when you know the exact text or regex pattern. Narrow with path/glob/context/limit.",
 		},
 		Glob: {
 			name: "Glob",

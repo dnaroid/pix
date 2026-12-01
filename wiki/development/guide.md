@@ -89,8 +89,7 @@ local verification policy does not change automatic GitHub Actions triggers.
 Report the actual verification scope and any blocked or incomplete checks;
 do not present a local pass as proof of other OS matrix legs.
 On every OS, preflight checks tools-suite dependency parity, install repair,
-and test contracts. It also checks AST CLI availability and LSP ownership on
-Linux; native SQLite, detached broker and PTY exit handling on Windows; and
+and test contracts. It also checks LSP ownership on Linux; native SQLite, detached broker and PTY exit handling on Windows; and
 Claude Code process-group cleanup on macOS. Both stages retain individual logs
 and summaries under `.pi/artifacts`, which CI uploads even on failure.
 On Windows, the shared gate launches the npm-installed Bun command through

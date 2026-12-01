@@ -106,7 +106,8 @@ Fixed-path documents and fixture/upstream exclusions are accounted for in the [m
 | [0058 — Reverse navigation into Files](../decisions/0058-reverse-file-navigation.md) | `decisions` | accepted |
 | [0059 — Private todos for every subagent role](../decisions/0059-subagent-private-todos.md) | `decisions` | accepted |
 | [0060 — Read-only repository queries for every subagent](../decisions/0060-subagent-read-only-repo-tools.md) | `decisions` | accepted |
-| [0061 — Scoped AST and public web tools for subagents](../decisions/0061-subagent-scoped-ast-web-tools.md) | `decisions` | accepted |
+| [0061 — Scoped AST and public web tools for subagents](../decisions/0061-subagent-scoped-ast-web-tools.md) | `decisions` | superseded (AST part by 0078) |
+| [0078 — Remove AST agent tools](../decisions/0078-remove-ast-tools.md) | `decisions` | accepted |
 | [0062 — Accessibility-gated macOS dictation-key interception](../decisions/0062-macos-dictation-key.md) | `decisions` | accepted |
 | [0063 — Kernel-owned cross-process task-file exclusion](../decisions/0063-task-file-kernel-lock.md) | `decisions` | superseded (historical; not implemented by the current task store) |
 | [0064 — SQLite-only project tasks with restricted mutations](../decisions/0064-sqlite-project-tasks.md) | `decisions` | accepted |

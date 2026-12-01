@@ -1,6 +1,6 @@
 # 0061 — Scoped AST and public web tools for subagents
 
-- Status: accepted
+- Status: superseded (AST part) by [0078](0078-remove-ast-tools.md); web grants remain current
 - Recorded: 2026-10-06
 - Decided: 2026-10-06
 - Owner / approval evidence: the user selected “1 и 2” after the parent proposed

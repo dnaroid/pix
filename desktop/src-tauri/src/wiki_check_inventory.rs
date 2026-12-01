@@ -450,6 +450,18 @@ fn list_with_registry_mode(
     mode: InventoryMode,
 ) -> Result<WikiCheckDirectoryPage, String> {
     let owner = owner(workspace, wiki_path, path, mode)?;
+    // A project without its Wiki root has nothing to inventory; that is a normal
+    // state, not a failure the background scan should log on every refresh.
+    if token.is_none()
+        && owner.directory == owner.wiki_path
+        && fs::symlink_metadata(owner.workspace.join(&owner.directory))
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    {
+        return Ok(WikiCheckDirectoryPage {
+            entries: Vec::new(),
+            next_cursor: None,
+        });
+    }
     let (directory, before) = safe_directory(&owner)?;
     let now = Instant::now();
     let continuation = {
@@ -657,6 +669,36 @@ mod tests {
                 return entries;
             }
         }
+    }
+
+    #[test]
+    fn missing_wiki_root_lists_as_empty_but_missing_subdirectory_still_fails() {
+        let fixture = Fixture::new();
+        fs::remove_dir_all(fixture.0.join("wiki")).unwrap();
+        let state = Mutex::new(CursorRegistry::new(4));
+        let root = list_with_registry(
+            &fixture.0,
+            Path::new("wiki"),
+            Path::new("wiki"),
+            None,
+            &state,
+            limits(8),
+        )
+        .unwrap();
+        assert!(root.entries.is_empty());
+        assert!(root.next_cursor.is_none());
+        assert!(list_with_registry(
+            &fixture.0,
+            Path::new("wiki"),
+            Path::new("wiki/sub"),
+            None,
+            &state,
+            limits(8),
+        )
+        .is_err());
+        let state = state.lock().unwrap();
+        assert_eq!(state.in_flight, 0);
+        assert!(state.cursors.is_empty());
     }
 
     #[test]

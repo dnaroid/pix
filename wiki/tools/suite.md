@@ -41,14 +41,13 @@ export the full Pi parent prompt, `coding-discipline`, DCP or other
 - `coding-discipline` — injects a deduplicated silent-mode and quality-discipline block at the very top of the main-session per-turn system prompt for GLM main-session models only (`isGlmModel`) immediately before the LLM request; text-only GLM models get the `lookup` bridge while vision-capable `zai/glm-5.3-flash` inspects images directly; non-GLM models are left untouched; disabled for async sub-agents
 - `credential-firewall` — opt-in secret firewall for high-confidence outbound/session credential redaction; disabled by default
 - `telegram-bridge` — opt-in Telegram bot bridge: one forum topic per running Desktop/TUI session across projects, final answers out, messages in; disabled by default, see [the bridge contract](../assistants/telegram-bridge.md)
-- `ast-grep` — `ast_grep` / `ast_apply`
 - `background-shell` — background shell jobs: `run_in_background` on `Bash`/`bash`/`shell`, `shell_output` (lists jobs when `job_id` is omitted)/`shell_kill` (Claude aliases `BashOutput`/`KillShell`), `/background-jobs`, per-session process-group lifecycle, orphan detection, exit notices and the Desktop/TUI job indicator; see [the background shell contract](background-shell.md)
 - `brainstorm` — `/brainstorm [--mode auto|brainstorm|audit] <topic>` forwards to the explicit `brainstorm` skill; five-round council via ordinary `subagents` and a deterministic helper, with reviewed parent synthesis and no implementation. Protocol files live under configured council storage (default `.pi/brainstorms/`). No dedicated tool, ACP host or Desktop council UI. See [the council contract](../assistants/brainstorm.md).
 - `async-subagents` — `subagents` tool and sub-agent slash commands, including oh-my-openagent-style `/ultrawork` (`/ulw`) and `/hyperplan` orchestration prompts; roles are Markdown files under `src/async-subagents/agents/*.md` plus project `.pi/agents/*.md`; parent implementation is default, with handoffs only for explicit user delegation, an implementation capability gap, or sufficiently large prescribed mechanical work whose deterministic checks and expected net savings justify overhead; includes a cross-vendor `oracle` profile for bounded second opinions and complex architectural review; defaults to a 3-hour per-agent execution timeout when none is specified (explicit timeouts override it), with project-wide concurrency queueing, optional per-agent retry/backoff, and structured result/chaining metadata in parent session lifecycle entries; child JSONLs live under `.pi/subagents/<scope>/`, with no new run directories, registry or per-agent result sidecars, so result/status collection can recover from the parent session records after compaction or reload; clean Pi TUI sessions additionally get a live native widget for queued/running/retrying agents, while Pix keeps its renderer-owned presentation
 - `lsp` — shared LSP diagnostics hook/library that enriches mutating tool results with diagnostics and shuts down language servers on session shutdown
 - `comment-checker` — AI-slop comment guard that listens to the `tool_result` event for `write` / `edit` / `apply_patch` mutations, extracts net-new code comment lines, classifies them (filler phrasing, restating code, decorative separators, generic paraphrasing, or — under aggressive strictness — any non-valuable comment), and appends a short nudge to the tool result so the agent removes unnecessary comments on its next turn; TODO/FIXME, license headers, docstrings, pragmas, linter directives, shebangs, and decorators are never flagged; language-agnostic across `//` / `/* */` / `#` / `--` / `<!-- -->` / triple-quote comment styles; per-session deduplication (at most one nudge per 30 s) prevents fix/remark loops; configured via the `commentChecker` section (`enabled`, `strictness`: `conservative` | `balanced` | `aggressive`, default `balanced`) or `PI_COMMENT_CHECKER_ENABLED` / `PI_COMMENT_CHECKER_STRICTNESS`
 - `session` — one `session` tool for naming and bounded raw-history recovery through `action: name | overview | read | search | recovery`; no old tool aliases
-- `truncation-metadata-normalizer` — default-on metadata cleanup for SDK-truncated `Read` / shell / `ast_grep` results; removes only a proven duplicate `details.truncation.content` copy while preserving visible content and structural truncation metadata; can be disabled through the normal module config
+- `truncation-metadata-normalizer` — default-on metadata cleanup for SDK-truncated `Read` / shell results; removes only a proven duplicate `details.truncation.content` copy while preserving visible content and structural truncation metadata; can be disabled through the normal module config
 - Native search child facade — internal child facade for native project search, not a catalog module or command registrar.
 - `project-search` — `project_search` (deferred exposure) with the same schema and execution for ordinary Pi and every async/provider/council child, limited to project sources enabled in `.pi/workspace.jsonc` (all off by default): authoritative
   project stores are read-only; explicitly opted-in semantic searches can
@@ -1078,17 +1077,16 @@ uses a deterministic UUID derived from project root and host session key, with
 
 Every sub-agent role (including project-local and future roles) gets a private `todo` tool for non-trivial multi-step work. Each child attempt owns its list; it cannot read or overwrite the parent's project plan. `todo` remains available even with restricted or empty work-tool selections. Child todos do not enable persistence commands, thinking overrides or automatic follow-up turns; unfinished work and blockers belong in the report to the parent.
 
-Optional work tools follow the final tool selection: bundled `research`,
-`implement-core`, `mechanical` and `oracle` request read-only
-`ast_grep`; only bundled `research` adds `web_search`/`web_fetch`. The tools-only
-loader preserves these extension names without loading `ast_apply`, LSP or
-credential/setup commands. Unlike universal todo/repo, optional tools can be
+Optional work tools follow the final tool selection: only bundled `research`
+requests `web_search`/`web_fetch`; `implement-core`, `mechanical` and `oracle`
+request no optional tools. The tools-only loader preserves these extension names
+without loading LSP or credential/setup commands. Unlike universal todo/repo, optional tools can be
 removed by CLI lists/exclusions or project-local full replacements. Research
 keeps canonical `read`, `grep`, and `write` rather than shell or patch aliases.
 Its role limits `write` to reports by instruction, not by filesystem policy. Web uses existing
 credentials/fallback and is for public evidence only, never secrets/private repo
 data; missing prerequisites are reported to the parent. Council shares web
-registration but retains its stricter guard and does not gain AST.
+registration but retains its stricter guard.
 
 Every role also gets the tools-only `project_search` registration (deferred; sources limited to enabled project sources, none by default) without external search setup.
 Common spawn loads only the tools-only entrypoint, never setup/update commands
@@ -1186,7 +1184,6 @@ pi-tools-suite/
   src/
     index.ts
     coding-discipline/
-    ast-grep/
     async-subagents/
     lsp/
     comment-checker/

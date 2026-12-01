@@ -507,7 +507,7 @@ describe("repo-aware tool-selection live e2e", () => {
 			const searchCalls = calls.filter((event) => event.toolName === "project_search");
 			expect(searchCalls.length).toBeGreaterThan(0);
 			expect(calls.some((event) => ["read", "Read"].includes(event.toolName) && toolCallIncludesPaths(event, "src/audit.ts"))).toBe(true);
-			expect(calls.some((event) => ["Edit", "Write", "edit", "write", "apply_patch", "ast_apply"].includes(event.toolName ?? ""))).toBe(false);
+			expect(calls.some((event) => ["Edit", "Write", "edit", "write", "apply_patch"].includes(event.toolName ?? ""))).toBe(false);
 			expect(fs.readFileSync(specPath, "utf8")).toBe(beforeSpec);
 			expect(fs.readFileSync(path.join(projectDir, "src", "audit.ts"), "utf8")).toBe(beforeAudit);
 		});

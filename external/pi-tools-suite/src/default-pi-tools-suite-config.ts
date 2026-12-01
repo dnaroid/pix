@@ -18,7 +18,6 @@ export const DEFAULT_PI_TOOLS_SUITE_CONFIG_JSONC = String.raw`{
     "knowledgeExtensions": ${JSON.stringify(knowledgeDefaults)}
   },
   "disabledModules": [
-    // "ast-grep",
     // "dcp"
   ],
   // Hide selected bundled async-subagent roles. Project-local .pi/agents/*.md

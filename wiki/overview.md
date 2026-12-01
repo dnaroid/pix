@@ -73,7 +73,7 @@ runtime and does not require the TUI.
 - **Use the models you want.** Pix keeps Pi's provider ecosystem, model
   switching, thinking levels and persistent session format.
 - **Bring repository-scale tools.** The bundled `pi-tools-suite` adds indexed
-  discovery, AST tools, LSP diagnostics, parallel agents, durable planning,
+  discovery, LSP diagnostics, parallel agents, durable planning,
   context compression, registry workflows and more.
 
 Pix is not a separate agent protocol replacing Pi. It runs on the Pi SDK, so Pi
@@ -164,7 +164,7 @@ Pix ships with a bundled suite of repository and agent-workflow extensions.
 | --- | --- |
 | Parallel work | async sub-agents, presets, fallback routing, `/ultrawork`, `/hyperplan` |
 | Repository search | Native Code/Knowledge retrieval via `project_search` |
-| Structural changes | AST search/rewrite, LSP diagnostics, comment checks |
+| Edit feedback | LSP diagnostics, comment checks |
 | Durable work | hierarchical todos, session recovery, project resource Registry |
 | Context control | DCP compression/pruning |
 | Providers/integrations | usage, Antigravity, OpenCode import, web access |

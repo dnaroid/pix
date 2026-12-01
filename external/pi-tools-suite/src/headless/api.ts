@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import { createReadToolDefinition, ModelRegistry, ModelRuntime, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Check, Errors } from "typebox/value";
@@ -54,7 +53,7 @@ type RegisteredTool = {
 	) => Promise<HeadlessResult>;
 };
 
-const MUTATING_TOOLS = new Set(["shell", "apply_patch", "ast_apply", "todo", "subagents"]);
+const MUTATING_TOOLS = new Set(["shell", "apply_patch", "todo", "subagents"]);
 type HostSession = HeadlessSessionManager;
 
 /**
@@ -114,7 +113,6 @@ export function assertHeadlessSubagentSpawn(args: unknown): void {
 }
 
 const MODULES = [
-	() => import("../ast-grep/index.js"),
 	() => import("../project-search/index.js"),
 	() => import("../project-tasks/index.js"),
 ] as const;
@@ -145,19 +143,8 @@ async function loadTools(root: string, model: HeadlessModel, sessionKey?: string
 		},
 		getActiveTools() { return [...active]; },
 		setActiveTools(names: string[]) { active = [...names]; },
-		async exec(command: string, args: string[], options: { cwd: string; signal?: AbortSignal; timeout?: number }) {
-			if (command !== "ast-grep") throw new Error(`Executable not allowed in headless mode: ${command}`);
-			return new Promise<{ stdout: string; stderr: string; code: number; killed: boolean }>((resolve, reject) => {
-				execFile(command, args, {
-					cwd: options.cwd,
-					signal: options.signal,
-					timeout: Math.min(options.timeout ?? 120_000, 120_000),
-					maxBuffer: 12 * 1024 * 1024,
-				}, (error, stdout, stderr) => {
-					if (error && typeof (error as NodeJS.ErrnoException).code === "string") return reject(error);
-					resolve({ stdout, stderr, code: typeof (error as any)?.code === "number" ? (error as any).code : error ? -1 : 0, killed: Boolean(error && (error as any).killed) });
-				});
-			});
+		async exec(command: string): Promise<never> {
+			throw new Error(`Executable not allowed in headless mode: ${command}`);
 		},
 	};
 	for (const load of MODULES) (await load()).default(host as unknown as ExtensionAPI);
@@ -214,15 +201,6 @@ async function constrainArgs(name: string, args: Record<string, unknown>, root: 
 	if (name === "shell") {
 		if (typeof (args.cwd ?? args.workdir) === "string") await assertWorkspacePath(root, (args.cwd ?? args.workdir) as string);
 		return;
-	}
-	if (name !== "ast_grep" && name !== "ast_apply") return;
-	if (args.follow === true) throw new Error("ast-grep --follow is disabled in headless mode");
-	const paths = [...((args.paths as string[] | undefined) ?? ["."])];
-	for (const param of ["config", "rule"] as const) {
-		if (typeof args[param] === "string") paths.push(args[param]);
-	}
-	for (const item of paths) {
-		await assertWorkspacePath(root, item);
 	}
 }
 

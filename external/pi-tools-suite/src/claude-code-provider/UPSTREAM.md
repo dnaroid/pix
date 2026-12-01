@@ -64,6 +64,13 @@ Maintained differences:
     by account rotation. Pi 1.2's isolated extension loading requires staged
     offline test copies to link this declared dependency in addition to SDK peers;
     the staging allowlist does not expose ambient dependencies to other snapshots.
+11. `src/preflight-cache.ts`, `src/auth.ts`, `extensions/pi-claude-code-provider.ts`:
+    startup preflight is cached across Pi processes in
+    `<agent dir>/cache/claude-code-provider-preflight.json`, storing only
+    successful executable/version/subscription type. The doctor always runs a
+    fresh preflight. `PI_CLAUDE_CODE_PROVIDER_PREFLIGHT_CACHE=off` disables the
+    cache. Stale runtime-directory cleanup runs in the background instead of
+    blocking the extension factory; the doctor awaits it.
 
 `DESIGN.md`, `SECURITY.md` and `CHANGELOG.md` are retained upstream reference
 documents, **not** current Pix contracts. Upstream command/install instructions

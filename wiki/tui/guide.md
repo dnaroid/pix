@@ -117,7 +117,6 @@ Major capabilities include:
 | --- | --- |
 | Parallel work | `async-subagents`, presets, fallback routing, `/ultrawork`, `/hyperplan` |
 | Repository search | Native Code/Knowledge retrieval via `project_search` |
-| Structural edits | `ast-grep` |
 | Feedback | LSP diagnostics and comment checks |
 | Planning | hierarchical durable todos |
 | Context | DCP compression/pruning |

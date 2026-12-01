@@ -35,10 +35,6 @@ const modes = [
     tools: ["read", "grep", "Glob", "shell"],
   },
   {
-    name: "ast-structural",
-    tools: ["read", "grep", "Glob", "ast_grep"],
-  },
-  {
     name: "project-search-hybrid",
     aliases: ["repo-search-hybrid", "semantic-repo-search"],
     tools: ["project_search", "read"],

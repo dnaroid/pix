@@ -15,7 +15,6 @@ const KNOWN_TRUNCATION_TOOLS = new Set([
 	"bash",
 	"shell",
 	"shell_command",
-	"ast_grep",
 ]);
 
 // This allowlist is an applicability/compatibility guard, not a provenance or

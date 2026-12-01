@@ -3,7 +3,7 @@ description: Prescribed behavior-preserving transformations with exact scope and
 icon: code
 models: [openai-codex/gpt-6-luna, pi-claude-code-provider/haiku, zai/glm-5.4]
 thinking: medium
-tools: [read, grep, find, ls, bash, edit, write, ast_grep]
+tools: [read, grep, find, ls, bash, edit, write]
 ---
 
 # Mechanical edits

@@ -5,6 +5,7 @@ import type { ProjectKnowledgeJob } from "./project-knowledge-queue.svelte";
 
 const mocks = vi.hoisted(() => ({
   documentOptions: undefined as Record<string, any> | undefined,
+  planLaunchOptions: undefined as Record<string, any> | undefined,
   active: undefined as { id: number; kind: "file"; file: ProjectFilePreview } | undefined,
   generation: 0,
   diagnosticContext: undefined as (() => { workspace: string }) | undefined,
@@ -30,15 +31,19 @@ vi.mock("./project-workspace.svelte", () => ({ createProjectWorkspaceStore: () =
 vi.mock("./registry.svelte", () => ({ createRegistryStore: () => ({ scheduleProjectSync: vi.fn() }) }));
 vi.mock("./git-ci.svelte", () => ({ createGitCiStore: () => ({}) }));
 vi.mock("./git-workspace.svelte", () => ({ createGitWorkspaceStore: () => ({}) }));
-vi.mock("./plan-launches.svelte", () => ({ createPlanLaunchesStore: () => ({}) }));
+vi.mock("./plan-launches.svelte", () => ({ createPlanLaunchesStore: (options: Record<string, any>) => {
+  mocks.planLaunchOptions = options;
+  return {};
+} }));
 vi.mock("./toasts.svelte", () => ({ toasts: { success: mocks.success, warning: mocks.warning, error: mocks.error } }));
 
 function fixture() {
   let workspace = "/project";
   let client: any = null;
+  let backendReady = false;
   const reportError = vi.fn(), openKnowledgeChecks = vi.fn();
   createDesktopProjectServices({
-    client: () => client, workspace: () => workspace, operationRunning: () => false,
+    client: () => client, backendReady: () => backendReady, workspace: () => workspace, operationRunning: () => false,
     sessionWorkspace: () => undefined, transcript: () => ({ items: [] }) as any,
     prepareAttachment: async () => {}, activeWorkbenchTabId: () => null,
     activeConversationWorkbenchTabId: () => null, setActiveWorkbenchTabId: vi.fn(),
@@ -51,6 +56,8 @@ function fixture() {
     ready: mocks.documentOptions!.knowledgeBackgroundReady as () => boolean,
     backgroundError: mocks.documentOptions!.reportBackgroundKnowledgeError as (error: unknown) => void,
     connect: () => { client = { checkKnowledge: vi.fn() }; },
+    initialize: () => { backendReady = true; },
+    planLaunchClient: () => mocks.planLaunchOptions!.client() as unknown,
     switchWorkspace: (next = "/other") => { workspace = next; mocks.generation++; },
   };
 }
@@ -77,6 +84,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.active = undefined;
   mocks.documentOptions = undefined;
+  mocks.planLaunchOptions = undefined;
   mocks.generation = 0;
   mocks.diagnosticContext = undefined;
 });
@@ -142,5 +150,16 @@ describe("background Wiki check workbench integration", () => {
     expect(mocks.diagnosticContext?.()).toEqual({ workspace: "/project" });
     expect(item.reportError).not.toHaveBeenCalled();
     expect(mocks.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("plan launches backend gate", () => {
+  it("hides the ACP client from plan launches until initialize completes", () => {
+    const item = fixture();
+    item.connect();
+    // The client exists while `initialize` is in flight; sending then fails with "transport is not started".
+    expect(item.planLaunchClient()).toBeNull();
+    item.initialize();
+    expect(item.planLaunchClient()).not.toBeNull();
   });
 });

@@ -1,5 +1,4 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { registerAstGrepTool } from "../ast-grep/tool.js";
 import webSearch from "../web-search/index.js";
 import { SUBAGENT_OPTIONAL_TOOLS, SUBAGENT_WORK_TOOLS_ENV, type SubagentWorkTools } from "./core/child-tools.js";
 
@@ -12,7 +11,6 @@ export default function subagentWorkTools(pi: ExtensionAPI): void {
 		registerCommand: () => {},
 		registerTool: (tool) => { if (requested.has(tool.name)) pi.registerTool(tool); },
 	};
-	if (requested.has("ast_grep")) registerAstGrepTool(toolsOnly, { readOnly: true });
 	if (requested.has("web_search") || requested.has("web_fetch")) webSearch(toolsOnly);
 
 	// Keep narrow selections on canonical builtins across model changes:

@@ -64,7 +64,6 @@ maintenance, without treating generated answers as semantic proof.
   expand for a named gap. Exact identifier/text lookup uses available `Grep`/`grep`,
   otherwise shell `rg`; path-only discovery uses available `Glob`/`find`, otherwise
   shell `rg --files`. Read known paths directly; never require an unavailable tool.
-  These text-only fallbacks do not weaken AST-first routing for structural queries.
 - Being new to a repository alone does not request an architecture map: a
   reading guide for a behavior starts with `project_search` and direct reads.
   Before creating a spec or making a material behavior change, use

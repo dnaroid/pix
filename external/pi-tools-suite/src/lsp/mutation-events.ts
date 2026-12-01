@@ -69,7 +69,6 @@ export function isMutationToolResult(event: { toolName?: string; input: unknown;
   const toolName = typeof event.toolName === "string" ? event.toolName : "";
   const baseName = (toolName.split(".").pop() ?? toolName).toLowerCase();
   if (["write", "edit", "apply_patch"].includes(baseName)) return true;
-  if (baseName === "ast_apply") return changedFilesFromDetails(event.details).length > 0;
 
   // Some tool providers may wrap/rename apply_patch but still expose the patch
   // body in the input. Treat patch-shaped input as a file mutation.

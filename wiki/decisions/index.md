@@ -65,7 +65,8 @@ Why consequential choices were made. Status and replacement metadata govern each
 - [0058 — Reverse navigation into Files](0058-reverse-file-navigation.md) — accepted
 - [0059 — Private todos for every subagent role](0059-subagent-private-todos.md) — accepted
 - [0060 — Read-only repository queries for every subagent](0060-subagent-read-only-repo-tools.md) — accepted
-- [0061 — Scoped AST and public web tools for subagents](0061-subagent-scoped-ast-web-tools.md) — accepted
+- [0061 — Scoped AST and public web tools for subagents](0061-subagent-scoped-ast-web-tools.md) — superseded (AST part by 0078)
+- [0078 — Remove AST agent tools](0078-remove-ast-tools.md) — accepted
 - [0062 — Accessibility-gated macOS dictation-key interception](0062-macos-dictation-key.md) — accepted
 - [0063 — Kernel-owned cross-process task-file exclusion](0063-task-file-kernel-lock.md) — superseded (historical; not implemented by the current task store)
 - [0064 — SQLite-only project tasks with restricted mutations](0064-sqlite-project-tasks.md) — accepted

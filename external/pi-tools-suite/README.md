@@ -1,6 +1,6 @@
 # pi-tools-suite
 
-Bundled Pi extensions for repository search, AST tools, sub-agents, todos,
+Bundled Pi extensions for repository search, sub-agents, todos,
 context management and provider integrations.
 
 The full [suite guide](https://github.com/dnaroid/pix/blob/master/wiki/tools/suite.md)

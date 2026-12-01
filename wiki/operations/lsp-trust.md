@@ -58,7 +58,7 @@ trust decision; global config servers run with no gate. `[confirmed by code]`
 
 ### Entry point
 - `appendLspDiagnosticsToMutationResult` runs on successful mutation `tool_result`
-  events (`apply_patch`, `ast_apply`, `Write`, `Edit`). The requesting process's
+  events (`apply_patch`, `Write`, `Edit`). The requesting process's
   `sharedDiagnosticsForFile` loads trust-approved config, then sends it to the
   project broker's `LspManager.matchingServers` and lazy diagnostics refresh.
   Windows TUI retains local manager loading. `[confirmed by code: lib/lsp.ts;

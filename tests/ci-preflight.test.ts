@@ -9,7 +9,7 @@ test("preflight checks dependency parity early and selects platform regressions,
   const ids = (platform: NodeJS.Platform) => preflightPlan(platform).map(step => step.id);
   const shared = ["suite-dependencies", "test-contracts"];
   assert.deepEqual(ids("win32"), [...shared, "windows-lifecycle", "windows-sqlite", "windows-pty"]);
-  assert.deepEqual(ids("linux"), [...shared, "linux-ast", "linux-lsp"]);
+  assert.deepEqual(ids("linux"), [...shared, "linux-lsp"]);
   assert.deepEqual(ids("darwin"), [...shared, "macos-process-cleanup"]);
   assert.ok(preflightPlan("win32").slice(shared.length).every(step => step.command === "bun"),
     "Windows Bun tests must use CI's cmd.exe command resolution");

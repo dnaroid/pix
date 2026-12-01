@@ -3,7 +3,7 @@ description: Bounded implementation when the parent identifies a concrete capabi
 icon: code
 models: [openai-codex/gpt-6.2-sol, pi-claude-code-provider/sonnet]
 thinking: high
-tools: [read, grep, find, ls, bash, edit, write, ast_grep]
+tools: [read, grep, find, ls, bash, edit, write]
 ---
 
 # Core implementation

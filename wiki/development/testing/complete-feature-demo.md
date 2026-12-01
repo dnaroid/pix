@@ -162,7 +162,7 @@ title card. Longer generation time changes the edit, not the acceptance check.
 | **S14 · 09:20–10:00** Continuity, not amnesia | In a genuinely completed longer demo branch, selectively compress closed work while retaining the current requirement and evidence paths. Show compression result/statistics; ask for a prior decision through session overview/read/search. | Actual raw-history recovery with source identity, not a guessed recollection. Report observed change, not a scripted token saving or guaranteed lower cost. Active work is not thrown away for a dramatic graph. | C27–28 |
 | **S15 · 10:00–10:45** Models by responsibility | Show Main/Fast/Strong and assistant-specific routing/fallbacks/thinking. Show In use/replacement preview and current model-discovery suggestions if available. Return to the visibly selected coding model and a real response. | Roles and per-feature models are clear. Do not change shared defaults during live work or claim discovery installed anything. A single provider dropdown is not the feature. | C29–30 |
 | **S16 · 10:45–11:35** Reuse project intelligence | In the disposable Registry, inspect a skill/agent and companion-file Diff, tags and project/global scope. With separate approval, publish a test project-scoped resource and sync tasks/plans/attachments/workspace to a second disposable copy. Inspect the received saved plan; show launch/resume history back in its original workspace. | Read-only comparison first, explicit publication second; portable project state actually arrives. Do not imply launch history or private transcripts were synchronized, publish credentials, or present Registry as a generic folder backup. | C31–32 |
-| **S17 · 11:35–12:20** Tools with structure | Use P6 to demonstrate AST search → preview → bounded rewrite in a separate public snippet; inspect the diff. Batch independent lookups via codemode and discover one preconfigured MCP tool on demand. | Structural matching is not regex; codemode combines tool results without a separate second LLM. Tool discovery alone is not MCP execution proof; invoke only a safe read operation. Generic shell/web-search output gets no standalone scene. | C33–34 |
+| **S17 · 11:35–12:20** Tools with structure | Use P6 to batch independent lookups via codemode and discover one preconfigured MCP tool on demand. | Codemode combines tool results without a separate second LLM. Tool discovery alone is not MCP execution proof; invoke only a safe read operation. Generic shell/web-search output gets no standalone scene. | C33–34 |
 | **S18 · 12:20–13:10** Evidence-producing QA | Explicitly delegate P7 against the real native application: preserve draft, navigate, select coding model, submit a non-mutating prompt, inspect response. Open retained screenshot/AX/report evidence. | Real UI, one lifetime, named postconditions. No synthetic target or “tests passed, therefore UI works” substitution. Recording is separately controlled; evidence links are preserved/exported. | C35–36 |
 | **S19 · 13:10–14:00** Multi-model council | Invoke `/brainstorm` with P8 and exact available models. Show model/round records, disagreement, synthesis, and one research viewer. | Two to six models, five genuine read-only rounds; show real elapsed time. It is a skill coordinating research agents, not a new tool or automatic implementation. | C37–38 |
 | **S20 · 14:00–14:40** Voice where work happens | Dictate P9 into composer, correct text, submit explicitly. Dictate a Search query. If configured, demonstrate native F5; show TUI Ctrl+G in S23 rather than switching here. | Actual recognized draft/query; consent and service use disclosed. No voice-triggered silent execution or claim of offline recognition. | C39–40 |
@@ -235,13 +235,10 @@ permission to edit files. Afterwards offer a pix-actions checklist with two
 non-mutating follow-ups: explain the greeting cases, or summarize the controls.
 ```
 
-### P6 — Structured tools (separate scratch snippet)
+### P6 — Structured tools
 
 ```text
-In the declared disposable snippet only, use ast_grep first to find calls of
-legacyGreeting with one argument; preview replacement with greeting, then use
-ast_apply only on the confirmed matches. Show the diff and a focused check.
-In a separate read-only step use codemode to batch two independent tool reads.
+In a read-only step use codemode to batch two independent tool reads.
 Discover the preconfigured documentation MCP tool and execute one harmless
 lookup; do not install tools, configure providers, or send private content.
 ```
@@ -310,7 +307,7 @@ counts. Configuration-only views are identified as such above.
 | Selective context compression, statistics, protected continuity, raw-session recovery | S14 | [DCP](../../context/dcp.md), [statistics](../../context/dcp-statistics.md), [session tool](../../context/session-recovery.md) |
 | Role/feature routing, thinking/fallbacks, in-use replacement/model discovery | S15 | [Desktop guide](../../desktop/guide.md), [providers](../../providers/index.md) |
 | Resource/companion diff, tags, publication scope, portable tasks/plans/attachments/workspace | S16 | [Resource diff](../../work-management/registry/desktop-registry-resource-diff.md), [publication](../../work-management/registry/resource-registry-publication-tags.md), [project state](../../work-management/registry/resource-registry-project-state.md) |
-| AST search/rewrite, code-mode composition, on-demand tool discovery | S17 | [Tools](../../tools/index.md), [codemode](../../tools/suite-codemode.md) |
+| Code-mode composition, on-demand tool discovery | S17 | [Tools](../../tools/index.md), [codemode](../../tools/suite-codemode.md) |
 | Delegated real UI QA with inspectable evidence and lifecycle ownership | S18 | [UI QA](ui-qa-subagent.md), [isolated native QA](desktop-qa-isolated-launch.md) |
 | Five-round multi-model research council | S19 | [Brainstorm](../../assistants/brainstorm.md) |
 | Voice for composer/search/TUI | S20/S23 | [Deepgram voice](../../assistants/deepgram-voice-input.md) |

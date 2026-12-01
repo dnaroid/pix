@@ -426,6 +426,7 @@
     openKnowledgeChecks: () => workspaceSidebar?.openWikiChecks(),
     openWikiConflicts: (input) => workbenchWikiConflicts.show(input),
     knowledgeBackgroundReady: () => status === "ready" && Boolean(client),
+    backendReady: () => status === "ready",
     client: () => client,
     workspace: () => workspace,
     operationRunning: () => operationRunning,

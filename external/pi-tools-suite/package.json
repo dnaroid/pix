@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local all-in-one Pi extension package for ast-grep, async subagents, LSP, model tools, and todos.",
+  "description": "Local all-in-one Pi extension package for async subagents, LSP, model tools, and todos.",
   "keywords": [
     "pi-package",
     "pi-extension"

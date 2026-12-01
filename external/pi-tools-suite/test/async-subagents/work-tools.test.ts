@@ -41,7 +41,7 @@ test("shell-capable CLI allowlists include profile output and kill tools without
 		expect(result[result.indexOf("--exclude-tools") + 1]).toBe(kill);
 		expect(withSubagentBackgroundTools(result, model)).toEqual(result);
 	}
-	for (const args of [[], ["--no-tools"], ["--tools", "read,ast_grep"]]) {
+	for (const args of [[], ["--no-tools"], ["--tools", "read,web_fetch"]]) {
 		const normalized = withSubagentCapabilities(args);
 		expect(withSubagentBackgroundTools(normalized)).toEqual(normalized);
 	}
@@ -59,19 +59,18 @@ function workspace(): string {
 
 test("optional capabilities follow final CLI restrictions, not role names or universal grants", () => {
 	expect(subagentWorkTools([])).toEqual({ optional: [] });
-	expect(config(["ast_grep", "web_search"], ["--no-tools"])).toEqual({ optional: [] });
-	expect(config(["ast_grep", "web_search"], ["-t", "read"])).toEqual({ optional: [] });
-	expect(config(["read", "ast_grep", "web_search"], ["-xt", "ast_grep"])).toEqual({ optional: ["web_search"], canonicalSelection: ["read", "web_search", ...SUBAGENT_COMMON_TOOLS] });
-	expect(selectSubagentToolsForModel("openai/gpt-test", ["read", "grep", "ast_grep", "web_fetch"])).toEqual(["read", "grep", "ast_grep", "web_fetch"]);
-	expect(selectSubagentToolsForModel("openai/gpt-test", ["read", "bash", "edit", "ast_grep"])).toEqual(["read", "shell", "apply_patch", "ast_grep"]);
-	expect(config(["read", "bash", "ast_grep"]).canonicalSelection).toBeUndefined();
+	expect(config(["web_fetch", "web_search"], ["--no-tools"])).toEqual({ optional: [] });
+	expect(config(["web_fetch", "web_search"], ["-t", "read"])).toEqual({ optional: [] });
+	expect(config(["read", "web_fetch", "web_search"], ["-xt", "web_fetch"])).toEqual({ optional: ["web_search"], canonicalSelection: ["read", "web_search", ...SUBAGENT_COMMON_TOOLS] });
+	expect(selectSubagentToolsForModel("openai/gpt-test", ["read", "grep", "web_fetch"])).toEqual(["read", "grep", "web_fetch"]);
+	expect(selectSubagentToolsForModel("openai/gpt-test", ["read", "bash", "edit"])).toEqual(["read", "shell", "apply_patch"]);
+	expect(config(["read", "bash", "web_fetch"]).canonicalSelection).toBeUndefined();
 });
 
 test("facade registers only requested tools, no commands, and guards read-only lifecycle", async () => {
-	process.env[SUBAGENT_WORK_TOOLS_ENV] = JSON.stringify(config(["read", "grep", "ast_grep", "web_search"]));
+	process.env[SUBAGENT_WORK_TOOLS_ENV] = JSON.stringify(config(["read", "grep", "web_search"]));
 	const tools: any[] = [], commands: string[] = [];
 	const handlers = new Map<string, Function>();
-	const execCalls: string[][] = [];
 	let active: string[] = [];
 	workTools({
 		registerCommand: (name: string) => commands.push(name),
@@ -79,27 +78,20 @@ test("facade registers only requested tools, no commands, and guards read-only l
 		on: (event: string, handler: Function) => handlers.set(event, handler),
 		getAllTools: () => [...tools, { name: "read" }, { name: "grep" }, { name: "shell" }, { name: "todo" }, { name: "compress" }],
 		setActiveTools: (names: string[]) => { active = names; },
-		exec: async (_bin: string, args: string[]) => { execCalls.push(args); return { stdout: "match", stderr: "", code: 0 }; },
 	} as any);
-	expect(tools.map((tool) => tool.name)).toEqual(["ast_grep", "web_search"]);
+	expect(tools.map((tool) => tool.name)).toEqual(["web_search"]);
 	expect(commands).toEqual([]);
 	for (const event of ["session_start", "model_select", "before_agent_start"]) {
 		active = ["shell", "ast_apply"];
 		await handlers.get(event)!();
-		expect(active).toEqual(["read", "grep", "ast_grep", "web_search", "todo", "compress"]);
+		expect(active).toEqual(["read", "grep", "web_search", "todo", "compress"]);
 	}
 	for (const toolName of ["shell", "bash", "write", "Edit", "ast_apply", "web_fetch", "subagents", "question"]) expect(handlers.get("tool_call")!({ toolName }).block).toBe(true);
 	for (const toolName of active) expect(handlers.get("tool_call")!({ toolName })).toBeUndefined();
-	const ast = tools[0];
-	await expect(ast.execute("call", { pattern: "foo()", updateAll: true }, undefined, undefined, { cwd: "." })).rejects.toThrow("read-only");
-	const preview = await ast.execute("call", { pattern: "foo()", rewrite: "bar()", lang: "ts" }, undefined, undefined, { cwd: "." });
-	expect(preview.details.mutated).toBe(false);
-	expect(execCalls[0]).not.toContain("--update-all");
 });
 
-test("coding defaults opt into AST and research alone opts into public web", () => {
+test("research alone opts into public web; no role gets AST tools", () => {
 	const profiles = loadSubagentConfig(workspace(), {}).types;
-	for (const name of ["implement-core", "mechanical", "oracle", "research"]) expect(profiles[name].tools).toContain("ast_grep");
 	for (const [name, profile] of Object.entries(profiles)) {
 		if (name === "research") {
 			expect(profile.tools).toContain("web_search");
@@ -108,6 +100,7 @@ test("coding defaults opt into AST and research alone opts into public web", () 
 			expect(profile.tools ?? []).not.toContain("web_search");
 			expect(profile.tools ?? []).not.toContain("web_fetch");
 		}
+		expect(profile.tools ?? []).not.toContain("ast_grep");
 		expect(profile.tools ?? []).not.toContain("ast_apply");
 	}
 });
@@ -145,7 +138,7 @@ for (const modelId of ["gpt-work-offline", "claude-work-offline"]) test(`actual 
 		const errors: unknown[] = [];
 		await session.bindExtensions({ onError: (error) => errors.push(error) });
 		expect(errors).toEqual([]);
-		expect(session.getActiveToolNames().sort()).toEqual(["read", "grep", "write", "ast_grep", "web_search", "web_fetch", "todo", "compress"].sort());
-		expect(session.getAllTools().map((tool) => tool.name)).not.toContain("ast_apply");
+		expect(session.getActiveToolNames().sort()).toEqual(["read", "grep", "write", "web_search", "web_fetch", "todo", "compress"].sort());
+		for (const name of ["ast_grep", "ast_apply"]) expect(session.getAllTools().map((tool) => tool.name)).not.toContain(name);
 	} finally { session.dispose(); }
 });

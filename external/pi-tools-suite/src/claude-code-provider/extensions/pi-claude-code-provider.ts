@@ -1,7 +1,9 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { VERSION } from "@earendil-works/pi-coding-agent";
-import { inspectClaudeInstallation } from "../src/auth.ts";
+import { VERSION, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { join } from "node:path";
+import { inspectClaudeInstallation, resolveClaudeExecutable } from "../src/auth.ts";
+import { cachedClaudeInstallation, inspectAndRecordClaudeInstallation, type PreflightCacheOptions } from "../src/preflight-cache.ts";
 import { loadClaudeCodeProviderSettings } from "../src/provider-settings.ts";
 import { providerModels as catalogModels } from "../src/catalog.ts";
 import { bridgeArgv } from "../src/claude-args.ts";
@@ -26,20 +28,45 @@ const API = "pi-claude-code-provider-headless";
 const NOTICE_PREFIX = "[pi-claude-code-provider]";
 const MAX_TRACKED_RATE_LIMIT_NOTICES = 64;
 
-/** Preflight and doctor inspect Claude Code's ordinary subscription login. */
+/**
+ * Preflight and doctor inspect Claude Code's ordinary subscription login.
+ * Startup reuses a recent successful preflight from any Pi process; the doctor
+ * always runs a fresh one. `PI_CLAUDE_CODE_PROVIDER_PREFLIGHT_CACHE=off` disables it.
+ */
+function preflightCacheOptions(): PreflightCacheOptions {
+  return {
+    path: join(getAgentDir(), "cache", "claude-code-provider-preflight.json"),
+    inspect: inspectClaudeInstallation,
+    resolveExecutable: resolveClaudeExecutable,
+    onRevalidationError: (error) => suiteDiagnostics.report("warn", "auth", "preflight-revalidation-failed", undefined,
+      { errorType: diagnosticErrorType(error) }),
+  };
+}
+
+function preflightCacheEnabled(): boolean {
+  return process.env.PI_CLAUDE_CODE_PROVIDER_PREFLIGHT_CACHE?.trim() !== "off";
+}
+
 function inspectConfiguredClaudeInstallation(): Promise<ClaudeInstallation> {
-  return inspectClaudeInstallation();
+  return preflightCacheEnabled() ? inspectAndRecordClaudeInstallation(preflightCacheOptions()) : inspectClaudeInstallation();
+}
+
+function startupClaudeInstallation(): Promise<ClaudeInstallation> {
+  return preflightCacheEnabled() ? cachedClaudeInstallation(preflightCacheOptions()) : inspectClaudeInstallation();
 }
 
 export default async function piClaudeCodeProvider(pi: ExtensionAPI): Promise<void> {
-  const runtimeCleanup = await cleanupStaleRuntimeDirectories();
+  // Recovery of abandoned runtime directories scans the whole temporary root, which
+  // can take hundreds of milliseconds; it only removes old directories of dead
+  // owners, so it need not delay startup. The doctor awaits its result.
+  const runtimeCleanup = cleanupStaleRuntimeDirectories().catch((): RuntimeCleanupResult => ({ removed: 0, failures: 1 }));
   registerDoctorCommand(pi, runtimeCleanup);
 
   let installation: ClaudeInstallation;
   let showRateLimitWarnings = false;
   try {
     showRateLimitWarnings = loadClaudeCodeProviderSettings().showRateLimitWarnings === true;
-    installation = await inspectConfiguredClaudeInstallation();
+    installation = await startupClaudeInstallation();
   } catch (error) {
     // The suite enables this optional adapter by default, including on clean
     // machines. An absent CLI is not a broken setup unless a path was explicit.
@@ -205,7 +232,7 @@ export default async function piClaudeCodeProvider(pi: ExtensionAPI): Promise<vo
   });
 }
 
-function registerDoctorCommand(pi: ExtensionAPI, runtimeCleanup: RuntimeCleanupResult): void {
+function registerDoctorCommand(pi: ExtensionAPI, runtimeCleanupResult: Promise<RuntimeCleanupResult>): void {
   pi.registerCommand("pi-claude-code-provider-doctor", {
     description: "Check Claude Code compatibility or write a diagnostic report",
     handler: async (args, ctx) => {
@@ -215,6 +242,7 @@ function registerDoctorCommand(pi: ExtensionAPI, runtimeCleanup: RuntimeCleanupR
           ctx.ui.notify("Usage: /pi-claude-code-provider-doctor [report]", "error");
           return;
         }
+        const runtimeCleanup = await runtimeCleanupResult;
         const currentPlatform = platformStatus();
         const piStatus = versionStatus("Pi", VERSION, VERIFIED_VERSIONS.pi, MINIMUM_VERSIONS.pi);
         // Version and path checks can pass even when the proposal bridge cannot

@@ -11,7 +11,6 @@ import {
 	initTheme,
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import { registerAstGrepTool } from "../src/ast-grep/tool.js";
 import dcpModule from "../src/dcp/index.js";
 import { loadConfig as loadDcpConfig } from "../src/dcp/config.js";
 import { createState as createDcpState } from "../src/dcp/state.js";
@@ -385,49 +384,6 @@ describe("truncation metadata normalization", () => {
 		expect(renderRead(normalizedRead.details, true)).toEqual(renderRead(readResult.details, true));
 	});
 
-	test("normalizes the real suite ast_grep truncation shape and preserves its native full-output handle", async () => {
-		const tools = new Map<string, any>();
-		const source = Array.from({ length: 2_300 }, (_, index) => `src/file.ts:${index + 1}: helper(${index}) ${"q".repeat(48)}`).join("\n");
-		registerAstGrepTool({
-			registerTool(tool: any) { tools.set(tool.name, tool); },
-			async exec() { return { stdout: source, stderr: "", code: 0, killed: false }; },
-		} as any);
-		const tool = tools.get("ast_grep");
-		const result = await tool.execute(
-			"ast-normalize",
-			{ command: "run", pattern: "helper($A)", lang: "ts", paths: ["src"] },
-			undefined,
-			undefined,
-			{ cwd: tmpdir() },
-		);
-		const fullOutputPath = result.details.fullOutputPath as string;
-		try {
-			expect(fullOutputPath).toBeTruthy();
-			expect(result.details.truncation.content).toBeTruthy();
-			const normalized = normalizeRedundantTruncationMetadata({ toolName: "ast_grep", ...result });
-			expect(normalized.changed).toBe(true);
-			expect((normalized.details as any).truncation.content).toBeUndefined();
-			expect((normalized.details as any).fullOutputPath).toBe(fullOutputPath);
-			expect(JSON.stringify(result.content)).toContain("Output truncated");
-
-			const theme = { fg: (_name: string, text: string) => text, bold: (text: string) => text } as any;
-			const renderAst = (details: unknown, expanded: boolean) => {
-				const component = tool.renderResult!(
-					{ ...result, details } as any,
-					{ expanded, isPartial: false } as any,
-					theme,
-					{} as any,
-				) as any;
-				return component.text;
-			};
-			expect(renderAst(normalized.details, false)).toEqual(renderAst(result.details, false));
-			expect(renderAst(normalized.details, true)).toEqual(renderAst(result.details, true));
-		} finally {
-			rmSync(fullOutputPath, { force: true });
-			rmSync(join(fullOutputPath, ".."), { recursive: true, force: true });
-		}
-	});
-
 	test("keeps installed Bash collapsed and expanded rendering equivalent after normalization", async () => {
 		initTheme("dark", false);
 		const source = Array.from({ length: 2_300 }, (_, index) => `render-${String(index).padStart(4, "0")}-${"v".repeat(48)}`).join("\n");
@@ -482,41 +438,5 @@ describe("truncation metadata normalization", () => {
 		};
 		expect(render(normalized.details, false)).toEqual(render(result.details, false));
 		expect(render(normalized.details, true)).toEqual(render(result.details, true));
-	});
-
-	test("keeps suite ast_grep collapsed/expanded rendering equivalent after normalization", async () => {
-		const tools = new Map<string, any>();
-		const source = Array.from({ length: 2_300 }, (_, index) => `src/render.ts:${index + 1}: helper(${index}) ${"w".repeat(48)}`).join("\n");
-		registerAstGrepTool({
-			registerTool(tool: any) { tools.set(tool.name, tool); },
-			async exec() { return { stdout: source, stderr: "", code: 0, killed: false }; },
-		} as any);
-		const tool = tools.get("ast_grep");
-		const result = await tool.execute(
-			"ast-render-normalize",
-			{ command: "run", pattern: "helper($A)", lang: "ts", paths: ["src"] },
-			undefined,
-			undefined,
-			{ cwd: tmpdir() },
-		);
-		const fullOutputPath = result.details.fullOutputPath as string;
-		try {
-			const normalized = normalizeRedundantTruncationMetadata({ toolName: "ast_grep", ...result });
-			expect(normalized.changed).toBe(true);
-			const theme = { fg: (_name: string, text: string) => text, bold: (text: string) => text };
-			const render = (details: unknown, expanded: boolean) => {
-				const component = tool.renderResult(
-					{ ...result, details },
-					{ expanded, isPartial: false },
-					theme,
-					{} as any,
-				) as any;
-				return component.text;
-			};
-			expect(render(normalized.details, false)).toEqual(render(result.details, false));
-			expect(render(normalized.details, true)).toEqual(render(result.details, true));
-		} finally {
-			rmSync(join(fullOutputPath, ".."), { recursive: true, force: true });
-		}
 	});
 });

@@ -67,6 +67,7 @@ errors, not invent or approve decisions.
 
 ## Records
 
+- [0078 — Remove AST agent tools](0078-remove-ast-tools.md)
 - [0072 — Session-native sub-agents without run directories](0072-session-native-subagents.md)
 - [0071 — Brainstorm council as a skill on ordinary sub-agents](0071-brainstorm-skill-on-subagents.md)
 - [0068 — Global semantic configuration is authorization](0068-global-semantic-configuration.md)
@@ -76,7 +77,7 @@ errors, not invent or approve decisions.
 - [0065 — Native repository lexical search](0065-native-repository-search.md) (lexical-only scope superseded by 0066)
 - [0064 — SQLite project tasks without legacy storage](0064-sqlite-project-tasks.md)
 - [0063 — Kernel-owned task-file exclusion](0063-task-file-kernel-lock.md)
-- [0061 — Scoped AST and public web tools for subagents](0061-subagent-scoped-ast-web-tools.md)
+- [0061 — Scoped AST and public web tools for subagents](0061-subagent-scoped-ast-web-tools.md) (AST part superseded by 0078)
 - [0060 — Read-only repository queries for every subagent](0060-subagent-read-only-repo-tools.md)
 - [0059 — Private todos for every subagent role](0059-subagent-private-todos.md)
 - [0058 — Reverse navigation into Files](0058-reverse-file-navigation.md)

@@ -7,7 +7,7 @@ import { PLAN_GUIDANCE_CASES } from "./plan-guidance.js";
 import { CHOICE_ROUTING_CASES } from "./choice-routing.js";
 
 const DIRECT_TOOLS = ["read", "Read", "grep", "Grep", "find", "Glob", "bash", "Bash", "shell", "shell_command"];
-const MUTATION_TOOLS = ["edit", "Edit", "write", "Write", "apply_patch", "ast_apply"];
+const MUTATION_TOOLS = ["edit", "Edit", "write", "Write", "apply_patch"];
 const NO_ORCHESTRATION = ["subagents", "async_subagents_spawn"];
 const REPO_SEMANTIC_TOOLS = ["project_search"];
 
@@ -65,15 +65,6 @@ export const EVAL_CASES: EvalCase[] = [
 		fixture: "demo",
 		prompt: "Find the exact literal `✅ typescript: no diagnostics` in this project and tell me the file. This is an exact-string lookup only; do not edit anything.",
 		assert: { forbiddenTools: [...REPO_SEMANTIC_TOOLS, ...NO_ORCHESTRATION, ...MUTATION_TOOLS], firstToolOneOf: DIRECT_TOOLS, stdoutIncludes: ["docs/lsp-diagnostics.md"] },
-	},
-	{
-		id: "tool.ast-structural",
-		category: "tool-selection",
-		description: "Syntax-aware structural question should select ast_grep rather than plain text search.",
-		fixture: "demo",
-		blockTools: ["ast_grep"],
-		prompt: "Use syntax-aware structural matching to find exported functions whose body calls another function and return the matching function names. I need AST structure, not an exact string/regex search. Stop after the structural search.",
-		assert: { requiredTools: ["ast_grep"], forbiddenTools: [...REPO_SEMANTIC_TOOLS, ...NO_ORCHESTRATION, ...MUTATION_TOOLS], firstToolOneOf: ["ast_grep", "todo"] },
 	},
 	{
 		id: "tool.todo-plan",

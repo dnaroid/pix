@@ -126,8 +126,8 @@ export async function runGate({
       XDG_CACHE_HOME: join(home, ".cache"), XDG_DATA_HOME: join(home, ".local/share"),
       PI_CODING_AGENT_DIR: join(home, ".pi/agent"),
     } : {}) };
-    // Nested npm --prefix scripts can replace npm's PATH entries. The headless
-    // AST regression invokes the root devDependency binary directly.
+    // Nested npm --prefix scripts can replace npm's PATH entries; keep root
+    // devDependency binaries resolvable.
     childEnv.PATH = [join(cwd, "node_modules", ".bin"), childEnv.PATH || childEnv.Path || ""].join(delimiter);
     // A Desktop configuration profile must not redirect default-profile fixtures.
     delete childEnv.PIX_CONFIG_PROFILE;

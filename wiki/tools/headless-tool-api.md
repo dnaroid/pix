@@ -21,9 +21,7 @@ const inventory = api.inventory();
 // inventory.nativeTools === ["read", "shell", "apply_patch"]
 // inventory.tools: original SDK + Pix extension tool schemas
 
-const result = await api.execute("ast_grep", {
-  lang: "ts", pattern: "console.log($A)", paths: ["src"],
-});
+const result = await api.execute("read", { path: "src/index.ts" });
 
 const roles = await api.execute("subagents_catalog", {});
 // Includes project-local .pi/agents/*.md profiles
@@ -86,8 +84,7 @@ from Pi SDK and the original `model-tools` aliases for `shell` and
 `apply_patch`. The headless host runs Pix's existing `session_start` tool
 selector without running other modules' session hooks.
 
-The standalone module set includes `ast_grep` / `ast_apply`,
-`project_search`, `project_tasks`, and the **original** Pix `todo` and
+The standalone module set includes `project_search`, `project_tasks`, and the **original** Pix `todo` and
 `subagents` tools. The additional headless-only `subagents_catalog` tool
 discovers the effective built-in and project-local role names. Other
 Pi-session hooks still need audited adapters; this is not a generic mock
@@ -156,11 +153,11 @@ sidecar-based test narratives describe the replaced implementation.
 
 ## Boundaries
 
-- The default is **read-only**: `read`, `ast_grep`, `project_search` (only while
+- The default is **read-only**: `read`, `project_search` (only while
   a project search source is enabled), `project_tasks` list/get (only when
   `agentTools.project_tasks` is `true`), `todo` list/get/export, and `subagents_catalog`.
   `readOnly: false` also enables original Pix `shell`, `apply_patch`,
-  `ast_apply`, writable `todo`, and async `subagents`.
+  writable `todo`, and async `subagents`.
   Project task mutations require `projectTaskWrites: true` in the direct API.
   The writable headless CLI enables these original Pix operations only with
   the independent `--allow-write` host flag. Callers must ensure task changes
@@ -171,16 +168,14 @@ sidecar-based test narratives describe the replaced implementation.
   resolve from this root; absolute paths are accepted for `read`/`apply_patch`
   only when they stay within it. The wrapper rejects `../` escapes, symlink
   escapes (including links in parent path components) and unsafe patch paths.
-  `project_search.projectPath` is disallowed. AST paths are checked and
-  `--follow` is disabled.
+  `project_search.projectPath` is disallowed.
 - Original Pi `shell` uses `ctx.cwd` and Pix's workdir validator. A shell
   command is **not** limited by cwd: it may `cd`, read and write outside the
   project when run without a sandbox. In the MCP Pix-first integration,
   shell executes directly on the host, starting from the project selected
   by this ChatGPT conversation. There is no macOS Seatbelt wrapper.
   Normal desktop mode retains its native approval for nontrivial shell calls.
-- No other arbitrary executable is available through the minimal
-  `pi.exec` shim; structural search uses `ast-grep`. The original Pix `shell`
+- The minimal `pi.exec` shim rejects every executable. The original Pix `shell`
   tool intentionally invokes Pi's shell executor when write mode is enabled.
 - The MCP bridge uses one short-lived CLI process per ordinary call, plus a
   dedicated long-lived broker for async subagent spawning. There is no
