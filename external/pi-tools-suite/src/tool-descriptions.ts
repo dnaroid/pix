@@ -216,7 +216,7 @@ export function claudeAliasToolDescriptions(options: ToolDescriptionSetOptions |
 		Bash: {
 			name: "Bash",
 			label: "Bash",
-			description: `Run shell commands for builds, tests, package managers, git, and project CLIs. Prefer Read/Edit/Write/Grep/Glob for file operations. ${SHELL_TEST_OUTPUT_GUIDANCE}`,
+			description: `Run shell commands for builds, tests, package managers, git, and project CLIs. Never read, search or list files via shell (cat/head/sed/grep/find/ls): use Read/Grep/Glob, batching lookups in parallel calls or codemode. ${SHELL_TEST_OUTPUT_GUIDANCE}`,
 		},
 		Grep: {
 			name: "Grep",
@@ -244,7 +244,7 @@ export function codexAliasToolDescriptions(options: ToolDescriptionSetOptions | 
 	shellCommand: {
 		name: "shell",
 		label: "shell",
-		description: `Run shell commands for builds, tests, package managers, git, and project CLIs. Set workdir/cwd instead of cd; prefer read for simple file reads. ${SHELL_TEST_OUTPUT_GUIDANCE}`,
+		description: `Run shell commands for builds, tests, package managers, git, and project CLIs. Set workdir/cwd instead of cd; read files with read, not cat/sed/head. ${SHELL_TEST_OUTPUT_GUIDANCE}`,
 	},
 	applyPatch: {
 		name: "apply_patch",

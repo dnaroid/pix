@@ -17,6 +17,7 @@ import { Type, type TSchema } from "typebox";
 import { claudeAliasToolDescriptions, codexAliasToolDescriptions } from "../tool-descriptions";
 import { applyPatch } from "./apply-patch";
 import { registerShellWorkdir } from "./shell-workdir";
+import { withShellReadHint } from "./shell-read-hint";
 import { backgroundShellTools, isBackgroundShellAvailable, startBackgroundJob } from "../background-shell/service.js";
 import {
   detectModelProfile,
@@ -240,6 +241,7 @@ type BuiltinAliasOptions<Input> = {
   renderShell?: "self";
   validate?: (params: Input) => void;
   background?: (params: Input, ctx: ExtensionToolContext) => Promise<unknown> | undefined;
+  mapResult?: <R>(params: Input, result: R) => R;
 };
 
 function registerBuiltinAlias<Input>(runtime: ModelToolsRuntime, pi: ExtensionAPI, options: BuiltinAliasOptions<Input>): void {
@@ -268,13 +270,14 @@ function registerBuiltinAlias<Input>(runtime: ModelToolsRuntime, pi: ExtensionAP
         options.validate?.(input);
         const background = options.background?.(input, ctx);
         if (background) return background as any;
-        return createBuiltinDefinition(runtime, options.builtinName, ctx.cwd).execute(
+        const result = await createBuiltinDefinition(runtime, options.builtinName, ctx.cwd).execute(
           id,
           options.toArgs(input),
           signal,
           onUpdate,
           ctx,
         );
+        return options.mapResult ? options.mapResult(input, result) : result;
       },
     }),
   );
@@ -336,6 +339,7 @@ function registerClaudeAliases(runtime: ModelToolsRuntime, pi: ExtensionAPI, rep
       requireBackgroundShell();
       return startBackgroundJob(ctx, { command: toShellCommand(params), description: params.description, maxRuntimeSeconds: params.max_runtime });
     },
+    mapResult: (params: ShellAliasInput, result) => withShellReadHint(toShellCommand(params), result),
   });
 
   registerBuiltinAlias(runtime, pi, {
@@ -388,7 +392,7 @@ async function runShellAlias(
     ctx.cwd,
     workdir ? { spawnHook: (spawnContext: BashSpawnContext) => ({ ...spawnContext, cwd: workdir }) } : undefined,
   );
-  return tool.execute(id, { command, timeout: timeoutSeconds(input) }, signal, onUpdate, ctx);
+  return withShellReadHint(command, await tool.execute(id, { command, timeout: timeoutSeconds(input) }, signal, onUpdate, ctx));
 }
 
 function registerCodexAliases(runtime: ModelToolsRuntime, pi: ExtensionAPI, repoDiscovery: boolean, resolveWorkdir: ReturnType<typeof registerShellWorkdir>): void {

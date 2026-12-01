@@ -64,8 +64,9 @@ describe("tool descriptions", () => {
 		// Keep the full description, including routing and test policy, compact.
 		for (const prompt of [shell, bash]) expect(prompt.length).toBeLessThanOrEqual(750);
 		expect(shell).toContain("Set workdir/cwd instead of cd");
-		expect(shell).toContain("prefer read for simple file reads");
-		expect(bash).toContain("Prefer Read/Edit/Write/Grep/Glob for file operations");
+		expect(shell).toContain("read files with read, not cat/sed/head");
+		expect(bash).toContain("Never read, search or list files via shell");
+		expect(bash).toContain("use Read/Grep/Glob, batching lookups in parallel calls or codemode");
 	});
 
 	test("repository guidance uses available search without IDX-only tools", () => {
