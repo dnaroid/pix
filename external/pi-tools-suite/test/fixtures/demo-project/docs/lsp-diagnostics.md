@@ -3,7 +3,7 @@
 After a successful edit, the diagnostics footer currently renders this success line:
 
 ```text
-✅ typescript: no diagnostics
+✅ typescript: all checks passed — your types look great!
 ```
 
 For product polish, this exact success wording should be easy to find with a
