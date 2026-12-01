@@ -397,6 +397,7 @@ import {
 	type DeferredToolResult,
 } from "./session-replay.js";
 import { scanSessionSkillReads } from "./session-skill-reads.js";
+import { expandSkillCommands, leadingSkillCommands } from "./skill-commands.js";
 import { loadTuiTabSnapshot, type TuiTabSnapshot } from "./tui-tabs.js";
 import { cancelledResponse, fromElicitationResponse, isQuestionElicitation, toElicitationRequest } from "./ui-request-bridge.js";
 import {
@@ -4770,8 +4771,18 @@ export class PixAcpAgent {
 			if (!ownsRun()) return { stopReason: await settled };
 		} else claimRun();
 
+		let promptText = input.text;
+		if (leadingSkillCommands(promptText)) {
+			try {
+				promptText = await expandSkillCommands(promptText, await session.pi.getCommands());
+			} catch (error) {
+				if (session.activeRun === run) session.activeRun = undefined;
+				this.options.logger.warn(`skill expansion failed: ${stringifyUnknown(error)}`);
+				throw new RequestError(ERROR_SERVER, stringifyUnknown(error instanceof Error ? error.message : error));
+			}
+		}
 		try {
-			await session.pi.prompt(input.text, input.images.length > 0 ? input.images : undefined);
+			await session.pi.prompt(promptText, input.images.length > 0 ? input.images : undefined);
 		} catch (error) {
 			if (session.activeRun === run) session.activeRun = undefined;
 			throw new RequestError(ERROR_SERVER, `pi prompt failed: ${stringifyUnknown(error)}`);

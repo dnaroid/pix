@@ -6,7 +6,7 @@ import { commandPickerState, type CommandPickerState } from "../lib/command-inte
 import { parseDesktopSlashCommand } from "../lib/slash-commands";
 import { parseDesktopTerminalCommand } from "../lib/terminal-commands";
 import { sandboxSubmissionPrompt } from "../lib/html-sandbox";
-import { canApplyPromptSkill } from "../lib/session-skills";
+import { canApplyPromptSkill, skillCommandText } from "../lib/session-skills";
 import { buildPromptPayload } from "./prompt-payload";
 import type { createPromptRuntime } from "./prompt-runtime.svelte";
 import type { createPromptSkillSelection } from "./prompt-skill-selection.svelte";
@@ -407,11 +407,12 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
 
     if (selectedSkill) {
       if (options.promptRunning(sessionId) || options.prompts.hasPromptRun(sessionId)) {
-        options.reportError(new Error("Send the selected skill after the agent finishes responding."));
+        options.reportError(new Error("Send the selected skills after the agent finishes responding."));
         return;
       }
-      if (!options.skill?.available(selectedSkill.name)) {
-        options.reportError(new Error(`Skill '${selectedSkill.name}' is no longer available. Choose another skill or remove it.`));
+      const missing = selectedSkill.names.find((name) => !options.skill?.available(name));
+      if (missing) {
+        options.reportError(new Error(`Skill '${missing}' is no longer available. Choose another skill or remove it.`));
         return;
       }
     } else if (options.promptRunning(sessionId)) {
@@ -430,9 +431,7 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
     try {
       if (!preparedPrompt) {
         const requestText = selectedSkill
-          // Pi separates the name from arguments at a literal space; ACP may
-          // append file links after the text block even when the draft is empty.
-          ? `/skill:${selectedSkill.name}${text || attachments.length ? ` ${text}` : ""}`
+          ? skillCommandText(selectedSkill.names, text, attachments.length > 0)
           : text;
         const payload = buildPromptPayload(requestText, attachments, options.imagePromptSupported());
         if (

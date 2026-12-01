@@ -7,6 +7,21 @@ function skillName(path: unknown): string | undefined {
 	return name !== "." && name !== ".." ? name : undefined;
 }
 
+/** Names of the consecutive expanded `<skill>` blocks that open a user message. */
+function expandedSkillNames(text: string): string[] {
+	const names: string[] = [];
+	let rest = text;
+	for (;;) {
+		const match = /^<skill name="([^"\r\n]+)" location="[^"\r\n]+">\n/.exec(rest);
+		const end = match ? rest.indexOf("\n</skill>") : -1;
+		if (!match || end < 0) return names;
+		names.push(match[1]!);
+		rest = rest.slice(end + "\n</skill>".length);
+		if (!rest.startsWith("\n\n<skill name=\"")) return names;
+		rest = rest.slice(2);
+	}
+}
+
 function parseJson(text: string) {
 	try { return JSON.parse(text); } catch { return undefined; }
 }
@@ -70,8 +85,7 @@ export async function scanSessionSkillReads(path: string, signal?: AbortSignal):
 			} else if (message?.role === "user") {
 				const text = typeof message.content === "string" ? message.content : message.content?.[0]?.text;
 				if (typeof text !== "string") continue;
-				const name = /^<skill name="([^"\r\n]+)" location="[^"\r\n]+">\n/.exec(text)?.[1];
-				if (name && text.includes("\n</skill>")) names.add(name);
+				for (const name of expandedSkillNames(text)) names.add(name);
 			}
 		}
 		signal?.throwIfAborted();

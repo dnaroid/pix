@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadedSessionSkills, sessionSkillOptions, sessionSkillRows } from "./session-skills";
+import { expandedSkillNames, loadedSessionSkills, sessionSkillOptions, sessionSkillRows, skillCommandText } from "./session-skills";
 import type { MessageItem, ToolItem } from "./transcript-types";
 
 function tool(skillName: string | undefined, status: ToolItem["status"]): ToolItem {
@@ -34,7 +34,7 @@ it("marks loaded skills once, keeps history-only names and filters the unified l
   ];
   const history = ["alpha", "legacy", "alpha"];
   expect(sessionSkillRows(catalog, history, "").map(({ name, loaded }) => [name, loaded])).toEqual([
-    ["alpha", true], ["beta", false], ["legacy", true],
+    ["alpha", true], ["legacy", true], ["beta", false],
   ]);
   expect(sessionSkillRows(catalog, history, " SECOND ").map(({ name }) => name)).toEqual(["beta"]);
   expect(sessionSkillRows(catalog, history, "leg").map(({ name }) => name)).toEqual(["legacy"]);
@@ -57,4 +57,16 @@ describe("loadedSessionSkills", () => {
       user(expanded.slice(0, expanded.indexOf("\n</skill>"))), { ...user(expanded), role: "assistant" },
     ])).toEqual([]);
   });
+});
+
+it("builds leading /skill: commands for several staged skills", () => {
+  expect(skillCommandText(["a", "b"], "Do it", false)).toBe("/skill:a /skill:b Do it");
+  expect(skillCommandText(["a", "b"], "", false)).toBe("/skill:a /skill:b");
+  expect(skillCommandText(["a"], "", true)).toBe("/skill:a ");
+});
+
+it("reads every consecutive expanded skill block", () => {
+  const block = (name: string) => `<skill name="${name}" location="/s/${name}/SKILL.md">\nBody\n</skill>`;
+  expect(expandedSkillNames(`${block("a")}\n\n${block("b")}\n\nRequest`)).toEqual(["a", "b"]);
+  expect(expandedSkillNames(`${block("a")}\n\nRequest ${block("b")}`)).toEqual(["a"]);
 });

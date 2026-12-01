@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { Attachment } from "../lib/attachments";
 import { createPromptSubmit } from "./prompt-submit";
 
-function setup({ text = "Inspect this", attachments = [] as Attachment[] } = {}) {
+function setup({ text = "Inspect this", attachments = [] as Attachment[], names = ["demo"] } = {}) {
   const state = { text, sessionId: "a", running: false, available: true };
   const client = {};
-  const pick = { owner: "a", name: "demo" };
+  const pick = { owner: "a", names: names as readonly string[] };
   let selection: typeof pick | undefined = pick;
   const skill = {
     get current() { return state.sessionId === "a" ? selection : undefined; },
@@ -74,6 +74,12 @@ describe("Send with a selected skill", () => {
       { type: "text", text: "/skill:demo " },
       { type: "resource_link", name: "notes.txt", uri: "file:///tmp/notes.txt", mimeType: "text/plain" },
     ]);
+  });
+
+  it("sends several selected skills as leading commands", async () => {
+    const test = setup({ names: ["demo", "other"] });
+    await test.submit();
+    expect(test.runPromptRequest.mock.calls[0]?.[2]).toEqual([{ type: "text", text: "/skill:demo /skill:other Inspect this" }]);
   });
 
   it("does not rewrite or consume the selection for an explicit slash command", async () => {

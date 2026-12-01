@@ -47,7 +47,7 @@
     </button>
   {/snippet}
 
-  {#snippet children({ close })}
+  {#snippet children()}
     <div class="rounded-md border border-border bg-popover text-popover-foreground shadow-md">
       <div class="space-y-1.5 border-b border-border px-2.5 py-2">
         <h2 class="text-xs font-semibold">Skills in context</h2>
@@ -63,12 +63,14 @@
       {#if rows.length}
         <ul class="max-h-60 space-y-1 overflow-y-auto px-2.5 py-1.5" aria-busy={loading}>
           {#each rows as { name, loaded: isLoaded } (name)}
+            {@const staged = !isLoaded && !!picker?.selected?.includes(name)}
             <li class="flex items-center justify-between gap-2">
-              <span class="min-w-0 break-words font-mono">{name}{#if !isLoaded && picker?.selected === name}
+              <span class="min-w-0 break-words font-mono">{name}{#if staged}
                   <span class="font-sans text-muted-foreground"> · In draft</span>{/if}</span>
-              <SettingsSwitch compact value={isLoaded} ariaLabel={`${name}: ${isLoaded ? "loaded" : "not loaded; add to draft"}`}
-                disabled={!result || loading || isLoaded || !picker?.choose}
-                onChange={() => { if (picker?.choose?.(name)) close(true); }} />
+              <SettingsSwitch compact value={isLoaded || staged}
+                ariaLabel={`${name}: ${isLoaded ? "loaded" : staged ? "in draft; remove from draft" : "not loaded; add to draft"}`}
+                disabled={!result || loading || isLoaded || !picker?.toggle}
+                onChange={() => { picker?.toggle?.(name); }} />
             </li>
           {/each}
         </ul>

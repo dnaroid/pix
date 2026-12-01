@@ -47,7 +47,7 @@
     placeholder,
     ariaLabel,
     availableCommands = [],
-    selectedSkill,
+    selectedSkills = [],
     onRemoveSkill,
     activeSessionId,
     draftSession = false,
@@ -91,8 +91,8 @@
     placeholder?: string;
     ariaLabel?: string;
     availableCommands?: readonly AvailableCommand[];
-    selectedSkill?: string;
-    onRemoveSkill?: () => void;
+    selectedSkills?: readonly string[];
+    onRemoveSkill?: (name: string) => void;
     activeSessionId: string | null;
     draftSession?: boolean;
     ready: boolean;
@@ -242,8 +242,9 @@
   const hasConversationTarget = $derived(!!conversationContextKey);
   const canChooseAttachments = $derived(!editorMode && !questionMode && hasConversationTarget && ready);
   const hasQueueableDraft = $derived(!questionMode && (promptText.trim().length > 0 || attachments.length > 0));
-  const activeSkill = $derived(!messageEditActive && !editorMode && !questionMode ? selectedSkill : undefined);
-  const sendingWithSkill = $derived(!!activeSkill && canApplyPromptSkill(promptText));
+  const activeSkills = $derived(!messageEditActive && !editorMode && !questionMode ? selectedSkills : []);
+  const activeSkill = $derived(activeSkills.length > 0);
+  const sendingWithSkill = $derived(activeSkill && canApplyPromptSkill(promptText));
   const canDefer = $derived(!messageEditActive && !activeSkill && !!activeSessionId && ready && hasQueueableDraft);
   const canFork = $derived(!editorMode && !activeSkill && !!onFork && !!activeSessionId && ready && hasQueueableDraft);
   const canOpenBtw = $derived(!editorMode && !questionMode && !!onOpenBtw && !!activeSessionId && ready);
@@ -766,9 +767,9 @@
       <div inert={promptEnhancing}>
         {#if activeSkill}
           <PromptComposerSkillChip
-            name={activeSkill}
+            names={activeSkills}
             waiting={sendingWithSkill && promptRunning}
-            onRemove={() => { onRemoveSkill?.(); void focus(); }}
+            onRemove={(name) => { onRemoveSkill?.(name); void focus(); }}
           />
         {/if}
         <AttachmentGrid

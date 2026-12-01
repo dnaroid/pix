@@ -67,8 +67,8 @@ export function createDesktopShellViewModelServices(
       const skill = options.promptActions.skill;
       return {
         options: skill.catalog,
-        selected: skill.current?.name,
-        choose: canChoose() ? (name) => canChoose() && skill.choose(sessionId, name) : undefined,
+        selected: skill.current?.names,
+        toggle: canChoose() ? (name) => canChoose() && skill.toggle(sessionId, name) : undefined,
       };
     },
     findSessionSkills: async (sessionId, signal) => {

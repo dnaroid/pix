@@ -300,8 +300,8 @@ export function buildWorkbenchConversationProps(
       }),
       attachments: options.promptAttachments(),
       availableCommands: options.activeSlashCommands(),
-      selectedSkill: options.promptSkill?.current?.name,
-      onRemoveSkill: options.promptSkill ? () => options.promptSkill?.clear() : undefined,
+      selectedSkills: options.promptSkill?.current?.names,
+      onRemoveSkill: options.promptSkill ? (name: string) => options.promptSkill?.remove(name) : undefined,
       activeSessionId: sessionId,
       draftSession: options.draft.active,
       ready: options.statusReady()
