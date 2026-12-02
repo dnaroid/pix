@@ -128,7 +128,7 @@ function buildThinkingPromptParts(model: unknown): { promptSnippet?: string; pro
 		promptSnippet: `${DEFAULT_PROMPT_SNIPPET} Set per-item thinking: ${levels.join("|")}.`.trim(),
 		promptGuidelines: [
 			...DEFAULT_PROMPT_GUIDELINES,
-			`If todoThinking is enabled, set \`thinking\` on every planned task during create/batch_create (or update); choose from ${levels.join(", ")}. Use higher thinking for investigation, hard debugging, risky edits, or review; use ${lowEffortWording} for mechanical steps and the final report. Never leave it unset in a non-trivial plan.`,
+			`With todoThinking, set \`thinking\` on every planned task during create/batch_create: higher for investigation, hard debugging, risky edits or review; ${lowEffortWording} for mechanical steps and the final report.`,
 		],
 	};
 }

@@ -240,14 +240,11 @@ describe("tool descriptions", () => {
 		expect(promptText).toContain("rather than creating a duplicate task");
 		expect(promptText).toContain("Skip single trivial tasks");
 		expect(TODO_TOOL_DESCRIPTION.description).toContain("no progress journals");
-		expect(promptText).toContain("For create/update and batch items");
 		expect(promptText).toContain("Omit description when the subject suffices");
 		expect(promptText).toContain("1–2 short sentences");
 		expect(promptText).toContain("Replace stale details rather than appending progress history");
 		expect(promptText).toContain("On completion, update status without expanding the description");
 		expect(promptText).toContain("normally send only action, id and status");
-		expect(promptText).toContain("Change description only when scope, criteria, blocker or next action changes");
-		expect(promptText).toContain("replace obsolete details with the current blocker and next action");
 		expect(promptText).toContain("put test results and detailed evidence in the final response");
 		expect(promptText).toContain("stop without cosmetic text updates or applying background results");
 		expect(JSON.stringify(TodoParamsSchema.properties.subject)).toContain("Short action phrase");
@@ -354,7 +351,7 @@ describe("tool descriptions", () => {
 		const budgets: Array<[string, ReturnType<typeof size>, { description: number; snippet: number; guidelines: number }]> = [
 			["subagents", size(asyncSubagentToolDescriptions(true).subagents), { description: 5000, snippet: 410, guidelines: 1260 }],
 			["compress", size(COMPRESS_TOOL_DESCRIPTION), { description: 2868, snippet: 151, guidelines: 296 }],
-			["todo", size(TODO_TOOL_DESCRIPTION), { description: 559, snippet: 164, guidelines: 3740 }],
+			["todo", size(TODO_TOOL_DESCRIPTION), { description: 106, snippet: 99, guidelines: 1580 }],
 			["session", size(SESSION_TOOL_DESCRIPTION), { description: 401, snippet: 152, guidelines: 946 }],
 			["Bash", size(CLAUDE_ALIAS_TOOL_DESCRIPTIONS_WITH_REPO.Bash), { description: 750, snippet: 0, guidelines: 0 }],
 		];

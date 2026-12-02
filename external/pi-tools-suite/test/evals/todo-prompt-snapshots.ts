@@ -6,27 +6,18 @@ export type TodoPromptVariant = "brief" | "strengthened";
 
 // Exact pre-strengthening wording from the preceding prompt experiment.
 const REPLACEMENTS = [
-	{
-		file: "src/tool-descriptions.ts",
-		current: "Change description only when scope, criteria, blocker or next action changes, or the user explicitly requests a brief checkpoint. For blocked work, retain acceptance criteria and replace obsolete details with the current blocker and next action. ",
-		previous: "",
-	},
 	{ file: "src/tool-descriptions.ts", current: "put test results and detailed evidence", previous: "put detailed evidence" },
 	{
 		file: "src/tool-descriptions.ts",
-		current: "On completion, update status without expanding the description; normally send only action, id and status (or id and status per batch item).",
+		current: "On completion, update status without expanding the description; normally send only action, id and status.",
 		previous: "On completion, update status without expanding the description into a results report.",
 	},
 	{
 		file: "src/tool-descriptions.ts",
-		current: " If the user asks to stop after creation, stop without cosmetic text updates or applying background results.",
+		current: " If asked to stop after creation, stop without cosmetic text updates or applying background results.",
 		previous: "",
 	},
-	{
-		file: "src/todo/tool/types.ts",
-		current: "Omit when subject suffices. On update, change only for changed scope/criteria/blocker/next action or an explicitly requested brief checkpoint; normally omit on completion. No progress journals or results reports.",
-		previous: "Omit when subject suffices; no progress journals or results reports.",
-	},
+	{ file: "src/todo/tool/types.ts", current: "1–2 short sentences; normally omit on completion", previous: "1–2 short sentences" },
 ] as const;
 
 export function previousTodoPrompt(file: string, text: string): string {

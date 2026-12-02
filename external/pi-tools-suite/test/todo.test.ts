@@ -870,7 +870,6 @@ describe.serial("todo extension lifecycle", () => {
 			expect(tool.promptSnippet).not.toContain("xhigh");
 			expect(tool.promptSnippet).not.toContain("max");
 			expect(tool.promptGuidelines.join("\n")).toContain("set `thinking` on every planned task during create/batch_create");
-			expect(tool.promptGuidelines.join("\n")).toContain("Never leave it unset in a non-trivial plan");
 
 			await tool.execute("todo-1", { action: "create", subject: "Investigate", thinking: "high" }, undefined, undefined, ctx);
 			await tool.execute("todo-2", { action: "update", id: 1, status: "in_progress", activeForm: "investigating" }, undefined, undefined, ctx);
