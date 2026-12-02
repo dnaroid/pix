@@ -2,7 +2,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Text } from "@earendil-works/pi-tui";
 import { asyncSubagentToolDescriptions } from "../../tool-descriptions.js";
-import { SUBAGENT_TYPE_SELECTION_GUIDANCE } from "../core/agent-catalog.js";
 import type { AgentCompletionHandler, RpcEventRecord } from "../lib.js";
 import { DEFAULT_SPAWN_WATCH_SECONDS, INLINE_RENDERING } from "../constants.js";
 import { renderSubagentSpawnPrompts } from "../render.js";
@@ -19,21 +18,21 @@ import type { CompletionDelivery } from "../completion-delivery.js";
 import { suiteDiagnostics } from "../../lib/suite-diagnostics.js";
 
 const AgentTaskSchema = Type.Object({
-	id: Type.Optional(Type.String({ description: "Short identifier for this agent (used as directory name). If omitted, assigns agent-1, agent-2, etc." })),
-	task: Type.String({ description: "Focused task description for the sub-agent" }),
-	scope: Type.Optional(Type.String({ description: "Relevant files/areas for this task" })),
-	subagentType: Type.Optional(Type.String({ description: SUBAGENT_TYPE_SELECTION_GUIDANCE })),
-	model: Type.Optional(Type.String({ description: "Explicit model override for this sub-agent. Prefer subagentType for reusable routing." })),
-	thinking: Type.Optional(Type.String({ description: "Per-agent thinking level override (off, minimal, low, medium, high, xhigh, max)." })),
-	promptAppend: Type.Optional(Type.String({ description: "Extra prompt instructions appended after the generated/type prompt." })),
-	promptOverride: Type.Optional(Type.String({ description: "Full prompt replacement for this sub-agent. Prefer configuring this per subagentType." })),
-	focus: Type.Optional(Type.String({ description: "Optional focus/attention instructions for attached images or scoped inspection." })),
-	attention: Type.Optional(Type.String({ description: "Alias for focus, accepted for compatibility." })),
-	imagePaths: Type.Optional(Type.Array(Type.String(), { description: "Local image paths to attach to this sub-agent prompt (jpg, png, gif, or webp). Relative paths resolve from cwd." })),
-	tools: Type.Optional(Type.Array(Type.String(), { description: "Tool names to enable (e.g. ['read','grep','bash'])" })),
-	extraArgs: Type.Optional(Type.Array(Type.String(), { description: "Additional pi CLI args for this sub-agent" })),
-	timeoutSeconds: Type.Optional(Type.Number({ description: "Per-agent wall-clock timeout in seconds. Overrides config/default timeout for this task." })),
-	parentObjective: Type.Optional(Type.String({ description: "Parent task context (default: 'current user task')" })),
+	id: Type.Optional(Type.String({ description: "Agent id; default agent-N" })),
+	task: Type.String({ description: "Focused task" }),
+	scope: Type.Optional(Type.String({ description: "Relevant files/areas" })),
+	subagentType: Type.Optional(Type.String({ description: "Role from the subagent catalog" })),
+	model: Type.Optional(Type.String({ description: "Model override; prefer subagentType" })),
+	thinking: Type.Optional(Type.String({ description: "Thinking level override (off…max)" })),
+	promptAppend: Type.Optional(Type.String({ description: "Extra prompt instructions" })),
+	promptOverride: Type.Optional(Type.String({ description: "Full prompt replacement" })),
+	focus: Type.Optional(Type.String({ description: "Focus for images or scoped inspection" })),
+	attention: Type.Optional(Type.String({ description: "Alias for focus" })),
+	imagePaths: Type.Optional(Type.Array(Type.String(), { description: "Local images to attach (jpg/png/gif/webp)" })),
+	tools: Type.Optional(Type.Array(Type.String(), { description: "Tool names to enable" })),
+	extraArgs: Type.Optional(Type.Array(Type.String(), { description: "Extra pi CLI args" })),
+	timeoutSeconds: Type.Optional(Type.Number({ description: "Per-agent timeout seconds" })),
+	parentObjective: Type.Optional(Type.String({ description: "Parent task context" })),
 });
 
 const ACTION_TO_INTERNAL_TOOL: Record<string, string> = {
@@ -98,33 +97,33 @@ export function registerSubagentsTool(
 		...toolDescriptions.subagents,
 		...INLINE_RENDERING,
 		parameters: Type.Object({
-			action: Type.String({ description: "Operation to perform: spawn, status, wait, result, send, stop, or cleanup" }),
+			action: Type.String({ description: "spawn|status|wait|result|send|stop|cleanup" }),
 
 			// spawn options
-			tasks: Type.Optional(Type.Array(AgentTaskSchema, { description: "spawn: agent tasks to launch" })),
-			runDir: Type.Optional(Type.String({ description: "spawn/status/wait/result/send/stop: batch key (legacy parameter name; not a directory). spawn creates a batch when omitted; status/wait/stop default to the latest batch in the parent scope; result/send resolve the latest-launched record by agentId from parent session entries." })),
+			tasks: Type.Optional(Type.Array(AgentTaskSchema, { description: "spawn: agents to launch" })),
+			runDir: Type.Optional(Type.String({ description: "batch key, not a directory; spawn creates one, status/wait/stop default to the latest, result/send resolve agentId from parent session entries" })),
 			slug: Type.Optional(Type.String({ description: "spawn: slug for a new batch key" })),
-			thinking: Type.Optional(Type.String({ description: "spawn: thinking level for sub-agents (off, minimal, low, medium, high, xhigh, max)" })),
-			extraArgs: Type.Optional(Type.Array(Type.String(), { description: "spawn: additional pi CLI args for sub-agents" })),
-			timeoutSeconds: Type.Optional(Type.Number({ description: "spawn: wall-clock timeout in seconds for every spawned agent in this call; task timeoutSeconds overrides this." })),
-			watchSeconds: Type.Optional(Type.Number({ description: "spawn: optional live watch window (default 0: return after scheduling; max 300s). Use a positive window only when no independent parent work remains.", default: DEFAULT_SPAWN_WATCH_SECONDS })),
+			thinking: Type.Optional(Type.String({ description: "spawn: thinking level for all agents" })),
+			extraArgs: Type.Optional(Type.Array(Type.String(), { description: "spawn: extra pi CLI args" })),
+			timeoutSeconds: Type.Optional(Type.Number({ description: "spawn: per-agent timeout; task value overrides" })),
+			watchSeconds: Type.Optional(Type.Number({ description: "spawn: live watch seconds, 0–300; >0 only when no parent work remains", default: DEFAULT_SPAWN_WATCH_SECONDS })),
 
 			// status/wait/stop/result options
-			agentIds: Type.Optional(Type.Array(Type.String(), { description: "status/wait/stop: filter to these agent IDs" })),
-			agentId: Type.Optional(Type.String({ description: "result/send: agent ID to read or message" })),
-			message: Type.Optional(Type.String({ description: "send: message for the sub-agent (live follow-up when running in this session, otherwise resumes its persisted session)" })),
-			mode: Type.Optional(Type.String({ description: "send: running agents only — followUp (default, after the current turn) or steer (interrupt the current turn)" })),
-			timeout: Type.Optional(Type.Number({ description: "wait: max wait seconds (default 300)", default: 300 })),
-			interval: Type.Optional(Type.Number({ description: "wait: poll interval seconds (default 3)", default: 3 })),
-			failFast: Type.Optional(Type.Boolean({ description: "wait: return immediately on first failure (default false)", default: false })),
-			force: Type.Optional(Type.Boolean({ description: "stop: send SIGKILL instead of SIGTERM (default false)", default: false })),
-			signal: Type.Optional(Type.String({ description: "stop: signal to send: SIGTERM, SIGINT, or SIGKILL (default SIGTERM). Ignored when force=true." })),
+			agentIds: Type.Optional(Type.Array(Type.String(), { description: "status/wait/stop: filter by agent IDs" })),
+			agentId: Type.Optional(Type.String({ description: "result/send: agent ID" })),
+			message: Type.Optional(Type.String({ description: "send: message for the agent" })),
+			mode: Type.Optional(Type.String({ description: "send to a running agent: followUp (default) or steer" })),
+			timeout: Type.Optional(Type.Number({ description: "wait: max seconds", default: 300 })),
+			interval: Type.Optional(Type.Number({ description: "wait: poll seconds", default: 3 })),
+			failFast: Type.Optional(Type.Boolean({ description: "wait: return on first failure", default: false })),
+			force: Type.Optional(Type.Boolean({ description: "stop: SIGKILL instead of SIGTERM", default: false })),
+			signal: Type.Optional(Type.String({ description: "stop: SIGTERM (default), SIGINT or SIGKILL" })),
 
 			// cleanup options
-			runRoot: Type.Optional(Type.String({ description: "cleanup: root directory (default: .pi/subagents)" })),
-			days: Type.Optional(Type.Number({ description: "cleanup: remove runs older than N days (default 7)", default: 7 })),
-			keep: Type.Optional(Type.Number({ description: "cleanup: always keep newest N runs (default 20)", default: 20 })),
-			delete: Type.Optional(Type.Boolean({ description: "cleanup: actually delete (default: dry-run)", default: false })),
+			runRoot: Type.Optional(Type.String({ description: "cleanup: root (default .pi/subagents)" })),
+			days: Type.Optional(Type.Number({ description: "cleanup: older than N days", default: 7 })),
+			keep: Type.Optional(Type.Number({ description: "cleanup: keep newest N runs", default: 20 })),
+			delete: Type.Optional(Type.Boolean({ description: "cleanup: delete; default dry-run", default: false })),
 		}),
 
 		async execute(toolCallId, params, signal, onUpdate, ctx) {

@@ -1057,7 +1057,9 @@ describe.serial("spawn tool", () => {
 				const register = toolName === "subagents" ? registerSubagentsTool : registerSpawnTool;
 				register(pi as any, liveAgents, () => {});
 				const tool = pi.tools.get(toolName);
-				expect(JSON.stringify(tool.parameters)).toContain(SUBAGENT_TYPE_SELECTION_GUIDANCE);
+				// The full role-selection rule lives in the tool description and catalog; the
+				// public subagents schema keeps only a short pointer to save prompt budget.
+				expect(JSON.stringify(tool.parameters)).toContain(toolName === "subagents" ? "Role from the subagent catalog" : SUBAGENT_TYPE_SELECTION_GUIDANCE);
 				const result = await tool.execute("call", {
 					action: "spawn",
 					watchSeconds: 0,

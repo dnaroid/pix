@@ -1,6 +1,6 @@
 import { filterSubagentConfigForContext, type SubagentConfig } from "./config.js";
 
-export const SUBAGENT_TYPE_SELECTION_GUIDANCE = "Choose and set subagentType from the available catalog when a role clearly matches, preferring a matching project-local specialist. Preserve a user-requested role when it is available in the current catalog. Omit subagentType only when unsure or when the user explicitly requests automatic routing; the LLM router handles omissions only. Model/thinking overrides are not substitutes for choosing a role.";
+export const SUBAGENT_TYPE_SELECTION_GUIDANCE = "Set subagentType from the catalog when a role clearly matches, preferring a project-local specialist; keep a user-requested role that is available. Omit it only when unsure or when the user asks for automatic routing (the LLM router handles omissions). Model/thinking overrides do not replace choosing a role.";
 
 const MAX_DESCRIPTION_CHARS = 500;
 
