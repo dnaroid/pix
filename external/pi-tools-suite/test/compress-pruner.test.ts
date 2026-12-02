@@ -1985,12 +1985,9 @@ describe("DCP pruning effectiveness", () => {
     registerRuntimeCompressTool({ registerTool: (tool: any) => { registeredTool = tool } } as any, createState(), config());
 
     const parameterContract = JSON.stringify(registeredTool.parameters);
-    expect(parameterContract).toContain("never start inside a tool group");
-    expect(parameterContract).toContain("calling assistant");
-    expect(parameterContract).toContain("all results of the final tool group");
-    expect(parameterContract).toContain("parallel calls");
     expect(registeredTool.description).toMatch(/For\s+`ranges`, never split a tool group/);
-    expect(parameterContract.length).toBeLessThanOrEqual(1400);
+    expect(registeredTool.description).toMatch(/calling assistant and all its\s+tool results, including parallel calls/);
+    expect(parameterContract.length).toBeLessThanOrEqual(450);
   });
 
   test("range compression rejects a selection that cuts through a parallel tool group", async () => {

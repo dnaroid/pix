@@ -46,39 +46,20 @@ import {
 } from "./auto-compress.js"
 
 export const COMPRESS_TOOL_PARAMETERS = Type.Object({
-  topic: Type.String({
-    description:
-      "Short label (3-5 words) for display - e.g., 'Auth System Exploration'",
-  }),
+  topic: Type.String(),
   ranges: Type.Optional(Type.Array(
     Type.Object({
-      startId: Type.String({
-        description:
-          "First ID (mNNN/bN); never start inside a tool group—include its calling assistant.",
-      }),
-      endId: Type.String({
-        description:
-          "Last ID (mNNN/bN); include all results of the final tool group, including parallel calls.",
-      }),
-      summary: Type.Optional(Type.String({
-        description: "Continuation summary; see DCP system prompt.",
-      })),
+      startId: Type.String(),
+      endId: Type.String(),
+      summary: Type.Optional(Type.String()),
     }),
-    { description: "One or more ranges to compress" },
   )),
   messages: Type.Optional(Type.Array(
     Type.Object({
-      messageId: Type.String({
-        description: "Raw message ID to compress individually (e.g. m001)",
-      }),
-      topic: Type.Optional(Type.String({
-        description: "Short label for this one-message summary; defaults to top-level topic",
-      })),
-      summary: Type.Optional(Type.String({
-        description: "Continuation summary; see DCP system prompt.",
-      })),
+      messageId: Type.String(),
+      topic: Type.Optional(Type.String()),
+      summary: Type.Optional(Type.String()),
     }),
-    { description: "Individual raw messages to compress surgically" },
   )),
 })
 

@@ -23,11 +23,7 @@ export const COMPRESS_TOOL_DESCRIPTION: ToolDescription = {
 	name: "compress",
 	label: "Compress Context",
 	description: COMPRESS_RANGE_DESCRIPTION,
-	promptSnippet: "Compress only closed, high-yield stale context when pressure/reminders justify it; keep active or still-needed raw context. Write the summary yourself.",
-	promptGuidelines: [
-		"Prefer completed work and understood large tool/log output; low context alone is not a trigger.",
-		"Before submitting a summary, remove incidental log markers entirely, including sentences announcing their removal. Preserve actionable error identifiers, constraints, decisions and next steps instead.",
-	],
+	promptSnippet: "Summarize closed stale context when pressure justifies it.",
 };
 
 export function asyncSubagentToolDescriptions(_options: ToolDescriptionSetOptions | boolean = false) {

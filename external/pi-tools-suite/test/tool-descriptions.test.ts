@@ -221,11 +221,9 @@ describe("tool descriptions", () => {
 		].join("\n");
 
 		expect(promptText).toContain("closed stale context");
-		expect(promptText).toContain("without quoting their markers or narrating their removal");
-		expect(promptText).toContain("pressure/reminders justify it");
-		expect(promptText).toContain("low context alone is not a trigger");
-		expect(promptText).toContain("large tool/log output");
-		expect(promptText).toContain("keep active or still-needed raw context");
+		expect(promptText).toMatch(/drop incidental log lines\s+silently/);
+		expect(promptText).toContain("when pressure justifies it");
+		expect(COMPRESS_TOOL_DESCRIPTION.promptGuidelines ?? []).toEqual([]);
 		expect(COMPRESS_TOOL_DESCRIPTION.description).toBe(COMPRESS_RANGE_DESCRIPTION);
 	});
 
@@ -350,7 +348,7 @@ describe("tool descriptions", () => {
 		});
 		const budgets: Array<[string, ReturnType<typeof size>, { description: number; snippet: number; guidelines: number }]> = [
 			["subagents", size(asyncSubagentToolDescriptions(true).subagents), { description: 5000, snippet: 410, guidelines: 1260 }],
-			["compress", size(COMPRESS_TOOL_DESCRIPTION), { description: 2868, snippet: 151, guidelines: 296 }],
+			["compress", size(COMPRESS_TOOL_DESCRIPTION), { description: 895, snippet: 60, guidelines: 0 }],
 			["todo", size(TODO_TOOL_DESCRIPTION), { description: 106, snippet: 99, guidelines: 1580 }],
 			["session", size(SESSION_TOOL_DESCRIPTION), { description: 401, snippet: 152, guidelines: 946 }],
 			["Bash", size(CLAUDE_ALIAS_TOOL_DESCRIPTIONS_WITH_REPO.Bash), { description: 750, snippet: 0, guidelines: 0 }],
