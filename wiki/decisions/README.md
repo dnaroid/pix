@@ -67,6 +67,7 @@ errors, not invent or approve decisions.
 
 ## Records
 
+- [0079 — Opt-in tool search with project_search kept active](0079-opt-in-tool-search.md)
 - [0078 — Remove AST agent tools](0078-remove-ast-tools.md)
 - [0072 — Session-native sub-agents without run directories](0072-session-native-subagents.md)
 - [0071 — Brainstorm council as a skill on ordinary sub-agents](0071-brainstorm-skill-on-subagents.md)

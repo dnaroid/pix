@@ -73,7 +73,9 @@ saved-name vectors and require a second Continue to populate them.
   - `project_search` is active and executable whenever at least one project
     search source (`code`, `knowledge`, `sessions`, `tasks`, `commits`) is
     enabled in `search.sources`. With none enabled it is refused and the
-    refusal points to the Desktop search panel. There is no config key.
+    refusal points to the Desktop search panel. There is no config key. The
+    opt-in `tool-search` module does not change this gate, so the tool is not
+    left to on-demand loading; see [0079](../decisions/0079-opt-in-tool-search.md).
   - `wiki_conflicts` is active and executable whenever the project Wiki is
     initialized (its index file exists). There is no config key.
   - `project_tasks` is opt-in through `agentTools.project_tasks` (boolean,

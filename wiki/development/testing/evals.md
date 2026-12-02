@@ -248,7 +248,8 @@ cases (general and semantic prompts). Each prompt has a module-on case and a
 `project_search` and forbid subagents and file changes. `project_search` stays
 force-activated while `tool-search` is on, so the module-on cases are
 regression checks, not evidence that on-demand loading works. The 2026-12-02
-on-demand experiment scored 0/6 because no model called `tool_search` for it.
+on-demand experiment scored 0/6 because no model called `tool_search` for it
+([0079](../../decisions/0079-opt-in-tool-search.md)).
 A live run of the `project_search` cases on `opus`, `gpt-6.2-sol` and
 `gpt-6-astra` passed 25/25. These are observations, not reliability guarantees.
 
