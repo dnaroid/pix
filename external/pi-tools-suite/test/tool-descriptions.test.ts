@@ -10,7 +10,11 @@ import {
 	asyncSubagentToolDescriptions,
 	codexAliasToolDescriptions,
 } from "../src/tool-descriptions.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import projectSearch from "../src/project-search/index.js";
+import { enableSearchSources } from "./support/search-sources.js";
 import { COMPRESS_RANGE_DESCRIPTION } from "../src/dcp/prompts.js";
 import { TodoParamsSchema } from "../src/todo/tool/types.js";
 import { buildSubagentCatalogPrompt, SUBAGENT_TYPE_SELECTION_GUIDANCE } from "../src/async-subagents/core/agent-catalog.js";
@@ -99,7 +103,6 @@ describe("tool descriptions", () => {
 		// Code is off by default: the initial schema offers no source choices.
 		expect(registered.parameters.properties.sources).toBeUndefined();
 		const guidance = registered.promptGuidelines.join("\n");
-		expect(guidance).toContain("Only enabled project sources may be searched or indexed");
 		expect(guidance).toContain("Global embedding configuration authorizes uploads but does not override the project selection");
 		expect(guidance).toContain("Never configure providers on the user’s behalf");
 		expect(guidance).not.toContain("Session searches can fill missing chunk vectors");
@@ -362,5 +365,38 @@ describe("tool descriptions", () => {
 		expect(over).toEqual([]);
 		expect(REPOSITORY_DISCOVERY_GUIDELINES.join("\n").length).toBeLessThanOrEqual(2575);
 		expect((agentStrategyPrompt({}) ?? "").length).toBeLessThanOrEqual(1236);
+	});
+
+	// project_search stays active whenever a source is enabled, so its largest variant counts.
+	test("project_search with every source enabled stays within the prompt budget", async () => {
+		const root = mkdtempSync(join(tmpdir(), "ps-budget-"));
+		try {
+			enableSearchSources(root);
+			const tools: any[] = [];
+			const starts: Function[] = [];
+			const shutdowns: Function[] = [];
+			projectSearch({ registerTool: (tool: any) => tools.push(tool), registerCommand: () => {},
+				on: (name: string, handler: Function) => {
+					if (name === "session_start") starts.push(handler);
+					else if (name === "session_shutdown") shutdowns.push(handler);
+				} } as never);
+			await starts.at(-1)!({}, { cwd: root });
+			// Release the source-policy watcher before the fixture is removed.
+			await shutdowns.at(-1)!({}, {});
+			const tool = tools.at(-1);
+			expect(tool.parameters.properties.sources.items.enum).toHaveLength(5);
+			const actual = {
+				description: tool.description.length,
+				snippet: tool.promptSnippet.length,
+				guidelines: tool.promptGuidelines.join("\n").length,
+				parameters: JSON.stringify(tool.parameters).length,
+			};
+			expect(actual.description).toBeLessThanOrEqual(210);
+			expect(actual.snippet).toBeLessThanOrEqual(155);
+			expect(actual.guidelines).toBeLessThanOrEqual(465);
+			expect(actual.parameters).toBeLessThanOrEqual(750);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });

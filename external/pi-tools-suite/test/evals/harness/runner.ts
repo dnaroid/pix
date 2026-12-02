@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -155,6 +155,9 @@ function makeFixtureProject(fixture: EvalCase["fixture"]): string {
 	const target = resolveEvalOutputDir(`fixture-${fixture}`);
 	fs.mkdirSync(target, { recursive: true });
 	fs.cpSync(source, target, { recursive: true });
+	// Own repository root: otherwise project tools resolve the enclosing suite checkout.
+	const init = spawnSync("git", ["init", "-q"], { cwd: target, encoding: "utf8" });
+	if (init.status !== 0) throw new Error(`git init failed for eval fixture: ${init.stderr}`);
 	return target;
 }
 
@@ -269,7 +272,7 @@ function snapshotFiles(root: string): Map<string, string> {
 	while (stack.length > 0) {
 		const current = stack.pop()!;
 		for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-			if (entry.name === ".pi" || entry.name === "node_modules") continue;
+			if (entry.name === ".pi" || entry.name === ".git" || entry.name === "node_modules") continue;
 			const absolute = path.join(current, entry.name);
 			if (entry.isDirectory()) stack.push(absolute);
 			else if (entry.isFile()) result.set(path.relative(root, absolute), crypto.createHash("sha1").update(fs.readFileSync(absolute)).digest("hex"));

@@ -394,7 +394,8 @@ saved-name vectors and require a second Continue to populate them.
   read or change Git config, or create external search setup files. A configured
   semantic search may create the corresponding source-local database
   and its namespace tables, but never changes `.pi/tasks.sqlite`.
-- Input schemas bound result counts, paths and request size. Git subprocesses
+- Runtime validation in `engine.ts` bounds result counts, paths and request
+  size; the model-facing schema declares only the `limit` and `maxFiles` maxima. Git subprocesses
   run without a shell and without inherited `GIT_*` overrides; external
   errors and secrets are not returned in source notices.
 - All callers, including async/provider/council children, receive the same full

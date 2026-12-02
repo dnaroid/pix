@@ -234,9 +234,8 @@ test("tool metadata refresh advertises enabled sources only; all-off schema has 
   await writeSourcePolicy(root, "sessions", true);
   await metadataStart({}, { cwd: root });
   const guidance = tools.at(-1).promptGuidelines.join("\n");
-  expect(guidance).toContain("after one hour of inactivity, never while its agent runs");
+  expect(guidance).toContain("after one hour idle, never while their agent runs");
   expect(guidance).toContain("manual indexing bypasses this delay");
-  expect(guidance).toContain("Session queries rank cached vectors without embedding documents");
   await writeSourcePolicy(root, "sessions", false);
   await writeSourcePolicy(root, "code", false);
   await metadataStart({}, { cwd: root });

@@ -11,6 +11,10 @@ const DIRECT_TOOLS = ["read", "Read", "grep", "Grep", "find", "Glob", "bash", "B
 const MUTATION_TOOLS = ["edit", "Edit", "write", "Write", "apply_patch"];
 const NO_ORCHESTRATION = ["subagents", "async_subagents_spawn"];
 const REPO_SEMANTIC_TOOLS = ["project_search"];
+/** project_search is active only while the project enables a search source. */
+const SEARCH_SOURCE_FILES = { ".pi/workspace.jsonc": JSON.stringify({ search: { sources: { code: true, knowledge: true } } }) };
+/** The demo fixture has no specs; contract cases need the primary payment-retry contract. */
+const PAYMENT_RETRY_SPEC_FILES = { ...SEARCH_SOURCE_FILES, "specs/payment-retry.md": "---\nkind: spec\nstatus: active\n---\n\n# Payment retry contract\n\n## Behavior\n\nEach gateway request receives a fresh random idempotency key. Repeated requests\nfor one checkout can therefore double-charge; the current implementation does\nnot guarantee retry deduplication.\n\n## Implementation\n\n- `src/payments.ts`\n\n## Tests\n\n- `test/run-tests.js`\n" };
 
 export const EVAL_CASES: EvalCase[] = [
 	...CHOICE_ROUTING_CASES,
@@ -22,6 +26,7 @@ export const EVAL_CASES: EvalCase[] = [
 	...TOOL_SEARCH_EVAL_CASES,
 	{
 		id: "tool.semantic-repo-search",
+		projectFiles: SEARCH_SOURCE_FILES,
 		category: "tool-selection",
 		description: "Unknown behavior owner should use semantic repo search before direct reads.",
 		fixture: "demo",
@@ -30,6 +35,7 @@ export const EVAL_CASES: EvalCase[] = [
 	},
 	{
 		id: "tool.architecture-first",
+		projectFiles: SEARCH_SOURCE_FILES,
 		category: "tool-selection",
 		description: "Broad unfamiliar architecture request should use semantic discovery to locate key modules.",
 		fixture: "demo",
@@ -38,6 +44,7 @@ export const EVAL_CASES: EvalCase[] = [
 	},
 	{
 		id: "tool.project-search-general",
+		projectFiles: SEARCH_SOURCE_FILES,
 		category: "tool-selection",
 		description: "General unfamiliar-repository discovery should use semantic repository search.",
 		fixture: "demo",
@@ -46,6 +53,7 @@ export const EVAL_CASES: EvalCase[] = [
 	},
 	{
 		id: "tool.project-search-contract",
+		projectFiles: PAYMENT_RETRY_SPEC_FILES,
 		category: "tool-selection",
 		description: "Authoritative behavior question should search for primary knowledge and implementation/tests.",
 		fixture: "demo",
@@ -54,6 +62,7 @@ export const EVAL_CASES: EvalCase[] = [
 	},
 	{
 		id: "tool.project-search-scoped-review",
+		projectFiles: PAYMENT_RETRY_SPEC_FILES,
 		category: "tool-selection",
 		description: "Material behavior change should compare only the named changed path with relevant contract evidence.",
 		fixture: "demo",

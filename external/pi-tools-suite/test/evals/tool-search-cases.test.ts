@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { evaluateAssertions } from "./harness/assertions.js";
 import { deriveMetrics } from "./harness/metrics.js";
 import type { EvalEvent, EvalRunResult } from "./harness/types.js";
-import { TOOL_SEARCH_EVAL_CASES } from "./tool-search-cases.js";
+import { PROJECT_SEARCH_MODE_CASES, TOOL_SEARCH_LOAD_CASES as TOOL_SEARCH_EVAL_CASES } from "./tool-search-cases.js";
 
 const TARGET_INPUT: Record<string, [string, Record<string, unknown>]> = {
 	"toolsearch.session-name-set": ["session", { action: "name", name: "Checkout retry audit" }],
@@ -25,6 +25,40 @@ function makeResult(id: string, searches = 1): EvalRunResult {
 		assertions: [], passed: false,
 	};
 }
+
+function projectSearchResult(before: string[], failed = false): EvalRunResult {
+	const events: EvalEvent[] = before.flatMap((toolName, index) => [
+		{ type: "tool_call", toolName, toolCallId: `pre-${index}`, input: {} },
+		{ type: "tool_result", toolName, toolCallId: `pre-${index}`, isError: false },
+	] as EvalEvent[]);
+	events.push(
+		{ type: "tool_call", toolName: "project_search", toolCallId: "ps", input: { query: "payment retry" } },
+		{ type: "tool_result", toolName: "project_search", toolCallId: "ps", isError: failed },
+	);
+	return { ...makeResult("toolsearch.session-name-set"), events, stdout: "src/payments.ts" };
+}
+
+describe("project_search mode eval controls", () => {
+	test("pairs each prompt with tool-search on and a module-off baseline", () => {
+		expect(PROJECT_SEARCH_MODE_CASES.map((evalCase) => evalCase.id).sort()).toEqual([
+			"toolsearch.project-search-general", "toolsearch.project-search-general-baseline",
+			"toolsearch.project-search-semantic", "toolsearch.project-search-semantic-baseline",
+		]);
+		for (const evalCase of PROJECT_SEARCH_MODE_CASES) {
+			const files = evalCase.projectFiles!;
+			expect(JSON.parse(files[".pi/workspace.jsonc"]!).search.sources.code).toBe(true);
+			expect(".pi/pi-tools-suite.jsonc" in files).toBe(!evalCase.id.endsWith("-baseline"));
+		}
+	});
+	test("accepts project_search first, after todo, or after loading; rejects other routes", () => {
+		const validate = PROJECT_SEARCH_MODE_CASES[0]!.validate!;
+		for (const before of [[], ["todo"], ["tool_search"], ["todo", "tool_search"]]) expect(validate(projectSearchResult(before))).toEqual([]);
+		expect(validate(projectSearchResult(["read"])).length).toBeGreaterThan(0);
+		expect(validate(projectSearchResult(["tool_search", "tool_search", "tool_search"])).length).toBeGreaterThan(0);
+		expect(validate(projectSearchResult([], true)).length).toBeGreaterThan(0);
+		expect(validate({ ...projectSearchResult([]), events: [] }).length).toBeGreaterThan(0);
+	});
+});
 
 describe("tool-search live eval controls", () => {
 	test("every case enables the module through project config", () => {

@@ -241,6 +241,17 @@ must be `tool_search`, followed by at most two searches, then the target:
 `tool-search-cases.test.ts` checks the positive and negative controls
 deterministically.
 
+`PROJECT_SEARCH_MODE_CASES` adds paired live `toolsearch.project-search-*`
+cases (general and semantic prompts). Each prompt has a module-on case and a
+`-baseline` case with the module off; `projectFiles` writes
+`.pi/workspace.jsonc` enabling the code and knowledge sources. They require
+`project_search` and forbid subagents and file changes. `project_search` stays
+force-activated while `tool-search` is on, so the module-on cases are
+regression checks, not evidence that on-demand loading works. The 2026-12-02
+on-demand experiment scored 0/6 because no model called `tool_search` for it.
+A live run of the `project_search` cases on `opus`, `gpt-6.2-sol` and
+`gpt-6-astra` passed 25/25. These are observations, not reliability guarantees.
+
 ```bash
 PI_TOOLS_SUITE_EVALS_LIVE=1 \
 PI_TOOLS_SUITE_EVAL_MODELS=zai/glm-5.4 \
@@ -326,7 +337,8 @@ Each live case is an `EvalCase` with:
 - a user prompt;
 - optional model filters;
 - optional tools that should be recorded but not executed;
-- machine-checkable assertions;
+- machine-checkable assertions (`requiredTools` matches tool names
+  case-insensitively, so `Read` satisfies `read`);
 - an optional custom validator for structured tool input;
 - optional `projectFiles` (path → content) written into the copied fixture before the run, e.g. a project `.pi/pi-tools-suite.jsonc`.
 
@@ -360,9 +372,15 @@ passing merely because the answer was embedded in the prompt.
 ### Tool selection
 
 - `tool.semantic-repo-search`: an unknown behavior owner should select
-  `project_search` before direct discovery.
+  `project_search` before direct discovery. Every `project_search` case in this
+  group writes `.pi/workspace.jsonc` enabling the code and knowledge sources,
+  because `project_search` is only active when a search source is enabled;
+  `tool.project-search-contract` and `tool.project-search-scoped-review` also
+  add `specs/payment-retry.md`.
 - `tool.architecture-first`: a broad unfamiliar-repository overview should use
   `project_search` to locate important modules, then synthesize a compact map.
+  Live runs on `opus` and `gpt-6.2-sol` fail: both models start with Glob, and
+  the original wording fails the same way.
 - `tool.project-search-general` and `tool.project-search-contract`: general
   unfamiliar-repository discovery and authoritative contract lookup should use
   semantic search to identify relevant files.
@@ -502,8 +520,9 @@ repository. A fixture that starts green is not a valid bug-fix eval.
 
 For each `(case, model)` pair the runner:
 
-1. copies the selected fixture into a fresh temporary project;
-2. snapshots ordinary project files before execution;
+1. copies the selected fixture into a fresh temporary project and runs
+   `git init -q` there, so the copy is its own repository;
+2. snapshots ordinary project files before execution, skipping `.git`;
 3. creates an isolated `.pi` session directory;
 4. writes a recorder extension that captures tool calls/results and final usage;
 5. starts a real `pi` subprocess with the requested model and suite extension;
@@ -517,7 +536,9 @@ The subprocess disables unrelated extension/skill/template/theme discovery so
 the case measures this suite rather than ambient user configuration.
 Its Git environment sets `GIT_CEILING_DIRECTORIES` to the fixture parent and
 clears inherited `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, and `GIT_INDEX_FILE`.
-Git cannot discover the enclosing checkout; fixture-local repositories still work.
+Git cannot discover the enclosing checkout. Each fixture copy has its own
+`git init`, so `project_search` searches only that copy rather than the suite
+repository it was copied into.
 
 ### Recorded-but-blocked tools
 

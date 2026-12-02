@@ -8,6 +8,7 @@ import { createAssistantMessageEventStream, fauxAssistantMessage, fauxProvider, 
 import { loadPiToolsSuiteConfig } from "../src/config.js";
 import { MODULES } from "../src/index.js";
 import { onDemandToolExposure, toolSearchEnabled } from "../src/lib/tool-search-exposure.js";
+import projectSearch from "../src/project-search/index.js";
 import sessionTools from "../src/session/index.js";
 import toolSearch from "../src/tool-search/index.js";
 import webSearch from "../src/web-search/index.js";
@@ -109,6 +110,30 @@ describe("tool-search module", () => {
 		expect(declared(contexts[1])).not.toContain("web_search");
 		const result = session.messages.find((message: any) => message.role === "toolResult" && message.toolName === "session");
 		expect(JSON.stringify(result)).toContain("session name");
+	});
+
+	test("flag on: project_search stays directly declared when a search source is enabled", async () => {
+		const root = workspace(true);
+		writeFileSync(join(root, ".pi", "workspace.jsonc"), JSON.stringify({ search: { sources: { code: true } } }));
+		// session.dispose() does not emit session_shutdown; release the source-policy watcher explicitly.
+		const shutdowns: Function[] = [];
+		const trackedProjectSearch: ExtensionFactory = (pi) => projectSearch(new Proxy(pi, {
+			get: (target, key, receiver) => key === "on"
+				? (event: string, handler: Function) => {
+					if (event === "session_shutdown") shutdowns.push(handler);
+					return (target.on as Function).call(target, event, handler);
+				}
+				: Reflect.get(target, key, receiver),
+		}));
+		const { session, contexts } = await sdkSession(root, [trackedProjectSearch, sessionTools, toolSearch], [fauxAssistantMessage("done")]);
+		try {
+			await session.prompt("hi");
+			expect(declared(contexts[0])).toContain("tool_search");
+			expect(declared(contexts[0])).toContain("project_search");
+			expect(declared(contexts[0])).not.toContain("session");
+		} finally {
+			for (const handler of shutdowns) await handler({ type: "session_shutdown" }, {});
+		}
 	});
 
 	test("preserved child selections do not activate tool_search", async () => {

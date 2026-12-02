@@ -10,7 +10,7 @@ export function evaluateAssertions(evalCase: EvalCase, result: Omit<EvalRunResul
 	const add = (name: string, passed: boolean, detail?: string) => assertions.push({ name, passed, ...(detail ? { detail } : {}) });
 
 	add("process completed", result.exitCode === 0 && !result.timedOut, `exit=${result.exitCode} timedOut=${result.timedOut}`);
-	for (const tool of evalCase.assert.requiredTools ?? []) add(`required tool: ${tool}`, toolNames.includes(tool), toolNames.join(" → "));
+	for (const tool of evalCase.assert.requiredTools ?? []) add(`required tool: ${tool}`, toolNames.some((name) => name.toLowerCase() === tool.toLowerCase()), toolNames.join(" → "));
 	for (const tool of evalCase.assert.forbiddenTools ?? []) add(`forbidden tool absent: ${tool}`, !toolNames.includes(tool), toolNames.join(" → "));
 	if (evalCase.assert.firstTool) add(`first tool: ${evalCase.assert.firstTool}`, toolNames[0] === evalCase.assert.firstTool, toolNames[0] ?? "none");
 	if (evalCase.assert.firstToolOneOf) add("first tool allowed", evalCase.assert.firstToolOneOf.includes(toolNames[0] ?? ""), toolNames[0] ?? "none");
