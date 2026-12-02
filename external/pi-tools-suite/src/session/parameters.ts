@@ -14,19 +14,19 @@ export type SessionParams =
 	| (HistoryParams & { action: "recovery"; recent_error_limit?: number });
 
 const properties = {
-	action: { type: "string", enum: Object.keys(SESSION_ACTION_FIELDS), description: "name: get/set title; overview: map raw history; read: section/entry; search: literal query; recovery: deterministic signals after overview." },
-	name: { type: "string", description: "name only: new title. Omit to read the current title." },
-	scope: { type: "string", enum: ["active", "all"], description: "History actions: active branch (default) or all branches." },
-	cursor: { type: "string", maxLength: 2_000, description: "overview/read/search: continuation cursor from the same action and scope." },
-	max_sections: { type: "number", minimum: 1, maximum: SESSION_LIMITS.sections, description: "overview only: maximum sections." },
-	section_id: { type: "string", maxLength: 200, description: "read only: section ID from overview/search. Pass section_id or entry_id, or continue with cursor." },
-	entry_id: { type: "string", maxLength: 200, description: "read only: exact entry ID." },
-	max_entries: { type: "number", minimum: 1, maximum: SESSION_LIMITS.entries, description: "read only: maximum entries." },
-	max_body_chars: { type: "number", minimum: 100, maximum: SESSION_LIMITS.bodyChars, description: "read only: maximum characters per entry page." },
-	query: { type: "string", minLength: 1, maxLength: SESSION_LIMITS.queryChars, description: "search only (required): literal substring." },
-	case_sensitive: { type: "boolean", description: "search only: exact case matching; default false." },
-	limit: { type: "number", minimum: 1, maximum: SESSION_LIMITS.matches, description: "search only: maximum matches." },
-	recent_error_limit: { type: "number", minimum: 1, maximum: SESSION_LIMITS.errors, description: "recovery only: maximum recent errors." },
+	action: { type: "string", enum: Object.keys(SESSION_ACTION_FIELDS) },
+	name: { type: "string" },
+	scope: { type: "string", enum: ["active", "all"] },
+	cursor: { type: "string", maxLength: 2_000, description: "nextCursor from the same action and scope" },
+	max_sections: { type: "number", minimum: 1, maximum: SESSION_LIMITS.sections },
+	section_id: { type: "string", maxLength: 200, description: "read: from overview/search" },
+	entry_id: { type: "string", maxLength: 200 },
+	max_entries: { type: "number", minimum: 1, maximum: SESSION_LIMITS.entries },
+	max_body_chars: { type: "number", minimum: 100, maximum: SESSION_LIMITS.bodyChars },
+	query: { type: "string", minLength: 1, maxLength: SESSION_LIMITS.queryChars, description: "search: literal substring" },
+	case_sensitive: { type: "boolean" },
+	limit: { type: "number", minimum: 1, maximum: SESSION_LIMITS.matches },
+	recent_error_limit: { type: "number", minimum: 1, maximum: SESSION_LIMITS.errors },
 } as const;
 
 const schema = { type: "object", properties, required: ["action"], additionalProperties: false };

@@ -136,14 +136,13 @@ export const TODO_TOOL_DESCRIPTION: ToolDescription = {
 export const SESSION_TOOL_DESCRIPTION: ToolDescription = {
 	name: "session",
 	label: "Session",
-	description: "Name or inspect the current session. Actions: name (get/set title), overview (map raw history), read (section/entry), search (literal substring), recovery (deterministic task signals). Start lost-context recovery with overview when no reliable search phrase is known. All history actions default to the active branch; scope all includes abandoned branches. Pass only arguments for the selected action.",
-	promptSnippet: "Use session action=name for explicit renames; action=overview first for unknown lost context, then read/search; recovery is a post-overview convenience.",
+	description: "Name or inspect the current session. Actions: name (get/set title), overview (map raw history), read (section/entry), search (literal substring), recovery (task signals). History actions use the active branch unless scope=all.",
+	promptSnippet: "Rename the session or recover lost context from raw session history.",
 	promptGuidelines: [
-		"Use session action=name only for explicit renames, opaque first prompts once understood, or when the current name no longer fits; ordinary first prompts are auto-named. Pass a short user-meaningful name; omit name to read the title.",
-		"Use session action=overview first when task context was lost or compressed and no reliable search phrase is known; then inspect relevant section IDs with action=read.",
-		"For session action=read, pass section_id or entry_id with the same active/all scope; use nextCursor as cursor to continue long sections or entries instead of restarting.",
-		"Use session action=search when a concrete phrase, path, symbol, tool, or error is known. Search raw session history lexically, not semantically; use nextCursor as cursor to continue matches.",
-		"Use session action=recovery only after overview has mapped the raw history. Treat recentErrors as historical evidence, not unresolved errors; verify ambiguous state with read or search.",
+		"Use session action=name only for explicit renames or when the current name no longer fits; omit name to read the title.",
+		"Use session action=overview first when context was lost and no reliable search phrase is known, then action=read on relevant section IDs; continue with nextCursor as cursor.",
+		"Use session action=search for a known phrase, path, symbol or error; it searches raw session history lexically, not semantically.",
+		"Use action=recovery only after overview; treat recentErrors as historical evidence, not unresolved errors.",
 	],
 };
 

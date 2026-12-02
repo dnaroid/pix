@@ -350,7 +350,7 @@ describe("tool descriptions", () => {
 			["subagents", size(asyncSubagentToolDescriptions(true).subagents), { description: 5000, snippet: 410, guidelines: 1260 }],
 			["compress", size(COMPRESS_TOOL_DESCRIPTION), { description: 895, snippet: 60, guidelines: 0 }],
 			["todo", size(TODO_TOOL_DESCRIPTION), { description: 106, snippet: 99, guidelines: 1580 }],
-			["session", size(SESSION_TOOL_DESCRIPTION), { description: 401, snippet: 152, guidelines: 946 }],
+			["session", size(SESSION_TOOL_DESCRIPTION), { description: 230, snippet: 70, guidelines: 535 }],
 			["Bash", size(CLAUDE_ALIAS_TOOL_DESCRIPTIONS_WITH_REPO.Bash), { description: 750, snippet: 0, guidelines: 0 }],
 		];
 		const over = budgets.flatMap(([name, actual, limit]) =>
