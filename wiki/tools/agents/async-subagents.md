@@ -57,8 +57,7 @@ in memory; it exposes tool + slash-command interfaces. `[confirmed by code]`
   spawn scoped research agents before doing those tracks in the parent; a serial
   checklist is not delegation. Mandatory UI QA and architectural review gates remain
   exceptions, as does final knowledge maintenance. Implementation delegation begins only after cause,
-  desired behavior, and acceptance criteria are settled; the prompt prefers the
-  smallest coherent slice over broad speculative cross-layer edits. Product/UX
+  desired behavior, and acceptance criteria are settled. Product/UX
   decisions and integration stay with the parent. `[confirmed by code,
   core/agent-strategy.ts and tool-descriptions.ts]`
 - For `oracle`, bounded means a narrow review scope, not a short runtime cap.

@@ -755,8 +755,7 @@ Mandatory UI QA, architectural review and final documentation maintenance remain
 
 Keep product/UX decisions and integration in the parent. Do not delegate
 implementation before the cause, desired behavior, and acceptance criteria are
-settled; prefer the smallest coherent slice over broad speculative cross-layer
-edits. After spawning, continue independent parent work and do not poll or wait
+settled. After spawning, continue independent parent work and do not poll or wait
 merely for progress. Wait only when the child result blocks the next decision and
 no independent parent work remains. If requirements change, stop or rescope the
 affected worker before it continues editing. Read compact results and verify
