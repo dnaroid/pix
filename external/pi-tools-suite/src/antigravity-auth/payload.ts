@@ -32,11 +32,11 @@ function supportsMultimodalFunctionResponse(modelId: string): boolean {
 	return match ? Number.parseInt(match[1], 10) >= 3 : true;
 }
 
-function isGemini3Model(modelId: string): boolean {
+function requiresGeminiThoughtSignature(modelId: string): boolean {
 	// "gemini-pro-agent" is the Antigravity agent-mode route for Gemini 3.1 Pro;
 	// it needs the same thought-signature sentinel as the versioned gemini-3
 	// routes.
-	return /^gemini(?:-live)?-3(?:[.-]|$)/i.test(modelId) || /^gemini-pro-agent$/i.test(modelId);
+	return /^gemini(?:-live)?-[34](?:[.-]|$)/i.test(modelId) || /^gemini-pro-agent$/i.test(modelId);
 }
 
 function isValidThoughtSignature(signature: unknown): signature is string {
@@ -62,10 +62,10 @@ function replayThoughtSignature(message: AssistantMessage, model: AntigravityMod
 function replayFunctionCallThoughtSignature(message: AssistantMessage, model: AntigravityModel, actualModel: string, signature: unknown): string | undefined {
 	const trustedSignature = replayThoughtSignature(message, model, signature);
 	if (trustedSignature) return trustedSignature;
-	// Gemini 3 rejects tool-call history when the first functionCall part has no
+	// Recent Gemini routes reject tool-call history when the first functionCall part has no
 	// thought signature. Antigravity/opencode accepts this sentinel to bypass the
 	// validator when the original signature is unavailable or untrusted.
-	return isGemini3Model(actualModel) ? SKIP_THOUGHT_SIGNATURE : undefined;
+	return requiresGeminiThoughtSignature(actualModel) ? SKIP_THOUGHT_SIGNATURE : undefined;
 }
 
 function convertMessages(model: AntigravityModel, context: TranscriptContext): AntigravityContent[] {
@@ -352,19 +352,16 @@ type FlashTier = "low" | "medium" | "high";
 
 /**
  * Live Antigravity routes for the versioned flash generations, keyed by the
- * public (prefix-stripped) model id. Mirrors the upstream cortexkit
+ * public (prefix-stripped) model id. For generations with separate routes,
+ * mirrors the upstream cortexkit
  * model-resolver: each thinking tier maps to a distinct live route plus a
- * numeric thinking budget (-1 = dynamic for 3.7/3.8). 3.5-flash has no
+ * numeric thinking budget (-1 = dynamic for 3.7). 3.5-flash has no
  * per-tier routes of its own and rides the older gemini-3 routes instead.
  */
 const ANTIGRAVITY_FLASH_ROUTES: Record<string, {
 	routes: Record<FlashTier, string>;
 	budgets: Record<FlashTier, number>;
 }> = {
-	"gemini-3.8-flash": {
-		routes: { low: "gemini-3.8-flash-low", medium: "gemini-3.8-flash-medium", high: "gemini-3.8-flash-high" },
-		budgets: { low: -1, medium: -1, high: -1 },
-	},
 	"gemini-3.7-flash": {
 		routes: { low: "gemini-3.7-flash-low", medium: "gemini-3.7-flash-medium", high: "gemini-3.7-flash-high" },
 		budgets: { low: -1, medium: -1, high: -1 },
@@ -408,9 +405,13 @@ function resolveActualModel(
 	const lower = effective.toLowerCase();
 
 	if (headerStyle === "antigravity") {
-		// Current Antigravity catalog: versioned flash generations and 3.1 Pro
-		// route to per-tier live models with numeric thinking budgets. Requests
-		// without an explicit level default to the medium tier for flash.
+		if (lower === "gemini-3.8-flash") {
+			return { actualModel: "gemini-3.8-flash-tiered", thinkingConfig: { thinkingLevel: flashTier(requestedLevel), includeThoughts: true } };
+		}
+		if (lower === "gemini-4-hydrogen-sonar") {
+			return { actualModel: effective, thinkingConfig: { thinkingLevel: level === "minimal" ? "low" : level, includeThoughts: true } };
+		}
+		// Older versioned Flash and 3.1 Pro use per-tier models and numeric budgets.
 		const flash = ANTIGRAVITY_FLASH_ROUTES[lower];
 		if (flash) {
 			const tier = flashTier(requestedLevel);

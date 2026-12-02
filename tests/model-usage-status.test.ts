@@ -964,11 +964,11 @@ describe("model usage status", () => {
 			"xhigh",
 		);
 		if (descriptor?.kind !== "google-antigravity") throw new Error("Expected Google Antigravity descriptor");
-		assert.deepEqual(descriptor.quotaModelCandidates, ["gemini-3.8-flash", "gemini-3.8-flash-high"]);
+		assert.deepEqual(descriptor.quotaModelCandidates, ["gemini-3.8-flash-tiered", "gemini-3.8-flash", "gemini-3.8-flash-high"]);
 
 		const status = googleAntigravityUsageStatusFromResponse({
 			models: {
-				"gemini-3.8-flash-high": {
+				"gemini-3.8-flash-tiered": {
 					quotaInfo: {
 						remainingFraction: 0.67,
 						resetTime: new Date(now + 3 * 60 * 60 * 1000).toISOString(),
@@ -978,6 +978,14 @@ describe("model usage status", () => {
 		}, descriptor, now);
 
 		assert.equal(status?.hourly?.remainingPercent, 67);
+	});
+
+	it("keeps new Antigravity models on their own quota buckets", () => {
+		for (const id of ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-4-hydrogen-sonar"]) {
+			const descriptor = modelUsageDescriptor({ provider: "antigravity", id: `antigravity-${id}` } as SessionModel);
+			if (descriptor?.kind !== "google-antigravity") throw new Error("Expected Google Antigravity descriptor");
+			assert.equal(descriptor.quotaModelKey, id);
+		}
 	});
 
 	it("does not substitute a legacy live Flash bucket for a missing current Antigravity bucket", () => {

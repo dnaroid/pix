@@ -1,12 +1,22 @@
-// Antigravity model catalog, synced with the upstream cortexkit registry
+// Antigravity model catalog, based on the upstream cortexkit registry
 // (packages/core/src/model-registry.ts + transform/model-resolver.ts at
-// commit fa48c66f2d931a9182d9c2fa38cdb1d9c4d61f10).
+// commit fa48c66f2d931a9182d9c2fa38cdb1d9c4d61f10), plus verified live routes.
 //
 // Only models the Pi protocol can represent are advertised: the upstream
 // image-output model is intentionally NOT registered because Pi has no way to
 // express image-only output. Live route resolution for these public IDs lives
 // in payload.ts (resolveActualModel).
 export const modelDefinitions = [
+	{
+		id: "antigravity-gemini-4-hydrogen-sonar",
+		name: "Gemini 4 Hydrogen Sonar (Antigravity)",
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 1_048_576,
+		maxTokens: 65_536,
+		thinkingLevelMap: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "high" },
+	},
 	{
 		id: "antigravity-gemini-3.8-flash",
 		name: "Gemini 3.8 Flash (Antigravity)",
@@ -46,6 +56,26 @@ export const modelDefinitions = [
 		contextWindow: 1_048_576,
 		maxTokens: 65_536,
 		thinkingLevelMap: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "high" },
+	},
+	{
+		id: "antigravity-gemini-3.5-flash-lite",
+		name: "Gemini 3.5 Flash Lite (Antigravity)",
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 1_048_576,
+		maxTokens: 65_535,
+		thinkingLevelMap: { minimal: "minimal", low: "low", medium: "medium", high: "high", xhigh: "high" },
+	},
+	{
+		id: "antigravity-gemini-3.1-flash-lite",
+		name: "Gemini 3.1 Flash Lite (Antigravity)",
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 1_048_576,
+		maxTokens: 65_535,
+		thinkingLevelMap: { minimal: "minimal", low: "low", medium: "medium", high: "high", xhigh: "high" },
 	},
 	{
 		id: "antigravity-gemini-3.1-pro",

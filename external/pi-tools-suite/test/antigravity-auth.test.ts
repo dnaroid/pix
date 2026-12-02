@@ -534,10 +534,13 @@ describe("Antigravity model catalog and live route mapping", () => {
 		const ids = modelDefinitions.map((model: any) => model.id);
 
 		expect(ids).toEqual([
+			"antigravity-gemini-4-hydrogen-sonar",
 			"antigravity-gemini-3.8-flash",
 			"antigravity-gemini-3.7-flash",
 			"antigravity-gemini-3.6-flash",
 			"antigravity-gemini-3.5-flash",
+			"antigravity-gemini-3.5-flash-lite",
+			"antigravity-gemini-3.1-flash-lite",
 			"antigravity-gemini-3.1-pro",
 			"antigravity-claude-sonnet-4-6-thinking",
 			"antigravity-claude-opus-4-6-thinking",
@@ -586,19 +589,27 @@ describe("Antigravity model catalog and live route mapping", () => {
 		expect(payloadThinkingConfig(high)).toEqual({ thinkingBudget: 10000, includeThoughts: true });
 	});
 
-	test.serial("routes Gemini 3.7 and 3.8 Flash tiers with the dynamic budget sentinel", async () => {
-		for (const version of ["3.7", "3.8"]) {
-			const low = await buildAntigravityPayload(`antigravity-gemini-${version}-flash`, { reasoning: "low" });
-			expect(payloadModel(low)).toBe(`gemini-${version}-flash-low`);
-			expect(payloadThinkingConfig(low)).toEqual({ thinkingBudget: -1, includeThoughts: true });
+	test.serial("routes Gemini 3.7 Flash tiers with the dynamic budget sentinel", async () => {
+		for (const [reasoning, tier] of [["low", "low"], [undefined, "medium"], ["high", "high"]] as const) {
+			const payload = await buildAntigravityPayload("antigravity-gemini-3.7-flash", { reasoning });
+			expect(payloadModel(payload)).toBe(`gemini-3.7-flash-${tier}`);
+			expect(payloadThinkingConfig(payload)).toEqual({ thinkingBudget: -1, includeThoughts: true });
+		}
+	});
 
-			const medium = await buildAntigravityPayload(`antigravity-gemini-${version}-flash`);
-			expect(payloadModel(medium)).toBe(`gemini-${version}-flash-medium`);
-			expect(payloadThinkingConfig(medium)).toEqual({ thinkingBudget: -1, includeThoughts: true });
+	test.serial("routes Gemini 3.8 Flash to one tiered model with a string thinking level", async () => {
+		for (const [reasoning, tier] of [[undefined, "medium"], ["minimal", "low"], ["xhigh", "high"]] as const) {
+			const payload = await buildAntigravityPayload("antigravity-gemini-3.8-flash", { reasoning });
+			expect(payloadModel(payload)).toBe("gemini-3.8-flash-tiered");
+			expect(payloadThinkingConfig(payload)).toEqual({ thinkingLevel: tier, includeThoughts: true });
+		}
+	});
 
-			const high = await buildAntigravityPayload(`antigravity-gemini-${version}-flash`, { reasoning: "high" });
-			expect(payloadModel(high)).toBe(`gemini-${version}-flash-high`);
-			expect(payloadThinkingConfig(high)).toEqual({ thinkingBudget: -1, includeThoughts: true });
+	test.serial("sends the Flash Lite and Hydrogen Sonar ids directly", async () => {
+		for (const [id, thinkingLevel] of [["gemini-3.5-flash-lite", "minimal"], ["gemini-3.1-flash-lite", "minimal"], ["gemini-4-hydrogen-sonar", "low"]] as const) {
+			const payload = await buildAntigravityPayload(`antigravity-${id}`, { reasoning: "minimal" });
+			expect(payloadModel(payload)).toBe(id);
+			expect(payloadThinkingConfig(payload)).toEqual({ thinkingLevel, includeThoughts: true });
 		}
 	});
 

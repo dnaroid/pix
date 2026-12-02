@@ -1109,6 +1109,9 @@ export function resolveAntigravityQuotaModelKey(model: { id: string; name?: stri
 	}
 	// Sonnet thinking rides the base claude-sonnet-4-6 quota bucket.
 	if (normalized.includes("claude") && normalized.includes("sonnet")) return "claude-sonnet-4-6";
+	const flashLite = normalized.match(/gemini-3\.[15]-flash-lite/u);
+	if (flashLite) return flashLite[0];
+	if (normalized.includes("gemini-4-hydrogen-sonar")) return "gemini-4-hydrogen-sonar";
 	// Versioned flash generations get their own buckets; keep them ahead of the
 	// legacy gemini-3-flash alias so 3.5-3.8 don't collapse into it.
 	const versionedFlash = normalized.match(/gemini-3\.([5-8])-flash/u) ?? normalized.match(/\bg3\.([5-8])-flash\b/u);
@@ -1125,7 +1128,7 @@ export function resolveAntigravityQuotaModelKey(model: { id: string; name?: stri
 }
 
 function antigravityQuotaModelCandidates(quotaModelKey: string, thinkingLevel?: string): string[] {
-	const candidates = [quotaModelKey];
+	const candidates = quotaModelKey === "gemini-3.8-flash" ? ["gemini-3.8-flash-tiered", quotaModelKey] : [quotaModelKey];
 	const level = thinkingLevel?.toLowerCase();
 	const tier = level === "high" || level === "xhigh" || level === "max"
 		? "high"
