@@ -4,6 +4,7 @@
 
 ### Added
 
+- A `message_stop` that arrives while content blocks are still open (a stream cut off mid-block) is now reported as `Claude Code API stream ended before message_stop (message_stop arrived with unclosed content blocks)`, which Pi's retry classifier accepts, so the turn is retried automatically instead of stopping the agent.
 - An MCP tool-catalog readiness timeout (which precedes the prompt and is never billed) relaunches the request once in a fresh process after the stalled one is confirmed dead and cleaned up, within the same total budget. The failed attempt is not published; `mcp-startup-retry` is logged and metrics carry `mcpStartupRetried`/`mcpStartupRetry`. Aborts, exhausted budgets, early exits and a second timeout are not retried.
 - Before each Claude launch, a stored login expiring within Claude's five-minute refresh window is refreshed once through a dedicated `claude -p /usage --no-session-persistence` run (45 s timeout), so Claude refreshes it under its own cross-process lock. Concurrent requests share one refresh per process, and refresh launches are spaced at least 60 s apart. Failures never fail requests and are logged as `auth/login-refresh-failed`. `PI_CLAUDE_CODE_PROVIDER_LOGIN_REFRESH=off` disables the preflight.
 

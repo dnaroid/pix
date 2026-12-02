@@ -546,6 +546,15 @@ test("rejects unsupported blocks, deltas, unclosed blocks, and events after stop
     const unclosed = make();
     unclosed.accept({ type: "stream_event", event: { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } } });
     assert.throws(() => unclosed.accept({ type: "result", is_error: false, result: "" }), /unclosed content blocks/);
+    // A message_stop that cuts off an open block is a truncated stream: Pi must retry it.
+    const cutOff = make();
+    cutOff.accept({ type: "stream_event", event: { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } } });
+    assert.throws(
+        () => cutOff.accept({ type: "stream_event", event: { type: "message_stop" } }),
+        (error) => error.code === "protocol_blocks"
+            && /unclosed content blocks/.test(error.message)
+            && isRetryableAssistantError({ stopReason: "error", errorMessage: error.message }),
+    );
     const stopped = make();
     stopped.accept({ type: "stream_event", event: { type: "message_stop" } });
     assert.throws(() => stopped.accept({ type: "stream_event", event: { type: "ping" } }), /after message_stop/);

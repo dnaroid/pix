@@ -333,7 +333,15 @@ export class ClaudeEventMapper {
     else if (type === "content_block_stop") this.endBlock(event);
     else if (type === "message_delta") this.acceptMessageDelta(event);
     else if (type === "message_stop") {
-      if (this.blocks.size > 0) throw new ClaudeCodeError("protocol_blocks", "Claude stopped with unclosed content blocks");
+      // Observed when Claude Code's API stream is cut off mid-block: the response is
+      // incomplete, so report it with the wording Pi's retry classifier accepts and
+      // let Pi re-run the turn from unchanged context in a fresh process.
+      if (this.blocks.size > 0) {
+        throw new ClaudeCodeError(
+          "protocol_blocks",
+          "Claude Code API stream ended before message_stop (message_stop arrived with unclosed content blocks)",
+        );
+      }
       this.messageStopped = true;
       if (this.stopReason === "tool_use") this.latchHandoff(this.onToolUse);
       else if (isLengthStop(this.stopReason)) this.latchHandoff(this.onLengthStop);

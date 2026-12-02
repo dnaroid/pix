@@ -202,6 +202,13 @@ selection and recovery-budget subtraction are unchanged. The optional
 `PI_CLAUDE_CODE_PROVIDER_METRICS_LOG` persists finalized per-attempt metrics;
 diagnostics do not add a new always-on log or startup write.
 
+A response cut off after streaming began is reported as
+`Claude Code API stream ended before message_stop (<cause>)`, wording Pi's retry
+classifier accepts, so Pi re-runs the turn in a fresh process. This covers Claude
+Code's own mid-response retries/replacements and a `message_stop` that arrives
+while content blocks are still open (`message_stop arrived with unclosed content
+blocks`).
+
 After validated initialization and before the first model `message_start`,
 Claude's `api_retry` records are advisory observations only. They do not alter
 protocol acceptance, retry/recovery behavior, idle touching, or total, idle,
