@@ -44,32 +44,27 @@ export function createWikiConflictsExtension(options: WikiConflictsExtensionOpti
     pi.registerTool({
       name: WIKI_CONFLICTS_TOOL,
       label: "Wiki conflicts",
-      description: "Contradictions and uncertainties found by Pix Wiki consistency checks, from reports saved in project Wiki pages. "
-        + "action=list (default): findings with canonical sides a/b (path, lines, quote), quoteChanged (sides whose quote no longer occurs in the current page), "
-        + "explanation, status (open, fix-pending = fix verdict awaiting recheck, decided = false positive/deferred, stale = no longer in a current report), decision and totals; "
-        + "filter by status/kind/path or ids (full id or hex prefix). "
-        + "action=decide: record a verdict for one finding id in every report containing it: side-a / side-b (that side is correct; the other was fixed), "
-        + "different-scope, false-positive (note required), deferred, or clear to remove the decision. "
-        + "action=recheck: run the configured Wiki consistency check (paid model call) on one Wiki page and save its report; refuses to overwrite a page edited during the check.",
-      promptSnippet: "Use wiki_conflicts to see, decide and recheck known contradictions in the project Wiki.",
+      description: "Saved Pix Wiki consistency findings. list (default): findings with sides a/b (path, lines, quote), quoteChanged, status "
+        + "(open, fix-pending, decided, stale), decision; filter by status/kind/path/ids. "
+        + "decide: set a verdict on one id (side-a/side-b = that side is correct, the other was fixed; different-scope; false-positive needs note; deferred; clear). "
+        + "recheck: paid model check of one page (path), saves its report.",
+      promptSnippet: "View, decide and recheck project Wiki contradictions.",
       promptGuidelines: [
-        "wiki_conflicts: never edit the `<!-- pix:wiki-report ... -->` or `<!-- pix:wiki-check ... -->` metadata lines in Wiki pages.",
-        "wiki_conflicts decide: record side-a/side-b/different-scope only after the fix is actually written; false-positive and deferred only on the user's explicit decision.",
-        "wiki_conflicts recheck: costs a model call per page; use it once after finishing a page's fixes, not after every edit. A fix is confirmed only when the recheck no longer reports the finding.",
+        "wiki_conflicts: never edit `<!-- pix:wiki-report/check ... -->` metadata lines. Decide side-a/side-b/different-scope only after the fix is written; false-positive/deferred only on the user's explicit decision. Recheck once per page after its fixes; a fix is confirmed only when recheck no longer reports it.",
       ],
       exposure: "deferred",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: [...ACTIONS], description: "list (default), decide or recheck." },
-          status: { type: "string", enum: [...STATUSES], description: "list: default open (includes fix-pending); with ids default all. all returns every status." },
-          kind: { type: "string", enum: [...KINDS], description: "list: conflict, uncertainty, or internal (both sides on one page)." },
-          path: { type: "string", maxLength: 1024, description: "list: Wiki folder or page prefix matching either side. recheck: the Wiki page to check." },
-          ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_IDS, description: `list: finding ids or hex prefixes (≥${MIN_ID_PREFIX} chars).` },
-          limit: { type: "integer", minimum: 1, maximum: MAX_LIMIT, description: `list: maximum findings returned (default ${DEFAULT_LIMIT}).` },
-          id: { type: "string", maxLength: 64, description: `decide: finding id or unique hex prefix (≥${MIN_ID_PREFIX} chars).` },
-          verdict: { type: "string", enum: [...DECIDE_VERDICTS], description: "decide: side-a/side-b refer to sides a/b from list." },
-          note: { type: "string", maxLength: 1000, description: "decide: rationale; required for false-positive." },
+          action: { type: "string", enum: [...ACTIONS] },
+          status: { type: "string", enum: [...STATUSES], description: "Default open (with ids: all)." },
+          kind: { type: "string", enum: [...KINDS] },
+          path: { type: "string", maxLength: 1024, description: "list: Wiki path prefix; recheck: page." },
+          ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_IDS, description: `Ids or hex prefixes ≥${MIN_ID_PREFIX} chars.` },
+          limit: { type: "integer", minimum: 1, maximum: MAX_LIMIT, description: `Default ${DEFAULT_LIMIT}.` },
+          id: { type: "string", maxLength: 64 },
+          verdict: { type: "string", enum: [...DECIDE_VERDICTS] },
+          note: { type: "string", maxLength: 1000 },
         },
         additionalProperties: false,
       },
