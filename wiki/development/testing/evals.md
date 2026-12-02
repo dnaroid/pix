@@ -229,6 +229,28 @@ retains a compatibility fallback for legacy JSON menus, but they are not an
 advertised generation format; the TUI requires the canonical list syntax. A live model result is an observation,
 not a statistical reliability guarantee.
 
+### Tool search loading
+
+`tool-search-cases.ts` adds three live `toolsearch.*` cases for the opt-in
+`tool-search` module. Each case writes `.pi/pi-tools-suite.jsonc` through
+`projectFiles` so the module is enabled in the copied fixture. The first tool
+must be `tool_search`, followed by at most two searches, then the target:
+`session` with a name set or overview for lost-context and rename requests, or
+`web_search` for a current public-web question. The `web_search` case uses
+`stopAtTools`, so selection is recorded without network access.
+`tool-search-cases.test.ts` checks the positive and negative controls
+deterministically.
+
+```bash
+PI_TOOLS_SUITE_EVALS_LIVE=1 \
+PI_TOOLS_SUITE_EVAL_MODELS=zai/glm-5.4 \
+PI_TOOLS_SUITE_EVAL_CASES='toolsearch.*' \
+bun test test/evals/live-evals.test.ts
+```
+
+A live run of these three cases on three models (9/9 passed on 2026-12-02) is
+an observation, not a reliability guarantee.
+
 ## Framework responsibilities
 
 Live cases define behavioral scenarios and machine-checkable assertions. A
@@ -305,7 +327,8 @@ Each live case is an `EvalCase` with:
 - optional model filters;
 - optional tools that should be recorded but not executed;
 - machine-checkable assertions;
-- an optional custom validator for structured tool input.
+- an optional custom validator for structured tool input;
+- optional `projectFiles` (path → content) written into the copied fixture before the run, e.g. a project `.pi/pi-tools-suite.jsonc`.
 
 Conceptually:
 

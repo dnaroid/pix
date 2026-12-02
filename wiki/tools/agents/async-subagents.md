@@ -98,9 +98,7 @@ in memory; it exposes tool + slash-command interfaces. `[confirmed by code]`
   and report partial work honestly. These are prompt contracts, not automatic
   rollback/checkpoint enforcement. Parents compare cost per accepted verified
   change including failed attempts, review, rework, duplicated context, briefing,
-  and integration, not token price alone. Parallel execution can reduce latency
-  without reducing total cost; model tier or review success alone is not proof
-  of an implementation capability advantage.
+  and integration, not token price alone.
   For optional delegation, compare the remaining parent work, not the original
   task size, with that full handoff cost. Unclear savings or comparable costs
   favor continuing in the parent; explicit user delegation and mandatory gates

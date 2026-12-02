@@ -20,12 +20,12 @@ describe("tool descriptions", () => {
 	test("UI QA requires explicit UI intent and a resolved blocker before retry", () => {
 		for (const repoAware of [true, false]) {
 			const tool = asyncSubagentToolDescriptions(repoAware).subagents;
-			for (const text of [tool.description, tool.promptGuidelines.join("\n")]) {
-				expect(text).toContain("Only explicit requests to exercise a real UI trigger mandatory QA");
-				expect(text).toContain("code/architecture/performance review alone does not");
-				expect(text).toContain("Clarify ambiguous intent");
-				expect(text).toContain("After BLOCKED, retry only once the concrete blocker is resolved");
-			}
+			// The description is the single owner (headless publishes only the description).
+			expect(tool.description).toContain("Only explicit requests to exercise a real UI trigger mandatory QA");
+			expect(tool.description).toContain("code/architecture/performance review alone does not");
+			expect(tool.description).toContain("Clarify ambiguous intent");
+			expect(tool.description).toContain("After BLOCKED, retry only once the concrete blocker is resolved");
+			expect(tool.promptGuidelines.join("\n")).not.toContain("Only explicit requests to exercise a real UI");
 		}
 	});
 	test("shell aliases share a compact pre-delivery test-output contract", () => {
@@ -338,5 +338,29 @@ describe("tool descriptions", () => {
 		expect(promptText).toContain("separate hypotheses/review tracks");
 		expect(promptText).toContain("prefer focused agents");
 		expect(promptText).not.toContain("repo_context");
+	});
+
+	// Prompt budget (plan .pi/plans/frontier-prompt-diet.md): ceilings start at
+	// the measured baseline and must only go down as descriptions are compressed.
+	test("model-facing tool text stays within the prompt budget", () => {
+		const size = (tool: { description: string; promptSnippet?: string; promptGuidelines?: string[] }) => ({
+			description: tool.description.length,
+			snippet: (tool.promptSnippet ?? "").length,
+			guidelines: (tool.promptGuidelines ?? []).join("\n").length,
+		});
+		const budgets: Array<[string, ReturnType<typeof size>, { description: number; snippet: number; guidelines: number }]> = [
+			["subagents", size(asyncSubagentToolDescriptions(true).subagents), { description: 5000, snippet: 410, guidelines: 1260 }],
+			["compress", size(COMPRESS_TOOL_DESCRIPTION), { description: 2868, snippet: 151, guidelines: 296 }],
+			["todo", size(TODO_TOOL_DESCRIPTION), { description: 559, snippet: 164, guidelines: 3740 }],
+			["session", size(SESSION_TOOL_DESCRIPTION), { description: 401, snippet: 152, guidelines: 946 }],
+			["Bash", size(CLAUDE_ALIAS_TOOL_DESCRIPTIONS_WITH_REPO.Bash), { description: 750, snippet: 0, guidelines: 0 }],
+		];
+		const over = budgets.flatMap(([name, actual, limit]) =>
+			(["description", "snippet", "guidelines"] as const)
+				.filter((key) => actual[key] > limit[key])
+				.map((key) => `${name}.${key}: ${actual[key]} > ${limit[key]}`));
+		expect(over).toEqual([]);
+		expect(REPOSITORY_DISCOVERY_GUIDELINES.join("\n").length).toBeLessThanOrEqual(2575);
+		expect((agentStrategyPrompt({}) ?? "").length).toBeLessThanOrEqual(1236);
 	});
 });

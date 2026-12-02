@@ -4,6 +4,7 @@ import { SESSION_EVAL_CASES } from "./session-cases.js";
 import { TODO_CONCISENESS_CASES } from "./todo-conciseness.js";
 import { DELEGATION_POLICY_CASES } from "./delegation-policy.js";
 import { PLAN_GUIDANCE_CASES } from "./plan-guidance.js";
+import { TOOL_SEARCH_EVAL_CASES } from "./tool-search-cases.js";
 import { CHOICE_ROUTING_CASES } from "./choice-routing.js";
 
 const DIRECT_TOOLS = ["read", "Read", "grep", "Grep", "find", "Glob", "bash", "Bash", "shell", "shell_command"];
@@ -18,6 +19,7 @@ export const EVAL_CASES: EvalCase[] = [
 	...TODO_CONCISENESS_CASES,
 	...DELEGATION_POLICY_CASES,
 	...PLAN_GUIDANCE_CASES,
+	...TOOL_SEARCH_EVAL_CASES,
 	{
 		id: "tool.semantic-repo-search",
 		category: "tool-selection",

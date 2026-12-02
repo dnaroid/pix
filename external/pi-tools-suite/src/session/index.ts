@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { createSessionNameHandler } from "../session-name/index.js";
 import { createRecoveryHandlers } from "../session-recovery/index.js";
+import { onDemandToolExposure } from "../lib/tool-search-exposure.js";
 import { SESSION_TOOL_DESCRIPTION } from "../tool-descriptions.js";
 import { SESSION_PARAMETERS, validateSessionParams } from "./parameters.js";
 
@@ -9,6 +10,7 @@ export default function session(pi: ExtensionAPI): void {
 	const handlers = { name: createSessionNameHandler(pi), ...createRecoveryHandlers() };
 	pi.registerTool({
 		...SESSION_TOOL_DESCRIPTION,
+		...onDemandToolExposure(),
 		parameters: SESSION_PARAMETERS,
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
 			const error = validateSessionParams(params);

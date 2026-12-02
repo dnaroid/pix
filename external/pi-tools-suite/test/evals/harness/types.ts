@@ -76,6 +76,8 @@ export type EvalCase = {
 	stopAtTools?: string[];
 	models?: RegExp[];
 	env?: Record<string, string>;
+	/** Files written into the copied fixture before the run, e.g. a project suite config. */
+	projectFiles?: Record<string, string>;
 	assert: EvalAssertionSpec;
 	validate?: (result: EvalRunResult) => string[];
 };

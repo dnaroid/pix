@@ -43,6 +43,9 @@ export const DEFAULT_PI_TOOLS_SUITE_CONFIG_JSONC = String.raw`{
     // Telegram bridge: one forum topic per running Pix session. Needs bot
     // credentials in ~/.config/pi/telegram-bridge.jsonc; set true to enable.
     "telegram-bridge": false,
+    // Experimental: keep session/web_search/web_fetch out of the prompt until
+    // the model loads them with tool_search.
+    "tool-search": false,
     // Safe non-store cleanup: removes only SDK truncation metadata text proven
     // to duplicate the already-visible result. Set false to disable it.
     "truncation-metadata-normalizer": true

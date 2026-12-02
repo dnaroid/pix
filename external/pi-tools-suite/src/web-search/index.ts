@@ -10,6 +10,7 @@ import { Type } from "typebox";
 
 import { WEB_SEARCH_TOOL_DESCRIPTIONS } from "../tool-descriptions";
 import { suiteDiagnostics } from "../lib/suite-diagnostics.js";
+import { onDemandToolExposure } from "../lib/tool-search-exposure.js";
 import { BRAVE_SEARCH_HEADERS, BRAVE_SEARCH_HOST, braveSearchUrl, parseBraveSearchHtml } from "./brave-search.js";
 import { DDG_SEARCH_HEADERS, DDG_SEARCH_HOST, ddgSearchUrl, parseDdgSearchHtml } from "./ddg-search.js";
 import { downloadPublicPage, parsePublicPageUrl } from "./public-page.js";
@@ -610,9 +611,11 @@ function searchResultDetails(response: ProviderResponse, timeoutMs: number, trun
 
 export default function webSearch(pi: ExtensionAPI) {
 	registerCredentialCommand(pi);
+	const exposure = onDemandToolExposure();
 
 	pi.registerTool({
 		...WEB_SEARCH_TOOL_DESCRIPTIONS.webSearch,
+		...exposure,
 		parameters: Type.Object({
 			query: Type.String({ description: "The search query to execute" }),
 			max_results: Type.Optional(Type.Number({ description: "Maximum number of search results to return (default: 5)", default: 5 })),
@@ -663,6 +666,7 @@ export default function webSearch(pi: ExtensionAPI) {
 
 	pi.registerTool({
 		...WEB_SEARCH_TOOL_DESCRIPTIONS.webFetch,
+		...exposure,
 		parameters: Type.Object({
 			url: Type.String({ description: "URL to fetch and extract content from" }),
 			timeout_ms: timeoutParameter(),

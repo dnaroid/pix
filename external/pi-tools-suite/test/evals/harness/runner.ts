@@ -29,6 +29,11 @@ export type RunEvalOptions = {
 export async function runEvalCase(evalCase: EvalCase, model: string, options: RunEvalOptions = {}): Promise<EvalRunResult> {
 	return withE2ERetry(`${evalCase.id}:${model}`, async () => {
 		const projectDir = makeFixtureProject(evalCase.fixture);
+		for (const [file, content] of Object.entries(evalCase.projectFiles ?? {})) {
+			const target = path.join(projectDir, file);
+			fs.mkdirSync(path.dirname(target), { recursive: true });
+			fs.writeFileSync(target, content);
+		}
 		options.prepareProject?.(projectDir);
 		const before = snapshotFiles(projectDir);
 		const sessionDir = path.join(projectDir, ".pi", `eval-session-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
