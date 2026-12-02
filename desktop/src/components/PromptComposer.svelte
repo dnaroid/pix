@@ -32,6 +32,7 @@
   import PromptSlashCommandMenu from "./PromptSlashCommandMenu.svelte";
   import { createPromptComposerQuestionnaireController } from "./prompt-composer-questionnaire-controller.svelte";
   import { createPromptComposerSlashController } from "./prompt-composer-slash-controller.svelte";
+  import { createPromptComposerHistoryController } from "./prompt-composer-history-controller.svelte";
   import { createPromptComposerMentionsController } from "./prompt-composer-mentions-controller.svelte";
   import PromptComposerMentions from "./PromptComposerMentions.svelte";
   import { fileMentionTokens, type FileMentionMatch } from "../../../src/file-mentions";
@@ -66,6 +67,7 @@
     fileMentionContextKey = "",
     onDraftChange = () => {},
     onOpenHistory,
+    onLoadPromptHistory,
     onOpenBtw,
     onEnhance,
     onSubmit,
@@ -110,6 +112,7 @@
     fileMentionContextKey?: string;
     onDraftChange?: () => void;
     onOpenHistory?: () => void | Promise<void>;
+    onLoadPromptHistory?: () => Promise<readonly string[]>;
     onOpenBtw?: () => void | Promise<void>;
     onEnhance?: () => void | Promise<void>;
     onSubmit: () => void | Promise<void>;
@@ -201,6 +204,17 @@
     closeComposerMenu: () => { composerMenuOpen = false; },
     replacePromptText: (value, cursor) => textareaController.replacePromptText(value, cursor),
     submit: () => onSubmit(),
+  });
+  const historyController = createPromptComposerHistoryController({
+    promptText: () => promptText,
+    contextKey: () => conversationContextKey,
+    enabled: () => !!onLoadPromptHistory && !editorMode && !questionMode && ready && !!activeSessionId
+      && !promptEnhancing && attachments.length === 0 && !textareaController.composing,
+    load: () => onLoadPromptHistory?.() ?? Promise.resolve([]),
+    replacePromptText: (value, cursor) => {
+      slashController.clearDismissal();
+      return textareaController.replacePromptText(value, cursor);
+    },
   });
   const questionnaireController = createPromptComposerQuestionnaireController({
     mode: () => questionMode,
@@ -569,6 +583,7 @@
   function handleKeydown(event: KeyboardEvent): void {
     if (mentionsController.handleKeydown(event)) return;
     if (slashController.handleKeydown(event)) return;
+    if (historyController.handleKeydown(event, event.currentTarget as HTMLTextAreaElement)) return;
     if (
       !editorMode
       && !questionMode

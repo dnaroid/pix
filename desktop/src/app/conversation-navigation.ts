@@ -9,6 +9,7 @@ import {
   type MessageItem,
   type TranscriptState,
 } from "../lib/transcript";
+import { createDiagnosticLogger } from "../lib/diagnostic-logging";
 import { compactPickerText, normalizedPromptText } from "./desktop-helpers";
 
 type ConversationNavigationOptions = {
@@ -125,6 +126,23 @@ export function createConversationNavigation(options: ConversationNavigationOpti
     }
   }
 
+  /** Newest-first prompt history for shell-like Up/Down recall in the composer. */
+  async function loadPromptHistory(): Promise<string[]> {
+    const requestClient = options.client();
+    const sessionId = options.activeSessionId();
+    if (!requestClient || !sessionId || !options.activeSessionRuntimeReady()) return [];
+    try {
+      const entries = await requestClient.requestHistory(sessionId);
+      if (requestClient !== options.client() || sessionId !== options.activeSessionId()) return [];
+      return entries;
+    } catch (error) {
+      // Recall is a convenience: log it, but do not surface a UI error banner.
+      createDiagnosticLogger(() => ({ workspace: options.workspace(), sessionId }))
+        .warn("composer:prompt-history-load-failed", error);
+      return [];
+    }
+  }
+
   function showHotkeys(): void {
     if (!options.activeSessionId()) return;
     options.appendSystemMessage([
@@ -136,6 +154,7 @@ export function createConversationNavigation(options: ConversationNavigationOpti
       "Tab: accept the selected slash command or inline autocomplete",
       "Esc: close the active slash menu, picker, or dialog",
       "Up/Down: move through slash-command and picker results",
+      "Up in an empty composer (or with the caret at the start): recall previous prompts; Down returns to newer ones and the draft",
       `${desktopCommandShortcutLabel("application.commandPalette", options.platform)}: open the command palette`,
       `${desktopCommandShortcutLabel("session.new", options.platform)}: open a fresh conversation tab`,
       "Left/Right on the tab strip: move keyboard focus between conversation tabs",
@@ -149,5 +168,5 @@ export function createConversationNavigation(options: ConversationNavigationOpti
     options.scheduleScrollToLatest();
   }
 
-  return { openJumpPicker, jumpToUserMessage, openHistoryPicker, showHotkeys };
+  return { openJumpPicker, jumpToUserMessage, openHistoryPicker, loadPromptHistory, showHotkeys };
 }

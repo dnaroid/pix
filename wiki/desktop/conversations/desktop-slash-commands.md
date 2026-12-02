@@ -88,6 +88,14 @@ Make Pi/Pix slash commands discoverable and keyboard-first in Pix Desktop while 
   and attachment eligibility guards still apply.
 - Enter executes commands with no required input. Optional hints still add a trailing space on Tab completion, while argument-free interactive commands open their picker. Commands with required input remain in the composer unless Desktop supplies a matching picker.
 
+### Prompt history recall
+
+- ArrowUp in the composer recalls previous prompts shell-style when the draft is empty or the caret is at position 0 (no selection, no Shift/Ctrl/Alt/Meta modifiers, not during IME composition). The first press loads the session's newest-first user prompts through `pix/request-history` and replaces the draft with the newest entry; further ArrowUp goes older and stops at the oldest. ArrowDown goes newer and, from the newest entry, restores the original draft.
+- Inside a recalled multi-line entry, arrows move the caret until it reaches the first or last line before changing entries.
+- Recall is inactive with attachments, editor or questionnaire mode, a non-ready session, or an open slash/mention menu. Any edit ends navigation; a load that completes after the conversation changes is dropped.
+- A load failure is logged as `composer:prompt-history-load-failed` (warn) and is silent in the UI. `/history` remains the picker-based way to restore a prior prompt.
+- `/hotkeys` lists this shortcut.
+
 ### Prompt enhancement
 
 Prompt enhancement (`/enhance` or the composer menu) disables the active
@@ -101,6 +109,7 @@ request or overwrite another context's draft.
 
 - ACP tests cover catalog ordering and collisions, dynamic commands, built-in execution, renderer-command rejection, no-agent-run commands, and lifecycle races.
 - Desktop tests cover fuzzy ranking, model/thinking picker metadata and ordering, TUI-equivalent model/thinking tone selection, query eligibility, insertion, catalog precedence, and strict local command interception.
+- `desktop/src/components/prompt-composer-history-controller.test.ts` covers Up/Down history recall, draft restoration, multi-line caret passthrough, edit-ends-navigation and stale-load rejection after a conversation change.
 - `npm --prefix acp run check`
 - `npm --prefix desktop test -- --run`
 - `npm --prefix desktop run check`

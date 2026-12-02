@@ -93,6 +93,7 @@ export type WorkbenchConversationBuilderOptions = {
   draft: ReturnType<typeof import("./draft-session.svelte").createDraftSession>;
   conversationActions: ReturnType<typeof createConversationSessionActions>;
   openHistoryPicker: (query: string) => void | Promise<void>;
+  loadPromptHistory?: () => Promise<readonly string[]>;
   promptSubmit: ReturnType<typeof createPromptSubmit>;
   promptSkill?: ReturnType<typeof import("./prompt-skill-selection.svelte").createPromptSkillSelection>;
   handoff?: ReturnType<typeof createSessionHandoff>;
@@ -322,6 +323,7 @@ export function buildWorkbenchConversationProps(
       fileMentionContextKey: options.autocomplete.fileMentionContextKey,
       onDraftChange: options.draft.promote,
       onOpenHistory: () => options.openHistoryPicker(""),
+      onLoadPromptHistory: options.loadPromptHistory,
       onEnhance: () => options.conversationActions.enhancePromptDraft(options.promptText()),
       onSubmit: options.promptSubmit.submit,
       onDefer: options.promptQueue.deferCurrentDraft,
