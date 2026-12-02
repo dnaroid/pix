@@ -1366,6 +1366,61 @@ test("MCP readiness has a bounded timeout even while the process remains alive",
         await rm(directory, { recursive: true, force: true });
     }
 });
+test("MCP readiness timeout relaunches once in a fresh process, then fails without a second retry", async () => {
+    const root = await mkdtemp(join(tmpdir(), "provider-ready-retry-"));
+    const counter = join(root, "launches");
+    // Launch N writes ready only when N is listed in readyOn; otherwise it stays alive silently.
+    const fakeFor = (readyOn) => fakeClaude(`
+const launches = (fs.existsSync(${JSON.stringify(counter)}) ? Number(fs.readFileSync(${JSON.stringify(counter)}, "utf8")) : 0) + 1;
+fs.writeFileSync(${JSON.stringify(counter)}, String(launches));
+if (${JSON.stringify(readyOn)}.includes(launches)) {
+  const config = JSON.parse(process.argv[process.argv.indexOf("--mcp-config") + 1]);
+  fs.writeFileSync(config.mcpServers.pi.env.PI_CLAUDE_TOOL_READY, "ready\\n", { flag: "wx" });
+  process.stdin.resume();
+  process.stdin.on("end", () => {
+    process.stdout.write(JSON.stringify(${JSON.stringify(toolInit)}) + "\\n");
+    process.stdout.write(JSON.stringify({type:"stream_event",event:{type:"message_start",message:{id:"m",model:"claude-sonnet-5",usage:{}}}}) + "\\n");
+    process.stdout.write(JSON.stringify({type:"stream_event",event:{type:"content_block_start",index:0,content_block:{type:"text",text:""}}}) + "\\n");
+    process.stdout.write(JSON.stringify({type:"stream_event",event:{type:"content_block_delta",index:0,delta:{type:"text_delta",text:"retried ok"}}}) + "\\n");
+    process.stdout.write(JSON.stringify({type:"stream_event",event:{type:"content_block_stop",index:0}}) + "\\n");
+    process.stdout.write(JSON.stringify({type:"result",is_error:false,result:"retried ok",usage:{input_tokens:1,output_tokens:1}}) + "\\n");
+  });
+} else {
+  setInterval(() => {}, 1000);
+}`, { writeReady: false });
+    const original = process.env.PI_CLAUDE_CODE_PROVIDER_MCP_READY_TIMEOUT_MS;
+    process.env.PI_CLAUDE_CODE_PROVIDER_MCP_READY_TIMEOUT_MS = "1500";
+    const fakes = [];
+    try {
+        const recovering = await fakeFor([2]);
+        fakes.push(recovering);
+        const stream = createClaudeStream({ executable: recovering.executable, version: "test", subscriptionType: "pro" })(model, toolContext, { reasoning: "medium" });
+        const events = [];
+        for await (const event of stream) events.push(event.type);
+        const result = await stream.result();
+        assert.equal(result.stopReason, "stop", result.errorMessage);
+        assert.equal(result.content.find((block) => block.type === "text")?.text, "retried ok");
+        assert.equal(await readFile(counter, "utf8"), "2");
+        assert.equal(events.filter((type) => type === "start").length, 1);
+        assert.ok(!events.includes("error"));
+        const metrics = await waitForRequestMetrics((entry) => entry.mcpStartupRetry === true);
+        assert.equal(metrics.stopReason, "stop");
+
+        await rm(counter);
+        const failing = await fakeFor([]);
+        fakes.push(failing);
+        const failed = await createClaudeStream({ executable: failing.executable, version: "test", subscriptionType: "pro" })(model, toolContext, { reasoning: "medium" }).result();
+        assert.equal(failed.stopReason, "error");
+        assert.match(failed.errorMessage ?? "", /did not become ready within 1500ms/);
+        assert.equal(await readFile(counter, "utf8"), "2");
+        await waitForRequestMetrics((entry) => entry.mcpStartupRetry === true && entry.errorCategory === "mcp_startup");
+    }
+    finally {
+        if (original === undefined) delete process.env.PI_CLAUDE_CODE_PROVIDER_MCP_READY_TIMEOUT_MS;
+        else process.env.PI_CLAUDE_CODE_PROVIDER_MCP_READY_TIMEOUT_MS = original;
+        await Promise.all([root, ...fakes.map((fake) => fake.dir)].map((directory) => rm(directory, { recursive: true, force: true })));
+    }
+});
 test("provider enforces the idle limit", async () => {
     const idle = await fakeClaude(`process.stdin.resume(); process.stdout.write(JSON.stringify(${JSON.stringify(init)}) + "\\n"); process.stdout.write(JSON.stringify({type:"stream_event",event:{type:"message_start",message:{id:"idle",model:"claude-sonnet-5",usage:{}}}}) + "\\n"); setInterval(() => {}, 1000);`);
     const originalIdle = process.env.PI_CLAUDE_CODE_PROVIDER_IDLE_TIMEOUT_MS;

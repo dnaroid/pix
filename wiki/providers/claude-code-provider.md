@@ -177,6 +177,20 @@ or its default), so raising the SDK timeout alone does not raise that cap.
 Reload the session or restart the host for settings to take effect in new
 requests; already-running requests are unchanged.
 
+The MCP proposal-bridge readiness wait defaults to 30 s
+(`PI_CLAUDE_CODE_PROVIDER_MCP_READY_TIMEOUT_MS` overrides it, capped by the total
+request budget). The bridge is launched by Claude Code itself, so under heavy
+system load it can miss this deadline even though it is healthy. A readiness
+timeout occurs before the prompt is written, so nothing is billed and no content
+is published: once the stalled process is confirmed dead and its private state
+is cleaned up, the provider relaunches the request exactly once in a fresh
+process, within the same total budget. The failed attempt's events are not
+published, and a `claude-code-provider/mcp-startup-retry` warning is logged.
+No relaunch happens on caller abort, an exhausted budget, an early Claude exit
+before readiness, unconfirmed process death, or a second timeout; that second
+timeout is reported as the usual `mcp_startup` error. Per-attempt metrics mark
+the failed attempt `mcpStartupRetried` and the relaunch `mcpStartupRetry`.
+
 Content-free request metrics and the doctor's last-request report record the
 original finite caller `timeoutMs` (when supplied), configured total limit and
 its environment/default source, shared request budget, effective launch total,

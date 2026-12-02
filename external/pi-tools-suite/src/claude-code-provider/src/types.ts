@@ -84,6 +84,10 @@ export interface RequestMetrics {
   toolNameNormalizationCount?: number;
   /** Advisory retries after validated init and before message_start, per attempt. */
   preStreamRetries?: { count: number; last: ApiRetryNotice };
+  /** This attempt's MCP readiness timeout triggered the single automatic relaunch. */
+  mcpStartupRetried?: boolean;
+  /** This attempt is that relaunch. */
+  mcpStartupRetry?: boolean;
   exitCode?: number | null;
   exitSignal?: NodeJS.Signals | null;
   terminationExpected: boolean;

@@ -29,8 +29,9 @@ import { ClaudeEventMapper, type ClaudeTerminationCause } from "./stream-events.
 import type { ClaudeInstallation, LogicalProviderPayload, MutableOutput, RequestMetrics } from "./types.ts";
 
 import { IMAGE_READ_CORRECTION, PRIVATE_TRANSPORT_ERROR, onlyAttachedImageReads, recoverImageRead, type ImageReadAttempt } from "./image-read-recovery.ts";
+import { recoverMcpStartup, type McpStartupAttempt } from "./mcp-startup-recovery.ts";
 
-const DEFAULT_MCP_READY_TIMEOUT_MS = 15_000;
+const DEFAULT_MCP_READY_TIMEOUT_MS = 30_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60_000;
 const DEFAULT_TOTAL_TIMEOUT_MS = 30 * 60_000;
 /** Internal dependency seam for deterministic cleanup-failure tests. */
@@ -108,7 +109,9 @@ export function createClaudeStream(installation: ClaudeInstallation, dependencie
       requestBudgetMs: timeoutMs,
     };
     return recoverImageRead((attempt, remainingOptions) =>
-      createClaudeAttempt(installation, requestDependencies, attempt, timeoutOrigin)(model, context, remainingOptions), { ...options, timeoutMs });
+      recoverMcpStartup((startupAttempt, startup) =>
+        createClaudeAttempt(installation, requestDependencies, startupAttempt, timeoutOrigin, startup)(model, context, remainingOptions),
+      attempt, remainingOptions), { ...options, timeoutMs });
   };
 }
 
@@ -117,6 +120,7 @@ function createClaudeAttempt(
   dependencies: ClaudeStreamDependencies = {},
   imageReadAttempt: ImageReadAttempt,
   timeoutOrigin?: Pick<NonNullable<RequestMetrics["timeouts"]>, "callerTotalMs" | "configuredTotalMs" | "totalSource" | "requestBudgetMs">,
+  startup?: McpStartupAttempt,
 ) {
   const cleanupDirectory = dependencies.cleanupDirectory ?? removeRuntimeDirectory;
   const claimLaunch = dependencies.claimLaunch ?? claimPaidTestLaunch;
@@ -170,6 +174,7 @@ function createClaudeAttempt(
       let exitSignal: NodeJS.Signals | null | undefined;
       let errorCategory: string | undefined;
       let processLivenessUnknown = false;
+      let readyTimedOut = false;
       let finalized = false;
       const metrics: RequestMetrics = {
         schemaVersion: 5,
@@ -196,6 +201,7 @@ function createClaudeAttempt(
         lastPhase: "received",
         cleanupComplete: true,
         terminationExpected: false,
+        ...(startup?.retry ? { mcpStartupRetry: true } : {}),
       };
 
       const cleanupPrepared = async (): Promise<void> => {
@@ -488,10 +494,16 @@ function createClaudeAttempt(
         if (!child.stdout) finishStdout();
 
         if (prepared.readyPath) {
-          await waitForReadyOrExit(prepared.readyPath, readyTimeoutMs, options?.signal, running.supervisor.wait(), {
-            bridgeArgv: bridgeArgv(prepared.bunConfigPath),
-            stderr: () => running.stderrExcerpt(),
-          });
+          try {
+            await waitForReadyOrExit(prepared.readyPath, readyTimeoutMs, options?.signal, running.supervisor.wait(), {
+              bridgeArgv: bridgeArgv(prepared.bunConfigPath),
+              stderr: () => running.stderrExcerpt(),
+            });
+          } catch (error) {
+            // Latch eligibility before termination, which may publish the error.
+            readyTimedOut = error instanceof McpReadyTimeoutError && startup?.onStartupFailure() === true;
+            throw error;
+          }
           metrics.lastPhase = "mcp_ready";
         }
         if (child.exitCode === null && child.signalCode === null && !options?.signal?.aborted) {
@@ -550,6 +562,15 @@ function createClaudeAttempt(
         } catch (cleanupError) {
           errorCategory ??= "cleanup";
           failure = appendCleanupFailure(failure, "private request", cleanupError);
+        }
+        // A readiness timeout precedes the prompt, so a fresh process can retry it
+        // at no cost. Relaunch only once the failed process is known dead.
+        if (readyTimedOut && !processLivenessUnknown) {
+          startup?.confirmRetry();
+          metrics.mcpStartupRetried = true;
+          suiteDiagnostics.report("warn", "claude-code-provider", "mcp-startup-retry", cwd,
+            metrics.timeouts ? { readyTimeoutMs: metrics.timeouts.effectiveReadyMs } : {},
+            { sessionManager: { getSessionId: () => options?.sessionId } });
         }
         if (mapper) {
           if (mapper.isTerminal) {
@@ -843,10 +864,16 @@ export async function waitForReadyOrExit(
   }
   // Name the resolved command: this timeout is far more often an unlaunchable
   // bridge than a slow one, and a bare duration sends people to the wrong knob.
-  throw new ClaudeCodeError(
-    "mcp_startup",
+  throw new McpReadyTimeoutError(
     `Pi proposal MCP server did not become ready within ${timeoutMs}ms${readyDiagnosticSuffix(diagnostics)}`,
   );
+}
+
+/** The bridge never became ready while Claude Code stayed alive; retried once by recoverMcpStartup. */
+export class McpReadyTimeoutError extends ClaudeCodeError {
+  constructor(message: string) {
+    super("mcp_startup", message);
+  }
 }
 
 /**
