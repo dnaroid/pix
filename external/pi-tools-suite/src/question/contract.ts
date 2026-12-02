@@ -12,25 +12,23 @@ export const QUESTION_ID_PATTERN = /^[a-z][a-z0-9_-]*$/;
 
 export const questionParameters = Type.Object({
 	questions: Type.Array(Type.Object({
-		id: Type.String({ description: "Unique stable question id." }),
-		label: Type.String({ description: "Short label for the question." }),
-		prompt: Type.String({ description: "Short, self-contained question to show above the choices. Put background explanation in the preceding assistant message, not here." }),
+		id: Type.String({ description: "lowercase stable id" }),
+		label: Type.String(),
+		prompt: Type.String({ description: "Short, self-contained question; background explanation in the preceding assistant message, not here." }),
 		choices: Type.Array(Type.Object({
-			value: Type.String({ description: "Value returned if this choice is selected." }),
-			label: Type.String({ description: "Display label for this choice." }),
-			description: Type.Optional(Type.String({ description: "Optional supporting text for this choice." })),
+			value: Type.String(),
+			label: Type.String(),
+			description: Type.Optional(Type.String()),
 		}), {
 			minItems: MIN_CHOICES,
 			maxItems: MAX_CHOICES,
-			description: "Two to five meaningful predefined choices.",
 		}),
-		multiple: Type.Optional(Type.Boolean({ description: "Allow selecting more than one answer for this question." })),
-		minSelections: Type.Optional(Type.Integer({ minimum: 1, description: "Minimum answers required when multiple is true. The custom answer counts as one." })),
-		maxSelections: Type.Optional(Type.Integer({ minimum: 1, description: "Maximum answers allowed when multiple is true. The custom answer counts as one." })),
+		multiple: Type.Optional(Type.Boolean()),
+		minSelections: Type.Optional(Type.Integer({ minimum: 1 })),
+		maxSelections: Type.Optional(Type.Integer({ minimum: 1, description: "multiple only; the custom answer counts as one" })),
 	}), {
 		minItems: MIN_QUESTIONS,
 		maxItems: MAX_QUESTIONS,
-		description: "One to five questions to ask the user.",
 	}),
 });
 
