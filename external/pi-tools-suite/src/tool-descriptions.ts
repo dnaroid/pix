@@ -40,7 +40,7 @@ export function asyncSubagentToolDescriptions(_options: ToolDescriptionSetOption
 				SUBAGENT_TYPE_SELECTION_GUIDANCE,
 				"Before completing implementation, use the available knowledge-auditor to update affected documentation.",
 				"status/wait/stop default to the latest batch; result/send take agentId. Parent sessions receive completion/failure follow-ups, so spawn can return without polling.",
-				"send continues an agent whose context matters: live for a running one (followUp, or steer to redirect), or resumes a finished one.",
+				"send continues an agent: live if running (followUp or steer), else resumes it.",
 			].join(" "),
 			promptSnippet:
 				"When the user requests independent investigation/review tracks, spawn scoped agents before doing them yourself; a serial parent checklist is not delegation. Real UI QA goes to ui-qa first, keeping evidence links and credential boundaries. Choose a role from the effective catalog; continue independent work after spawning.",

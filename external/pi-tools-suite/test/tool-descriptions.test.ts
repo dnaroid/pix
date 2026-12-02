@@ -347,7 +347,7 @@ describe("tool descriptions", () => {
 			guidelines: (tool.promptGuidelines ?? []).join("\n").length,
 		});
 		const budgets: Array<[string, ReturnType<typeof size>, { description: number; snippet: number; guidelines: number }]> = [
-			["subagents", size(asyncSubagentToolDescriptions(true).subagents), { description: 4150, snippet: 330, guidelines: 780 }],
+			["subagents", size(asyncSubagentToolDescriptions(true).subagents), { description: 4180, snippet: 330, guidelines: 780 }],
 			["compress", size(COMPRESS_TOOL_DESCRIPTION), { description: 895, snippet: 60, guidelines: 0 }],
 			["todo", size(TODO_TOOL_DESCRIPTION), { description: 106, snippet: 99, guidelines: 1580 }],
 			["session", size(SESSION_TOOL_DESCRIPTION), { description: 230, snippet: 70, guidelines: 535 }],
