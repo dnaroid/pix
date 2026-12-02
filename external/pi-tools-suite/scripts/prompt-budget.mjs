@@ -14,7 +14,7 @@ const args = process.argv.slice(2);
 const json = args.includes("--json");
 const promptFileIndex = args.indexOf("--prompt-file");
 const promptFile = promptFileIndex >= 0 ? args[promptFileIndex + 1] : undefined;
-const positional = args.filter((arg, index) => !arg.startsWith("--") && index !== promptFileIndex + 1);
+const positional = args.filter((arg, index) => !arg.startsWith("--") && (promptFileIndex < 0 || index !== promptFileIndex + 1));
 
 function defaultSessionsDir() {
   const slug = `--${process.cwd().replace(/^\//, "").replaceAll("/", "-")}--`;
