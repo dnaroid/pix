@@ -50,6 +50,7 @@ export async function runEvalCase(evalCase: EvalCase, model: string, options: Ru
 			"--extension", recorder.extensionPath,
 			"--no-extensions",
 			"--no-skills",
+			...(evalCase.skillPaths ?? []).flatMap((skillPath) => ["--skill", path.join(projectDir, skillPath)]),
 			"--no-prompt-templates",
 			"--no-themes",
 			"--no-context-files",

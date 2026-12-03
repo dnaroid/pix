@@ -6,6 +6,7 @@ import { DELEGATION_POLICY_CASES } from "./delegation-policy.js";
 import { PLAN_GUIDANCE_CASES } from "./plan-guidance.js";
 import { TOOL_SEARCH_EVAL_CASES } from "./tool-search-cases.js";
 import { CHOICE_ROUTING_CASES } from "./choice-routing.js";
+import { SKILL_EVAL_CASES } from "./skill-cases.js";
 
 const DIRECT_TOOLS = ["read", "Read", "grep", "Grep", "find", "Glob", "bash", "Bash", "shell", "shell_command"];
 const MUTATION_TOOLS = ["edit", "Edit", "write", "Write", "apply_patch"];
@@ -24,6 +25,7 @@ export const EVAL_CASES: EvalCase[] = [
 	...DELEGATION_POLICY_CASES,
 	...PLAN_GUIDANCE_CASES,
 	...TOOL_SEARCH_EVAL_CASES,
+	...SKILL_EVAL_CASES,
 	{
 		id: "tool.semantic-repo-search",
 		projectFiles: SEARCH_SOURCE_FILES,

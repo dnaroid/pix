@@ -2,6 +2,7 @@ import { SESSION_EVAL_CASES } from "./session-cases.js";
 import { TODO_CONCISENESS_CASES } from "./todo-conciseness.js";
 import { CHOICE_ROUTING_CASES } from "./choice-routing.js";
 import { TOOL_SEARCH_EVAL_CASES } from "./tool-search-cases.js";
+import { SKILL_EVAL_CASES } from "./skill-cases.js";
 
 const SESSION_LIVE_IDS = SESSION_EVAL_CASES.map((evalCase) => evalCase.id);
 const TOOL_SEARCH_LIVE_IDS = TOOL_SEARCH_EVAL_CASES.map((evalCase) => evalCase.id);
@@ -28,7 +29,7 @@ export const EXTENSION_EVAL_COVERAGE: Record<string, EvalCoverageEntry> = {
 	"opencode-import": { deterministic: ["test/opencode-import.test.ts"] },
 	"question": { deterministic: ["test/native-pi-tui.test.ts", "test/evals/choice-routing.test.ts"], live: CHOICE_ROUTING_CASES.map((evalCase) => evalCase.id) },
 	"todo": { deterministic: ["test/todo.test.ts", "test/todo-persistence-e2e.test.ts", "test/evals/todo-conciseness.test.ts"], live: ["tool.todo-plan", ...TODO_CONCISE_IDS, "negative.trivial-chat-no-tools"] },
-	"model-tools": { deterministic: ["test/model-tools.test.ts"], live: ["tool.exact-literal-direct", "negative.small-known-edit-no-plan"] },
+	"model-tools": { deterministic: ["test/model-tools.test.ts", "test/model-tools-skills-prompt.test.ts", "test/evals/skill-cases.test.ts"], live: ["tool.exact-literal-direct", "negative.small-known-edit-no-plan", ...SKILL_EVAL_CASES.map((evalCase) => evalCase.id)] },
 	"tool-search": { deterministic: ["test/tool-search.test.ts", "test/deferred-exposure-sdk.test.ts", "test/evals/tool-search-cases.test.ts"], live: TOOL_SEARCH_LIVE_IDS },
 	"usage": { deterministic: ["test/evals/extension-contracts.test.ts"] },
 	"web-search": { deterministic: ["test/web-search.test.ts"] },

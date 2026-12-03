@@ -78,6 +78,8 @@ export type EvalCase = {
 	env?: Record<string, string>;
 	/** Files written into the copied fixture before the run, e.g. a project suite config. */
 	projectFiles?: Record<string, string>;
+	/** Project-relative skill files or directories passed as `--skill`; discovery stays off. */
+	skillPaths?: string[];
 	assert: EvalAssertionSpec;
 	validate?: (result: EvalRunResult) => string[];
 };

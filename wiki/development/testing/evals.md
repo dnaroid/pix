@@ -263,6 +263,29 @@ bun test test/evals/live-evals.test.ts
 A live run of these three cases on three models (9/9 passed on 2026-12-02) is
 an observation, not a reliability guarantee.
 
+### Skill selection
+
+`skill-cases.ts` adds three live `skill.*` cases. Each writes the same three
+fixture skills (`release-notes`, `incident-postmortem`, `sql-migration`) under
+`eval-skills/` through `projectFiles`, and passes each directory as `--skill`
+through the case's `skillPaths` (discovery stays off with `--no-skills`). Every
+skill body requires a unique first-line marker. A matching request must read
+only the target `SKILL.md` and print its marker. A request that matches no skill
+must make no tool calls. `skill-cases.test.ts` checks the positive and negative
+controls deterministically.
+
+On 2026-12-03 the cases passed 6/6 on `opus` and `gpt-6.2-sol`. With the
+`model-tools` alias skills section disabled, `opus` failed both selection cases
+(0/2) because the skills section was missing. This is an observation, not a
+reliability guarantee.
+
+```bash
+PI_TOOLS_SUITE_EVALS_LIVE=1 \
+PI_TOOLS_SUITE_EVAL_MODELS=pi-claude-code-provider/opus,openai-codex/gpt-6.2-sol \
+PI_TOOLS_SUITE_EVAL_CASES='skill.*' \
+bun test test/evals/live-evals.test.ts
+```
+
 ## Framework responsibilities
 
 Live cases define behavioral scenarios and machine-checkable assertions. A
@@ -306,7 +329,7 @@ Representative coverage:
 | `antigravity-auth` | provider/auth tests | deterministic only |
 | `opencode-import` | import tests | deterministic only |
 | `todo` | todo + persistence tests | plan creation / negative control |
-| `model-tools` | alias/profile tests | direct small-task selection |
+| `model-tools` | alias/profile and skills-prompt tests; skill-case controls | direct small-task selection; skill selection |
 | `usage` | eval extension contracts | deterministic only |
 | `web-search` | web-search tests | deterministic only |
 | `dcp` | DCP prompt/pruning/state tests | existing prompt evals |
@@ -342,6 +365,7 @@ Each live case is an `EvalCase` with:
   case-insensitively, so `Read` satisfies `read`);
 - an optional custom validator for structured tool input;
 - optional `projectFiles` (path → content) written into the copied fixture before the run, e.g. a project `.pi/pi-tools-suite.jsonc`.
+- optional `skillPaths` (project-relative skill files or directories passed as `--skill`; discovery stays off with `--no-skills`).
 
 Conceptually:
 
