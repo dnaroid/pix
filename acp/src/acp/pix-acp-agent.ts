@@ -2357,7 +2357,7 @@ export class PixAcpAgent {
 		const sourceStat = await stat(sourcePath).catch(() => undefined);
 		if (!sourceStat?.isFile()) throw new RequestError(ERROR_SERVER, `import file not found: ${sourcePath}`);
 
-		const sessionDir = SessionManager.open(state.sessionFile).getSessionDir();
+		const sessionDir = dirname(state.sessionFile);
 		await mkdir(sessionDir, { recursive: true });
 		let destinationPath = join(sessionDir, basename(sourcePath));
 		const sourceAlreadyStored = resolve(destinationPath) === sourcePath;

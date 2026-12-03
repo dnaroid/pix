@@ -71,6 +71,12 @@ user actually sends work to the agent.
   when available. If a required history refresh is cancelled or fails, Pix
   falls back to that cached snapshot instead of leaving the restored tab with
   an empty conversation surface.
+- Restoring a saved session reopens its existing JSONL where it already lives;
+  the file is not moved or copied, and hydration is unchanged. The Pi 1.8
+  destination policy governs only future new, fork, and clone sessions created
+  from that tab: they use the default session directory for the active cwd, even
+  when the restored file lives elsewhere, unless an explicit custom session
+  directory was given.
 - Persisted conversation **rendering** may stay tail-lazy, but that tail is not
   a valid provider-context root. When older session entries exist,
   `buildSessionContext()` / `buildContextEntries()` reconstruct the complete

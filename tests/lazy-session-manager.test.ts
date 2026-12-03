@@ -8,6 +8,29 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 
 import { openLazySessionManager, type LazySessionHistoryReader } from "../src/app/session/lazy-session-manager.js";
 
+test("lazy resume separates the open file from default and custom session storage", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "pix-lazy-storage-"));
+	t.after(() => rm(dir, { force: true, recursive: true }));
+	const sessionPath = join(dir, "external.jsonl");
+	await writeFile(sessionPath, `${JSON.stringify({
+		type: "session", version: 3, id: "external", timestamp: "2026-01-01T00:00:00.000Z", cwd: dir,
+	})}\n`);
+
+	const cwd = join(dir, "current-project");
+	const defaultDir = SessionManager.create(cwd).getSessionDir();
+	const customDir = join(dir, "custom-sessions");
+	for (const sessionDir of [undefined, customDir]) {
+		const manager = await openLazySessionManager(sessionPath, { cwdOverride: cwd, sessionDir });
+		for (const hydrated of [false, true]) {
+			if (hydrated) manager.getTree();
+			assert.equal(manager.getSessionFile(), sessionPath);
+			assert.equal(manager.getCustomSessionDir(), sessionDir);
+			assert.equal(manager.getSessionDir(), sessionDir ?? defaultDir);
+			assert.equal(manager.usesDefaultSessionDir(), sessionDir === undefined);
+		}
+	}
+});
+
 test("lazy session manager exposes the tail branch and reads older entries on demand", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "pix-lazy-session-"));
 	t.after(async () => {

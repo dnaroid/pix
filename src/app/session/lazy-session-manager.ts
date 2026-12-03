@@ -45,7 +45,8 @@ type SessionManagerFacade = Omit<SessionManager, "_persist">;
 
 class LazySessionManager implements SessionManagerFacade {
 	private sessionFilePath: string;
-	private sessionDirPath: string;
+	private sessionDirPath!: string;
+	private customSessionDirPath: string | undefined;
 	private cwdPath: string;
 	private header: SessionHeader;
 	private entries: SessionEntry[] = [];
@@ -63,9 +64,8 @@ class LazySessionManager implements SessionManagerFacade {
 	private readonly tailEntryCount: number;
 	private tailStartOffset = 0;
 
-	constructor(sessionPath: string, options: LazySessionManagerOptions = {}) {
+	private constructor(sessionPath: string, options: LazySessionManagerOptions) {
 		this.sessionFilePath = resolve(sessionPath);
-		this.sessionDirPath = resolve(options.sessionDir ?? dirname(this.sessionFilePath));
 		this.tailEntryCount = Math.max(1, Math.floor(options.tailEntryCount ?? DEFAULT_TAIL_ENTRY_COUNT));
 		this.cwdPath = resolve(options.cwdOverride ?? process.cwd());
 		this.header = createSessionHeader(this.cwdPath);
@@ -73,15 +73,19 @@ class LazySessionManager implements SessionManagerFacade {
 
 	static async open(sessionPath: string, options: LazySessionManagerOptions = {}): Promise<LazySessionManager> {
 		const manager = new LazySessionManager(sessionPath, options);
-		await manager.initialize(options.cwdOverride);
+		await manager.initialize(options);
 		return manager;
 	}
 
-	private async initialize(cwdOverride: string | undefined): Promise<void> {
+	private async initialize({ cwdOverride, sessionDir }: LazySessionManagerOptions): Promise<void> {
 		this.header = await this.loadHeaderAsync(cwdOverride);
 		this.cwdPath = resolve(cwdOverride ?? this.header.cwd ?? process.cwd());
+		// Resolve Pi's storage policy without opening the whole transcript or writing a new one.
+		const storage = SessionManager.create(this.cwdPath, sessionDir);
+		this.sessionDirPath = storage.getSessionDir();
+		this.customSessionDirPath = storage.getCustomSessionDir();
 		if ((this.header.version ?? 1) < CURRENT_SESSION_VERSION) {
-			this.hydrated = SessionManager.open(this.sessionFilePath, this.sessionDirPath, this.cwdPath);
+			this.hydrated = SessionManager.open(this.sessionFilePath, this.customSessionDirPath, this.cwdPath);
 			this.header = this.hydrated.getHeader() ?? this.header;
 			return;
 		}
@@ -95,7 +99,6 @@ class LazySessionManager implements SessionManagerFacade {
 		}
 
 		this.sessionFilePath = resolve(sessionFile);
-		this.sessionDirPath = dirname(this.sessionFilePath);
 		throw new Error("LazySessionManager.setSessionFile() before hydration is unsupported");
 	}
 
@@ -139,8 +142,12 @@ class LazySessionManager implements SessionManagerFacade {
 		return this.hydrated?.getSessionDir() ?? this.sessionDirPath;
 	}
 
+	getCustomSessionDir(): string | undefined {
+		return this.customSessionDirPath;
+	}
+
 	usesDefaultSessionDir(): boolean {
-		return this.hydrated?.usesDefaultSessionDir() ?? false;
+		return this.getCustomSessionDir() === undefined;
 	}
 
 	getSessionId(): string {
@@ -426,7 +433,7 @@ class LazySessionManager implements SessionManagerFacade {
 
 	private hydrate(): SessionManager {
 		if (!this.hydrated) {
-			this.hydrated = SessionManager.open(this.sessionFilePath, this.sessionDirPath, this.cwdPath);
+			this.hydrated = SessionManager.open(this.sessionFilePath, this.customSessionDirPath, this.cwdPath);
 			this.contextManager = undefined;
 		}
 		return this.hydrated;
@@ -440,7 +447,7 @@ class LazySessionManager implements SessionManagerFacade {
 	 */
 	private completeContextManager(): SessionManager {
 		if (!this.contextManager) {
-			const manager = SessionManager.open(this.sessionFilePath, this.sessionDirPath, this.cwdPath);
+			const manager = SessionManager.open(this.sessionFilePath, this.customSessionDirPath, this.cwdPath);
 			if (this.leafId === null) {
 				manager.resetLeaf();
 			} else if (manager.getLeafId() !== this.leafId && manager.getEntry(this.leafId)) {
