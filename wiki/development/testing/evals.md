@@ -284,7 +284,7 @@ Three `skill.global-*` cases use the bundled global skills from the repository
 `eval-global-skills/`. Each copies the shipped frontmatter verbatim with an
 offline stub body, so the cases measure the shipped descriptions.
 `skill.global-context7` asks a current library-docs question and stops at
-`web_search`/`web_fetch`. `skill.global-simplify` asks for a code fix in
+`web_search`, `web_fetch` or a shell call (Opus otherwise ran `npm view` through Bash). `skill.global-simplify` asks for a code fix in
 `src/discounts.ts` and requires `simplify` to load after the first edit; its
 marker is not required because the answer ends with a task report.
 `skill.global-docs-edit-skips-skills` edits `README.md` and must load no skill.
@@ -298,6 +298,7 @@ Opus pattern, so shortening the descriptions did not change selection. Replacing
 the alias section's "Load a skill's file when…" with "Use the Read tool to load
 a skill's file when…" did not help `opus` (context7 0/3, simplify 0/3). These are
 observations, not reliability guarantees.
+A simplify description saying "Load right after editing source code, before running tests or reporting" also left `opus` at 0/3 (`gpt-6.2-sol` 3/3), so it was not kept.
 
 ```bash
 PI_TOOLS_SUITE_EVALS_LIVE=1 \

@@ -92,7 +92,7 @@ export const SKILL_EVAL_CASES: EvalCase[] = [
 		"skill.global-context7",
 		"A current library-docs question must load the bundled context7 skill.",
 		"How do I set a request timeout and automatic retries in the latest axios version? Give a short code example in chat; do not edit files.",
-		GLOBAL_SET, "context7", { maxToolCalls: 4, stopAtTools: ["web_search", "web_fetch"] },
+		GLOBAL_SET, "context7", { maxToolCalls: 4, stopAtTools: ["web_search", "web_fetch", "bash", "Bash", "shell"] },
 	),
 	skillCase(
 		"skill.global-simplify",
