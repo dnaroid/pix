@@ -315,6 +315,10 @@ A generic skills-section sentence without a skill name ("When a description
 names a moment (e.g. after a code change), load that skill at that moment.")
 left `opus` at 0/3 on `skill.global-simplify-large` (`gpt-6.2-sol` 3/3; docs-only
 case 3/3 for both), so it was not kept.
+A skills-section line naming the skill ("After editing source code, load the
+simplify skill before running tests.", added only when `simplify` is loaded)
+raised `opus` to 2/3 on `skill.global-simplify-large` (`gpt-6.2-sol` 3/3;
+docs-only case 3/3 for both). It was reverted after the experiment.
 
 ```bash
 PI_TOOLS_SUITE_EVALS_LIVE=1 \
