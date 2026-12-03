@@ -265,7 +265,7 @@ an observation, not a reliability guarantee.
 
 ### Skill selection
 
-`skill-cases.ts` adds three live `skill.*` cases. Each writes the same three
+`skill-cases.ts` adds live `skill.*` cases. The first three write the same three
 fixture skills (`release-notes`, `incident-postmortem`, `sql-migration`) under
 `eval-skills/` through `projectFiles`, and passes each directory as `--skill`
 through the case's `skillPaths` (discovery stays off with `--no-skills`). Every
@@ -278,6 +278,22 @@ On 2026-12-03 the cases passed 6/6 on `opus` and `gpt-6.2-sol`. With the
 `model-tools` alias skills section disabled, `opus` failed both selection cases
 (0/2) because the skills section was missing. This is an observation, not a
 reliability guarantee.
+
+Three `skill.global-*` cases use the bundled global skills from the repository
+`skills/` (`context7`, `handoff`, `pdf`, `simplify`, `skill-creator`) under
+`eval-global-skills/`. Each copies the shipped frontmatter verbatim with an
+offline stub body, so the cases measure the shipped descriptions.
+`skill.global-context7` asks a current library-docs question and stops at
+`web_search`/`web_fetch`. `skill.global-simplify` asks for a code fix in
+`src/discounts.ts` and requires `simplify` to load after the first edit; its
+marker is not required because the answer ends with a task report.
+`skill.global-docs-edit-skips-skills` edits `README.md` and must load no skill.
+
+On 2026-12-03 `gpt-6.2-sol` passed all three; `opus` passed only the docs-only
+case. For the library-docs question it used `web_fetch` instead of loading
+`context7`, and it skipped `simplify`.
+The same runs with the pre-shortening descriptions (`072b1a65^`) gave the same
+result, so shortening the descriptions did not change selection.
 
 ```bash
 PI_TOOLS_SUITE_EVALS_LIVE=1 \

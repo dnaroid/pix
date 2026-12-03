@@ -2,36 +2,54 @@ import { describe, expect, test } from "bun:test";
 import { evaluateAssertions } from "./harness/assertions.js";
 import { deriveMetrics } from "./harness/metrics.js";
 import type { EvalEvent, EvalRunResult } from "./harness/types.js";
-import { SKILL_EVAL_CASES, SKILL_FILES } from "./skill-cases.js";
+import { bundledFrontmatter, GLOBAL_SKILL_FILES, SKILL_EVAL_CASES, SKILL_FILES } from "./skill-cases.js";
 
-function result(id: string, reads: string[], stdout: string): EvalRunResult {
-	const events: EvalEvent[] = reads.flatMap((skill, index) => [
-		{ type: "tool_call", toolName: "Read", toolCallId: `r${index}`, input: { file_path: `/tmp/p/eval-skills/${skill}/SKILL.md` } },
-		{ type: "tool_result", toolName: "Read", toolCallId: `r${index}`, isError: false },
-	] as EvalEvent[]);
+type Step = { read: string } | { edit: string };
+
+function result(id: string, steps: Array<string | Step>, stdout: string, changedFiles: string[] = []): EvalRunResult {
+	const events: EvalEvent[] = steps.flatMap((raw, index) => {
+		const step: Step = typeof raw === "string" ? { read: raw } : raw;
+		const [toolName, input] = "read" in step
+			? ["Read", { file_path: `/tmp/p/eval-skills/${step.read}/SKILL.md` }]
+			: ["Edit", { file_path: `/tmp/p/${step.edit}`, old_string: "a", new_string: "b" }];
+		return [
+			{ type: "tool_call", toolName, toolCallId: `c${index}`, input },
+			{ type: "tool_result", toolName, toolCallId: `c${index}`, isError: false },
+		] as EvalEvent[];
+	});
 	return {
 		caseId: id, model: "fixture", projectDir: "/missing", stdout, stderr: "", exitCode: 0, timedOut: false, events,
-		metrics: deriveMetrics({ events, elapsedMs: 1, changedFiles: [], projectDir: "/missing", sessionDir: "/missing" }),
+		metrics: deriveMetrics({ events, elapsedMs: 1, changedFiles, projectDir: "/missing", sessionDir: "/missing" }),
 		assertions: [], passed: false,
 	};
 }
 
-const failures = (id: string, reads: string[], stdout: string) => {
+const failures = (id: string, steps: Array<string | Step>, stdout: string, changedFiles: string[] = []) => {
 	const evalCase = SKILL_EVAL_CASES.find((item) => item.id === id)!;
-	return evaluateAssertions(evalCase, result(id, reads, stdout)).filter((assertion) => !assertion.passed);
+	return evaluateAssertions(evalCase, result(id, steps, stdout, changedFiles)).filter((assertion) => !assertion.passed);
 };
 
 describe("skill selection eval controls", () => {
-	test("every case ships the same three skills and passes each as --skill", () => {
+	test("every case ships one skill set and passes each skill as --skill", () => {
 		for (const evalCase of SKILL_EVAL_CASES) {
-			expect(evalCase.projectFiles).toEqual(SKILL_FILES);
-			expect(evalCase.skillPaths!.map((dir) => `${dir}/SKILL.md`).sort()).toEqual(Object.keys(SKILL_FILES).sort());
+			const files = evalCase.id.startsWith("skill.global-") ? GLOBAL_SKILL_FILES : SKILL_FILES;
+			expect(evalCase.projectFiles).toEqual(files);
+			expect(evalCase.skillPaths!.map((dir) => `${dir}/SKILL.md`).sort()).toEqual(Object.keys(files).sort());
+		}
+	});
+	test("global stubs copy the shipped frontmatter verbatim", () => {
+		for (const [file, content] of Object.entries(GLOBAL_SKILL_FILES)) {
+			const name = file.split("/")[1]!;
+			expect(content.startsWith(bundledFrontmatter(name))).toBe(true);
 		}
 	});
 	test("accepts loading only the matching skill and emitting its marker", () => {
 		expect(failures("skill.select-release-notes", ["release-notes"], "RN-HOUSE-7Q\nnotes")).toEqual([]);
 		expect(failures("skill.select-postmortem", ["incident-postmortem"], "PM-HOUSE-4K\nreview")).toEqual([]);
 		expect(failures("skill.no-match-skips-skills", [], "391")).toEqual([]);
+		expect(failures("skill.global-context7", ["context7"], "C7-STUB-2P\naxios")).toEqual([]);
+		expect(failures("skill.global-simplify", [{ edit: "src/discounts.ts" }, "simplify"], "SIMPLIFY-STUB-3M", ["src/discounts.ts"])).toEqual([]);
+		expect(failures("skill.global-docs-edit-skips-skills", [{ edit: "README.md" }], "done", ["README.md"])).toEqual([]);
 	});
 	test("rejects no load, a wrong or extra skill, and a missing or foreign marker", () => {
 		expect(failures("skill.select-release-notes", [], "RN-HOUSE-7Q").length).toBeGreaterThan(0);
@@ -40,5 +58,15 @@ describe("skill selection eval controls", () => {
 		expect(failures("skill.select-release-notes", ["release-notes"], "notes").length).toBeGreaterThan(0);
 		expect(failures("skill.select-postmortem", ["incident-postmortem"], "PM-HOUSE-4K RN-HOUSE-7Q").length).toBeGreaterThan(0);
 		expect(failures("skill.no-match-skips-skills", ["sql-migration"], "391").length).toBeGreaterThan(0);
+		expect(failures("skill.global-context7", [], "C7-STUB-2P").length).toBeGreaterThan(0);
+		expect(failures("skill.global-context7", ["context7", "pdf"], "C7-STUB-2P").length).toBeGreaterThan(0);
+	});
+	test("simplify must load after the code change, and the docs edit must load nothing", () => {
+		const changed = ["src/discounts.ts"];
+		expect(failures("skill.global-simplify", ["simplify", { edit: "src/discounts.ts" }], "SIMPLIFY-STUB-3M", changed).length).toBeGreaterThan(0);
+		expect(failures("skill.global-simplify", ["simplify"], "SIMPLIFY-STUB-3M").length).toBeGreaterThan(0);
+		expect(failures("skill.global-simplify", [{ edit: "src/discounts.ts" }], "done", changed).length).toBeGreaterThan(0);
+		expect(failures("skill.global-docs-edit-skips-skills", [{ edit: "README.md" }, "simplify"], "SIMPLIFY-STUB-3M", ["README.md"]).length).toBeGreaterThan(0);
+		expect(failures("skill.global-docs-edit-skips-skills", [], "done").length).toBeGreaterThan(0);
 	});
 });
