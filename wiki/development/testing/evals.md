@@ -289,11 +289,15 @@ offline stub body, so the cases measure the shipped descriptions.
 marker is not required because the answer ends with a task report.
 `skill.global-docs-edit-skips-skills` edits `README.md` and must load no skill.
 
-On 2026-12-03 `gpt-6.2-sol` passed all three; `opus` passed only the docs-only
-case. For the library-docs question it used `web_fetch` instead of loading
-`context7`, and it skipped `simplify`.
-The same runs with the pre-shortening descriptions (`072b1a65^`) gave the same
-result, so shortening the descriptions did not change selection.
+On 2026-12-03, three repeated runs gave: `gpt-6.2-sol` loaded `context7` 3/3
+(one run missed the marker) and `simplify` 3/3; `opus` loaded `context7` 2/3
+(otherwise `web_fetch`) and `simplify` 0/3 (it edits, tests and runs the
+knowledge auditor instead). Both models passed the docs-only case 3/3. Earlier
+single runs with the pre-shortening descriptions (`072b1a65^`) showed the same
+Opus pattern, so shortening the descriptions did not change selection. Replacing
+the alias section's "Load a skill's file when…" with "Use the Read tool to load
+a skill's file when…" did not help `opus` (context7 0/3, simplify 0/3). These are
+observations, not reliability guarantees.
 
 ```bash
 PI_TOOLS_SUITE_EVALS_LIVE=1 \
