@@ -1,13 +1,9 @@
 ---
 name: skill-creator
 description: >-
-  Author, edit, and improve pi Agent-Skills. Use whenever asked to create, make,
-  or generate a new skill (RU: «создать / сгенерить скилл», «работать со
-  скиллами»), edit or rewrite an existing SKILL.md, write or fix YAML frontmatter
-  (name and description), tune a skill's trigger for reliable auto-loading without
-  bloating its description, fix validation warnings, or run skill evals and
-  benchmarks. Covers .pi/skills/ and skills/ authoring, progressive disclosure,
-  and the eval/improve loop.
+  Create, edit or improve pi Agent-Skills (RU: «создать скилл»): SKILL.md and
+  frontmatter, trigger tuning, validation warnings, and skill evals or
+  benchmarks.
 ---
 
 # Skill Creator

@@ -1,6 +1,10 @@
 ---
 name: context7
-description: Fetch up-to-date documentation and code examples for any library or framework using the Context7 API. Use this skill whenever you need current docs, API references, code snippets, migration guides, or usage examples for a specific package, library, or framework. Triggers on 'how to use X', 'X documentation', 'look up docs for', 'API reference for', 'how does X work', 'example of X', 'X tutorial', 'X migration guide', 'latest docs for', 'check the docs', or any task where you need accurate, version-specific documentation for a library, SDK, framework, or package. Especially useful when the user asks about library features, configuration options, or best practices that may have changed in recent versions.
+description: >-
+  Fetch current, version-specific docs and code examples for any library,
+  framework, SDK or package via the Context7 API. Use for API references, usage
+  examples, configuration options, migration guides, or features that may have
+  changed in recent versions.
 ---
 
 # Context7 — Up-to-date Library Documentation
