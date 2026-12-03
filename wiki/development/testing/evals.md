@@ -311,6 +311,10 @@ A simplify description saying "Load right after editing source code, before runn
 With the explicit project rule (`skill.global-simplify-large-rule`), both models
 loaded `simplify` after the edit in 3/3 runs: `opus` follows a direct project
 instruction but does not pick `simplify` from its description alone.
+A generic skills-section sentence without a skill name ("When a description
+names a moment (e.g. after a code change), load that skill at that moment.")
+left `opus` at 0/3 on `skill.global-simplify-large` (`gpt-6.2-sol` 3/3; docs-only
+case 3/3 for both), so it was not kept.
 
 ```bash
 PI_TOOLS_SUITE_EVALS_LIVE=1 \
