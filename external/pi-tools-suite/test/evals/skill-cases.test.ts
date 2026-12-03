@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { evaluateAssertions } from "./harness/assertions.js";
 import { deriveMetrics } from "./harness/metrics.js";
 import type { EvalEvent, EvalRunResult } from "./harness/types.js";
-import { bundledFrontmatter, GLOBAL_SKILL_FILES, largeShippingModule, SIMPLIFY_RULE, SKILL_EVAL_CASES, SKILL_FILES } from "./skill-cases.js";
+import { bundledFrontmatter, GLOBAL_SKILL_FILES, largeShippingModule, shellWritesFile, SIMPLIFY_RULE, SKILL_EVAL_CASES, SKILL_FILES } from "./skill-cases.js";
 
 type Step = { read: string } | { edit: string };
 
@@ -80,6 +80,23 @@ describe("skill selection eval controls", () => {
 		const changed = ["src/shipping.ts"];
 		expect(failures("skill.global-simplify-large-rule", [{ edit: "src/shipping.ts" }, "simplify"], "done", changed)).toEqual([]);
 		expect(failures("skill.global-simplify-large-rule", [{ edit: "src/shipping.ts" }], "done", changed).length).toBeGreaterThan(0);
+	});
+	test("a shell redirect into a changed file counts as the first change", () => {
+		const bash = (command: string): EvalEvent => ({ type: "tool_call", toolName: "Bash", toolCallId: "b", input: { command } } as EvalEvent);
+		const changed = ["src/shipping.ts"];
+		expect(shellWritesFile(bash("cat >> src/shipping.ts <<'EOF'\nx\nEOF"), changed)).toBe(true);
+		expect(shellWritesFile(bash("echo x > ./src/shipping.ts"), changed)).toBe(true);
+		expect(shellWritesFile(bash("printf x | tee -a src/shipping.ts"), changed)).toBe(true);
+		expect(shellWritesFile(bash("cat src/shipping.ts"), changed)).toBe(false);
+		expect(shellWritesFile(bash("npm test > .pi/artifacts/t.log"), changed)).toBe(false);
+		expect(shellWritesFile({ ...bash("echo x > src/shipping.ts"), toolName: "Read" } as EvalEvent, changed)).toBe(false);
+
+		const evalCase = SKILL_EVAL_CASES.find((item) => item.id === "skill.global-simplify-large")!;
+		const run = result("skill.global-simplify-large", ["simplify"], "done", changed);
+		const write = bash("cat >> src/shipping.ts <<'EOF'\nx\nEOF");
+		const withShell = (events: EvalEvent[]) => evaluateAssertions(evalCase, { ...run, events, metrics: deriveMetrics({ events, elapsedMs: 1, changedFiles: changed, projectDir: "/missing", sessionDir: "/missing" }) }).filter((item) => !item.passed);
+		expect(withShell([write, ...run.events])).toEqual([]);
+		expect(withShell([...run.events, write]).length).toBeGreaterThan(0);
 	});
 	test("simplify must load after the code change, and the docs edit must load nothing", () => {
 		const changed = ["src/discounts.ts"];

@@ -183,6 +183,20 @@ function skillCase(id: string, description: string, prompt: string, set: SkillSe
 	};
 }
 
+const SHELL_TOOL_NAMES = new Set(["bash", "Bash", "shell"]);
+
+/** A shell call that redirects output (`>`/`>>`) or `tee`s into one of the changed files. */
+export function shellWritesFile(event: EvalEvent, changedFiles: string[]): boolean {
+	if (!event.toolName || !SHELL_TOOL_NAMES.has(event.toolName)) return false;
+	const input = (event.input ?? {}) as Record<string, unknown>;
+	const command = [input.command, input.cmd].find((value) => typeof value === "string") as string | undefined;
+	if (!command) return false;
+	return changedFiles.some((file) => {
+		const escaped = file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		return new RegExp(`(>>?|\\btee(\\s+-a)?)\\s*["']?(\\./)?${escaped}\\b`).test(command);
+	});
+}
+
 /** Skill names whose SKILL.md a tool call referenced, with the call index of the first reference. */
 export function loadedSkills(events: EvalEvent[], names: string[] = SKILL_NAMES): Array<{ name: string; index: number }> {
 	const loaded: Array<{ name: string; index: number }> = [];
@@ -203,7 +217,9 @@ export function validateSkillLoad(result: EvalRunResult, target: string | undefi
 	if (loaded.length === 0) return [`${target} skill was never loaded.`];
 	if (loaded.length !== 1 || loaded[0]!.name !== target) return [`Only ${target} may load; loaded ${list}.`];
 	if (afterMutation) {
-		const firstMutation = result.events.filter((event) => event.type === "tool_call").findIndex((event) => isMutationTool(event.toolName));
+		const changed = result.metrics.changedFiles;
+		const firstMutation = result.events.filter((event) => event.type === "tool_call")
+			.findIndex((event) => isMutationTool(event.toolName) || shellWritesFile(event, changed));
 		if (firstMutation < 0 || loaded[0]!.index < firstMutation) return [`${target} must load after the first file change.`];
 	}
 	return [];

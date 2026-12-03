@@ -318,7 +318,15 @@ case 3/3 for both), so it was not kept.
 A skills-section line naming the skill ("After editing source code, load the
 simplify skill before running tests.", added only when `simplify` is loaded)
 raised `opus` to 2/3 on `skill.global-simplify-large` (`gpt-6.2-sol` 3/3;
-docs-only case 3/3 for both). It was reverted after the experiment.
+docs-only case 3/3 for both). In that experiment the line reached only the
+`opus` section: at `before_agent_start` the SDK has not built its own `skills`
+section yet. The line is now permanent in `src/model-tools/skills-prompt.ts` for
+both profiles (the module renders the whole `skills` section when `simplify` is
+a visible skill). Three runs with it: `opus` 2/3 on
+`skill.global-simplify-large` (one run appended the code through a Bash heredoc
+and never loaded `simplify`), `gpt-6.2-sol` 3/3, docs-only case 3/3 for both.
+The after-change check also counts a shell redirect or `tee` into a changed file
+as the first change, so a heredoc write followed by a `simplify` load passes.
 
 ```bash
 PI_TOOLS_SUITE_EVALS_LIVE=1 \
