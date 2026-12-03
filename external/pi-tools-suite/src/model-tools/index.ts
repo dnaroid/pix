@@ -18,6 +18,7 @@ import { claudeAliasToolDescriptions, codexAliasToolDescriptions } from "../tool
 import { applyPatch } from "./apply-patch";
 import { registerShellWorkdir } from "./shell-workdir";
 import { withShellReadHint } from "./shell-read-hint";
+import { registerAliasSkillsPrompt } from "./skills-prompt";
 import { backgroundShellTools, isBackgroundShellAvailable, startBackgroundJob } from "../background-shell/service.js";
 import {
   detectModelProfile,
@@ -527,6 +528,7 @@ export default function modelTools(pi: ExtensionAPI, dependencies: Partial<Model
   registerClaudeAliases(runtime, pi, repoDiscovery);
   registerCodexAliases(runtime, pi, repoDiscovery, resolveWorkdir);
   registerBackgroundAliases(runtime, pi);
+  registerAliasSkillsPrompt(pi);
 
   let baseTools: string[] = [];
 
