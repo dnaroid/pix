@@ -16,6 +16,21 @@ use std::{
 use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 
+#[cfg(target_os = "macos")]
+#[path = "project_icon_icns.rs"]
+mod icns;
+
+const PICKABLE_ICON_EXTENSIONS: &[&str] = &[
+    "png",
+    "jpg",
+    "jpeg",
+    "webp",
+    "gif",
+    "svg",
+    #[cfg(target_os = "macos")]
+    "icns",
+];
+
 /// Canonical project icon files. Keep in sync with the `.pi` canonical list.
 pub(crate) const PROJECT_ICON_FILE_NAMES: &[&str] = &[
     "project-icon.png",
@@ -134,6 +149,15 @@ fn read_bounded_file(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+fn read_picked_icon(path: &Path) -> Result<ProjectIconImage, String> {
+    let bytes = read_bounded_file(path, MAX_PROJECT_ICON_BYTES)?;
+    #[cfg(target_os = "macos")]
+    if bytes.starts_with(b"icns") {
+        return icon_image(&icns::to_png(&bytes, MAX_PROJECT_ICON_BYTES as usize)?);
+    }
+    icon_image(&bytes)
+}
+
 /// Open a native image chooser and return the validated image for preview.
 /// Nothing is written until the user saves project settings.
 #[tauri::command]
@@ -145,7 +169,7 @@ pub(crate) async fn pick_project_icon_image(
             .dialog()
             .file()
             .set_title("Choose project logo")
-            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif", "svg"])
+            .add_filter("Images", PICKABLE_ICON_EXTENSIONS)
             .blocking_pick_file()
         else {
             return Ok(None);
@@ -153,8 +177,7 @@ pub(crate) async fn pick_project_icon_image(
         let path = selected
             .into_path()
             .map_err(|error| format!("failed to resolve the selected image: {error}"))?;
-        let bytes = read_bounded_file(&path, MAX_PROJECT_ICON_BYTES)?;
-        icon_image(&bytes).map(Some)
+        read_picked_icon(&path).map(Some)
     })
     .await
 }
@@ -557,6 +580,41 @@ mod tests {
         );
         assert_eq!(detect_icon_format(b"<html></html>"), None);
         assert_eq!(detect_icon_format(b"plain"), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn picked_icns_previews_as_png_and_saves_to_the_canonical_path() {
+        let workspace = TestDirectory::new("icns");
+        let path = workspace.0.join("chosen.ICNS");
+        fs::write(&path, include_bytes!("../icons/icon.icns")).unwrap();
+        assert!(PICKABLE_ICON_EXTENSIONS.contains(&"icns"));
+
+        let preview = read_picked_icon(&path).expect("import ICNS as PNG");
+        assert_eq!(preview.mime_type, "image/png");
+        let bytes = BASE64.decode(&preview.data_base64).unwrap();
+        let png = tauri::image::Image::from_bytes(&bytes).expect("decode converted PNG");
+        assert_eq!((png.width(), png.height()), (1024, 1024));
+        assert!(!workspace.0.join(".pi").exists());
+
+        let saved = save_project_icon_from(&workspace.0, &preview.data_base64, false).unwrap();
+        assert_eq!(saved, ".pi/project-icon.png");
+        assert_eq!(
+            read_project_icon_from(&workspace.0, &saved).unwrap(),
+            preview
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn picked_icns_rejects_empty_or_truncated_containers() {
+        let workspace = TestDirectory::new("bad-icns");
+        let path = workspace.0.join("broken.icns");
+        for bytes in [b"icns\0\0\0\x08" as &[u8], b"icns\0\0\0\x10"] {
+            fs::write(&path, bytes).unwrap();
+            assert!(read_picked_icon(&path).unwrap_err().contains("ICNS"));
+        }
+        assert!(!workspace.0.join(".pi").exists());
     }
 
     #[test]

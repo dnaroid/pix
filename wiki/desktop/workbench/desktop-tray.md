@@ -36,13 +36,19 @@ status: active
   logo is available. The badge has no dot: its presence is the indicator, and
   the main icon's amber dot is shown only while some attention has no project
   icon (for example, a failed badge render or decode). Left-click release restores
-  and focuses that window; project icons have no menu. Tooltip is the window
-  title without the `Pix — ` prefix. Native ordering is controlled by macOS.
+  and focuses that window and selects the conversation that owns its attention.
+  The first still-unseen entry owns the icon until acknowledged or cleared;
+  the next unseen entry then takes over. A click for an entry that was already
+  acknowledged or cleared restores the window but does not navigate. Window-level
+  attention restores the window without selecting a conversation. Project icons
+  have no menu. The tooltip is the window title without the `Pix — ` prefix.
+  Native ordering is controlled by macOS.
   Changing a window's project logo or color republishes its active attention so
   the badge is redrawn. Project icons are created after tray setup if attention
   arrived earlier, and shutdown removes all of them.
-- `desktop_set_tray_attention` takes an optional base64 PNG `icon`. Rust decodes
-  it off the main thread with bounds (≤64 KiB PNG, ≤128 px per side). A decode
+- `desktop_set_tray_attention` carries the attention owner's `sessionId` (null
+  for window-level or cleared attention) and an optional base64 PNG `icon`. Rust
+  decodes it off the main thread with bounds (≤64 KiB PNG, ≤128 px per side). A decode
   failure is logged and attention still applies without a project icon. A
   renderer badge failure is reported as frontend warning `tray:project-badge`,
   and attention is published without a badge.
@@ -89,8 +95,9 @@ duplicate titles, refreshed membership, left-release-only activation,
 attention serialization, stale completions, failure retry, teardown,
 notification independence, schema parity and boolean validation. Project icons
 are covered by Rust tests for owner icons, the shown set, shutdown removal,
-PNG decode bounds and `display_title`, and by Vitest tests for badge
-attach/republish and render-failure fallback.
+PNG decode bounds, `display_title` and live-badge-owner session activation,
+and by Vitest tests for badge attach/republish, render-failure fallback and
+project-click session routing (unseen owner only, in the owning webview).
 Guards reject tray activation-policy changes and custom window cycling.
 
 Native macOS QA must cover both startup modes (including Dock and application

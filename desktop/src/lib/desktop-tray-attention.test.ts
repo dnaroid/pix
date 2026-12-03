@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { createDesktopTrayAttention, TRAY_ATTENTION_RETRY_MAX_MS, TRAY_ATTENTION_RETRY_MS } from "./desktop-tray-attention";
 
 afterEach(() => {
@@ -9,7 +9,7 @@ afterEach(() => {
 
 function harness() {
   const visible = new Set<string | null>();
-  const publish = vi.fn(async (_attention: boolean): Promise<void> => undefined);
+  const publish = vi.fn(async (_attention: boolean, _sessionId: string | null): Promise<void> => undefined);
   const attention = createDesktopTrayAttention({ isSessionVisible: (id) => visible.has(id), publish });
   return { attention, publish, visible };
 }
@@ -28,15 +28,15 @@ describe("desktop tray unseen attention", () => {
     attention.mark("other");
     attention.mark("third");
     await settle();
-    expect(publish.mock.calls).toEqual([[true]]);
+    expect(publish.mock.calls).toEqual([[true, "other"]]);
     visible.add("other");
     attention.acknowledgeVisible();
     await settle();
-    expect(publish.mock.calls).toEqual([[true]]);
+    expect(publish.mock.calls).toEqual([[true, "other"], [true, "third"]]);
     visible.add("third");
     attention.acknowledgeVisible();
     await settle();
-    expect(publish.mock.calls).toEqual([[true], [false]]);
+    expect(publish.mock.calls).toEqual([[true, "other"], [true, "third"], [false, null]]);
   });
 
   it("clears only the requested session and resets window-level questions", async () => {
@@ -46,10 +46,10 @@ describe("desktop tray unseen attention", () => {
     await settle();
     attention.clearSession("a");
     await settle();
-    expect(publish.mock.calls).toEqual([[true]]);
+    expect(publish.mock.calls).toEqual([[true, "a"], [true, null]]);
     attention.reset();
     await settle();
-    expect(publish.mock.calls).toEqual([[true], [false]]);
+    expect(publish.mock.calls).toEqual([[true, "a"], [true, null], [false, null]]);
   });
 
   it("serializes transport so a late true is followed by the latest false", async () => {
@@ -59,10 +59,10 @@ describe("desktop tray unseen attention", () => {
     attention.mark("a");
     visible.add("a");
     attention.acknowledgeVisible();
-    expect(publish.mock.calls).toEqual([[true]]);
+    expect(publish.mock.calls).toEqual([[true, "a"]]);
     release();
     await settle();
-    expect(publish.mock.calls).toEqual([[true], [false]]);
+    expect(publish.mock.calls).toEqual([[true, "a"], [false, null]]);
   });
 
   it("coalesces rapid changes without publishing a stale intermediate snapshot", async () => {
@@ -75,10 +75,10 @@ describe("desktop tray unseen attention", () => {
     attention.mark("b");
     release();
     await settle();
-    expect(publish.mock.calls).toEqual([[true]]);
+    expect(publish.mock.calls).toEqual([[true, "a"], [true, "b"]]);
     attention.dispose();
     await settle();
-    expect(publish.mock.calls).toEqual([[true], [false]]);
+    expect(publish.mock.calls).toEqual([[true, "a"], [true, "b"], [false, null]]);
   });
 
   it("retries failures on subsequent updates without blocking or polling", async () => {
@@ -88,10 +88,10 @@ describe("desktop tray unseen attention", () => {
     await settle();
     attention.acknowledgeVisible();
     await settle();
-    expect(publish.mock.calls).toEqual([[true], [true]]);
+    expect(publish.mock.calls).toEqual([[true, "a"], [true, "a"]]);
     attention.clearSession("a");
     await settle();
-    expect(publish.mock.calls).toEqual([[true], [true], [false]]);
+    expect(publish.mock.calls).toEqual([[true, "a"], [true, "a"], [false, null]]);
   });
 
   it("publishes the initial empty snapshot and cleans up focus/visibility listeners", async () => {
@@ -104,19 +104,19 @@ describe("desktop tray unseen attention", () => {
     const removeDocument = vi.spyOn(documentTarget, "removeEventListener");
     const stop = attention.start();
     await settle();
-    expect(publish.mock.calls).toEqual([[false]]);
+    expect(publish.mock.calls).toEqual([[false, null]]);
     attention.mark("a");
     await settle();
     visible.add("a");
     windowTarget.dispatchEvent(new Event("focus"));
     await settle();
-    expect(publish.mock.calls).toEqual([[false], [true], [false]]);
+    expect(publish.mock.calls).toEqual([[false, null], [true, "a"], [false, null]]);
     attention.mark("b");
     await settle();
     visible.add("b");
     documentTarget.dispatchEvent(new Event("visibilitychange"));
     await settle();
-    expect(publish.mock.calls).toEqual([[false], [true], [false], [true], [false]]);
+    expect(publish.mock.calls).toEqual([[false, null], [true, "a"], [false, null], [true, "b"], [false, null]]);
     stop();
     stop();
     expect(removeWindow).toHaveBeenCalledWith("focus", expect.any(Function));
@@ -138,13 +138,13 @@ describe("desktop tray unseen attention", () => {
     attention.mark("b");
     release();
     await settle();
-    expect(publish.mock.calls).toEqual([[true], [false]]);
+    expect(publish.mock.calls).toEqual([[true, "a"], [false, null]]);
   });
 
   it("retries a failed publish with backoff and logs once per failure streak", async () => {
     vi.useFakeTimers();
     try {
-      const publish = vi.fn(async (_attention: boolean): Promise<void> => undefined);
+      const publish = vi.fn(async (_attention: boolean, _sessionId: string | null): Promise<void> => undefined);
       const reportWarning = vi.fn();
       const attention = createDesktopTrayAttention({ isSessionVisible: () => false, publish, reportWarning });
       publish.mockRejectedValueOnce(new Error("ipc down")).mockRejectedValueOnce(new Error("ipc down"));
@@ -157,7 +157,7 @@ describe("desktop tray unseen attention", () => {
       expect(reportWarning).toHaveBeenCalledOnce();
       expect(reportWarning).toHaveBeenCalledWith("tray:publish", expect.any(Error));
       await vi.advanceTimersByTimeAsync(TRAY_ATTENTION_RETRY_MS * 2);
-      expect(publish.mock.calls).toEqual([[true], [true], [true]]);
+      expect(publish.mock.calls).toEqual([[true, "a"], [true, "a"], [true, "a"]]);
       expect(vi.getTimerCount()).toBe(0);
       publish.mockRejectedValueOnce(new Error("again"));
       attention.clearSession("a");
@@ -186,7 +186,7 @@ describe("desktop tray unseen attention", () => {
   });
 
   it("attaches the project badge only to active attention and republishes on badge changes", async () => {
-    const publish = vi.fn(async (_attention: boolean, _icon?: string): Promise<void> => undefined);
+    const publish = vi.fn(async (_attention: boolean, _sessionId: string | null, _icon?: string): Promise<void> => undefined);
     let badge = "badge-1";
     const projectBadge = vi.fn(async () => badge);
     const attention = createDesktopTrayAttention({ isSessionVisible: () => false, publish, projectBadge });
@@ -195,19 +195,19 @@ describe("desktop tray unseen attention", () => {
     expect(publish).not.toHaveBeenCalled();
     attention.mark("a");
     await settle(); await settle();
-    expect(publish.mock.calls).toEqual([[true, "badge-1"]]);
+    expect(publish.mock.calls).toEqual([[true, "a", "badge-1"]]);
     badge = "badge-2";
     attention.projectBadgeChanged();
     await settle(); await settle();
-    expect(publish.mock.calls).toEqual([[true, "badge-1"], [true, "badge-2"]]);
+    expect(publish.mock.calls).toEqual([[true, "a", "badge-1"], [true, "a", "badge-2"]]);
     attention.reset();
     await settle(); await settle();
-    expect(publish.mock.calls.at(-1)).toEqual([false]);
+    expect(publish.mock.calls.at(-1)).toEqual([false, null]);
     expect(projectBadge).toHaveBeenCalledTimes(2);
   });
 
   it("publishes attention without a badge when rendering fails", async () => {
-    const publish = vi.fn(async (_attention: boolean, _icon?: string): Promise<void> => undefined);
+    const publish = vi.fn(async (_attention: boolean, _sessionId: string | null, _icon?: string): Promise<void> => undefined);
     const reportWarning = vi.fn();
     const attention = createDesktopTrayAttention({
       isSessionVisible: () => false, publish, reportWarning,
@@ -215,11 +215,11 @@ describe("desktop tray unseen attention", () => {
     });
     attention.mark("a");
     await settle(); await settle();
-    expect(publish.mock.calls).toEqual([[true]]);
+    expect(publish.mock.calls).toEqual([[true, "a"]]);
     expect(reportWarning).toHaveBeenCalledWith("tray:project-badge", expect.any(Error));
   });
 
-  it("uses the window-owned native command without notification permission or routing data", async () => {
+  it("publishes its session to the window-owned command without notification permission", async () => {
     vi.stubGlobal("window", { crypto: globalThis.crypto, isTauri: true });
     vi.stubGlobal("isTauri", true);
     const host = vi.fn((_command: string, _args: unknown) => undefined);
@@ -227,9 +227,63 @@ describe("desktop tray unseen attention", () => {
     const attention = createDesktopTrayAttention({ isSessionVisible: () => false });
     attention.mark("session-a");
     await settle();
-    expect(host).toHaveBeenCalledWith("desktop_set_tray_attention", { attention: true });
+    expect(host).toHaveBeenCalledWith("desktop_set_tray_attention", { attention: true, sessionId: "session-a", icon: undefined });
     attention.dispose();
     await settle();
-    expect(host).toHaveBeenCalledWith("desktop_set_tray_attention", { attention: false });
+    expect(host).toHaveBeenCalledWith("desktop_set_tray_attention", { attention: false, sessionId: null, icon: undefined });
+  });
+
+  it("drops an obsolete badge render before publishing the replacement target", async () => {
+    const publish = vi.fn();
+    let release!: (icon: string) => void;
+    const projectBadge = vi.fn(async () => "current")
+      .mockImplementationOnce(() => new Promise<string>((resolve) => { release = resolve; }));
+    const attention = createDesktopTrayAttention({ isSessionVisible: () => false, publish, projectBadge });
+    attention.mark("a");
+    attention.mark("b");
+    attention.clearSession("a");
+    release("obsolete");
+    await settle(); await settle();
+    expect(publish.mock.calls).toEqual([[true, "b", "current"]]);
+  });
+
+  it("routes project icon clicks only to an unseen session in the owning webview", async () => {
+    const target = Object.assign(new EventTarget(), { crypto: globalThis.crypto });
+    vi.stubGlobal("window", target);
+    vi.stubGlobal("document", new EventTarget());
+    vi.stubGlobal("isTauri", true);
+    const host = vi.fn((command: string, _args: unknown) => command === "plugin:event|listen" ? 42 : undefined);
+    mockIPC((command, args) => host(command, args));
+    mockWindows("project-test");
+    const activateSession = vi.fn();
+    const attention = createDesktopTrayAttention({ isSessionVisible: () => false, activateSession });
+    const stop = attention.start();
+    try {
+      attention.mark("first");
+      attention.mark("second");
+      await settle();
+      const listen = host.mock.calls.find(([command]) => command === "plugin:event|listen")?.[1] as { handler: number };
+      expect(listen).toEqual({
+        event: "desktop-tray-activated",
+        target: { kind: "WebviewWindow", label: "project-test" },
+        handler: expect.any(Number),
+      });
+      const { __TAURI_INTERNALS__: internals } = target as unknown as {
+        __TAURI_INTERNALS__: { runCallback: (id: number, event: unknown) => void };
+      };
+      const click = (payload: string) => internals.runCallback(listen.handler, {
+        event: "desktop-tray-activated", id: 42, payload,
+      });
+      click("first");
+      attention.clearSession("first");
+      click("first"); // A click already queued before native learned of the clear.
+      click("second");
+      expect(activateSession.mock.calls).toEqual([["first"], ["second"]]);
+    } finally {
+      stop();
+    }
+    await vi.waitFor(() => expect(host).toHaveBeenCalledWith("plugin:event|unlisten", {
+      event: "desktop-tray-activated", eventId: 42,
+    }));
   });
 });

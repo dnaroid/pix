@@ -56,7 +56,7 @@ mod native {
     use tauri::{
         menu::{Menu, MenuItem, PredefinedMenuItem},
         tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-        AppHandle, Manager,
+        AppHandle, Emitter, EventTarget, Manager,
     };
 
     const TRAY_ID: &str = "pix.tray";
@@ -109,6 +109,30 @@ mod native {
         Ok(())
     }
 
+    fn activate_project(app: &AppHandle, label: &str) {
+        let Some(window) = app.get_webview_window(label) else {
+            return;
+        };
+        // Capture the route before focus can acknowledge the currently visible tab.
+        let session_id = window.ns_view().ok().and_then(|view| {
+            app.state::<crate::desktop_tray_attention::State>()
+                .0
+                .lock()
+                .ok()
+                .and_then(|state| state.project_session(label, view as usize))
+        });
+        crate::desktop_notification::foreground_window(&window);
+        if let Some(session_id) = session_id {
+            if let Err(error) = app.emit_to(
+                EventTarget::webview_window(label),
+                "desktop-tray-activated",
+                session_id,
+            ) {
+                crate::logging::error(module_path!(), format!("tray activation: {error}"));
+            }
+        }
+    }
+
     /// One extra menu-bar icon per window with unseen attention and a drawn
     /// project badge. Runs on the main thread; membership is resolved now.
     fn update_project_icons(app: &AppHandle) -> tauri::Result<()> {
@@ -132,7 +156,10 @@ mod native {
         let previous = state.replace_shown(next);
         drop(state);
         let mut result = Ok(());
-        for label in previous.iter().filter(|label| !icons.iter().any(|(l, _)| l == *label)) {
+        for label in previous
+            .iter()
+            .filter(|label| !icons.iter().any(|(l, _)| l == *label))
+        {
             app.remove_tray_by_id(&format!("{PROJECT_ID_PREFIX}{label}"));
         }
         for (label, icon) in icons {
@@ -143,7 +170,8 @@ mod native {
                 .map(|title| super::display_title(&title))
                 .unwrap_or_else(|| "Pix".into());
             let outcome = if let Some(tray) = app.tray_by_id(&id) {
-                tray.set_icon(Some(icon)).and_then(|_| tray.set_tooltip(Some(tooltip)))
+                tray.set_icon(Some(icon))
+                    .and_then(|_| tray.set_tooltip(Some(tooltip)))
             } else {
                 let target = label.clone();
                 TrayIconBuilder::with_id(id)
@@ -156,9 +184,7 @@ mod native {
                         if exiting(app) || !is_show_all_click(&event) {
                             return;
                         }
-                        if let Some(window) = app.get_webview_window(&target) {
-                            crate::desktop_notification::foreground_window(&window);
-                        }
+                        activate_project(app, &target);
                     })
                     .build(app)
                     .map(|_| ())
@@ -368,6 +394,7 @@ mod native {
         window: tauri::WebviewWindow,
         value: bool,
         icon: Option<String>,
+        session_id: Option<String>,
     ) -> Result<(), String> {
         // Decode off the main thread; a bad badge never blocks attention itself.
         let icon = match icon.filter(|_| value) {
@@ -406,17 +433,27 @@ mod native {
                     .0
                     .lock()
                     .map_err(|error| error.to_string())?
-                    .set(window.label(), invoking_id, current_id, value, icon);
+                    .set(
+                        window.label(),
+                        invoking_id,
+                        current_id,
+                        value,
+                        icon,
+                        session_id,
+                    );
                 let menu_result = update_menu(app);
                 let icon_result = update_icon(app);
                 let project_result = update_project_icons(app);
-                menu_result.and(icon_result).and(project_result).map_err(|error| {
-                    crate::logging::error(
-                        module_path!(),
-                        format!("tray attention refresh: {error}"),
-                    );
-                    error.to_string()
-                })
+                menu_result
+                    .and(icon_result)
+                    .and(project_result)
+                    .map_err(|error| {
+                        crate::logging::error(
+                            module_path!(),
+                            format!("tray attention refresh: {error}"),
+                        );
+                        error.to_string()
+                    })
             })();
             let _ = tx.send(result);
         })
@@ -490,12 +527,13 @@ pub(crate) async fn desktop_set_tray_attention(
     window: tauri::WebviewWindow,
     attention: bool,
     icon: Option<String>,
+    session_id: Option<String>,
 ) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    return native::set_attention(window, attention, icon).await;
+    return native::set_attention(window, attention, icon, session_id).await;
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (window, attention, icon);
+        let _ = (window, attention, icon, session_id);
         Ok(())
     }
 }

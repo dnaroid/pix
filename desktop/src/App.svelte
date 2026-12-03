@@ -290,6 +290,7 @@
   const sessionTabAttention = createSessionTabAttentionStore();
   const trayAttention = createDesktopTrayAttention({
     reportWarning: diagnosticLogger.warn,
+    activateSession: activateAttentionSession,
     isSessionVisible: (sessionId) => desktopWindowForeground()
       && (sessionId === null || activeWorkbenchTabId === workbenchSessionTabId(sessionId)),
     // Resolved at publish time; projectServices is created later in setup.
@@ -785,13 +786,15 @@
   });
   const workbenchController = workbenchGitServices.workbench;
 
-  async function activateNotificationSession(sessionId: string): Promise<void> {
-    sessionTabAttention.clear(sessionId);
+  async function activateAttentionSession(sessionId: string): Promise<void> {
+    const owner = workspace;
     await sessionTabController.loadSession(sessionId);
+    if (workspace !== owner || activeSessionId !== sessionId) return;
+    sessionTabAttention.clear(sessionId);
     activeWorkbenchTabId = workbenchSessionTabId(sessionId);
   }
 
-  desktopNotifications.setActivationHandler(activateNotificationSession);
+  desktopNotifications.setActivationHandler(activateAttentionSession);
 
   const searchNavigation = createSearchNavigation({
     workspace: () => workspace,

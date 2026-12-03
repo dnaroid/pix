@@ -159,7 +159,8 @@ without blocking desktop interactions.
   panel header no longer has a settings button.
 - Project settings has a `Logo` section with `Initials` and `Image` modes. In
   `Image` mode the user can `Choose file…` (native chooser owned by Rust; the
-  webview never passes arbitrary paths), `Paste image…` (reads the native
+  webview never passes arbitrary paths; macOS `.icns` files are converted to PNG
+  before preview and use the standard PNG save path), `Paste image…` (reads the native
   clipboard image; a standard paste event carrying an image inside the dialog
   also opens the crop), `Crop image…` (re-frames the current stored, draft, or
   generated image), or `Generate with AI`/`Generate another`
