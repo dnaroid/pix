@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { evaluateAssertions } from "./harness/assertions.js";
 import { deriveMetrics } from "./harness/metrics.js";
 import type { EvalEvent, EvalRunResult } from "./harness/types.js";
-import { bundledFrontmatter, GLOBAL_SKILL_FILES, largeShippingModule, SKILL_EVAL_CASES, SKILL_FILES } from "./skill-cases.js";
+import { bundledFrontmatter, GLOBAL_SKILL_FILES, largeShippingModule, SIMPLIFY_RULE, SKILL_EVAL_CASES, SKILL_FILES } from "./skill-cases.js";
 
 type Step = { read: string } | { edit: string };
 
@@ -68,6 +68,18 @@ describe("skill selection eval controls", () => {
 		const changed = ["src/shipping.ts"];
 		expect(failures("skill.global-simplify-large", [{ edit: "src/shipping.ts" }, "simplify"], "done", changed)).toEqual([]);
 		expect(failures("skill.global-simplify-large", [{ edit: "src/shipping.ts" }], "done", changed).length).toBeGreaterThan(0);
+	});
+	test("the rule case writes AGENTS.md and passes it as project instructions", () => {
+		const evalCase = SKILL_EVAL_CASES.find((item) => item.id === "skill.global-simplify-large-rule")!;
+		const plain = SKILL_EVAL_CASES.find((item) => item.id === "skill.global-simplify-large")!;
+		expect(evalCase.prompt).toBe(plain.prompt);
+		expect(evalCase.projectFiles!["AGENTS.md"]).toContain(SIMPLIFY_RULE);
+		expect(evalCase.appendSystemPrompt).toContain(`<project_instructions path="AGENTS.md">`);
+		expect(evalCase.appendSystemPrompt).toContain(SIMPLIFY_RULE);
+		expect(plain.appendSystemPrompt).toBeUndefined();
+		const changed = ["src/shipping.ts"];
+		expect(failures("skill.global-simplify-large-rule", [{ edit: "src/shipping.ts" }, "simplify"], "done", changed)).toEqual([]);
+		expect(failures("skill.global-simplify-large-rule", [{ edit: "src/shipping.ts" }], "done", changed).length).toBeGreaterThan(0);
 	});
 	test("simplify must load after the code change, and the docs edit must load nothing", () => {
 		const changed = ["src/discounts.ts"];

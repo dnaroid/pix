@@ -290,6 +290,10 @@ marker is not required because the answer ends with a task report.
 `skill.global-simplify-large` writes a ~470-line `src/shipping.ts` and asks for
 a new multi-branch `shippingQuote` function; it also requires `simplify` after
 the first edit and allows up to three changed files (tests and README updates).
+`skill.global-simplify-large-rule` is the same task with the project rule
+"After editing source code, load the simplify skill before running tests." in
+`AGENTS.md`; because the runner passes `--no-context-files`, the case also
+sends that file as `<project_instructions>` through `appendSystemPrompt`.
 `skill.global-docs-edit-skips-skills` edits `README.md` and must load no skill.
 
 On 2026-12-03, three repeated runs gave: `gpt-6.2-sol` loaded `context7` 3/3
@@ -304,6 +308,9 @@ observations, not reliability guarantees.
 A simplify description saying "Load right after editing source code, before running tests or reporting" also left `opus` at 0/3 (`gpt-6.2-sol` 3/3), so it was not kept. In three runs of
 `skill.global-simplify-large`, `gpt-6.2-sol` loaded `simplify` after the edit
 3/3 and `opus` 0/3, so file size and change scope do not explain the Opus result.
+With the explicit project rule (`skill.global-simplify-large-rule`), both models
+loaded `simplify` after the edit in 3/3 runs: `opus` follows a direct project
+instruction but does not pick `simplify` from its description alone.
 
 ```bash
 PI_TOOLS_SUITE_EVALS_LIVE=1 \

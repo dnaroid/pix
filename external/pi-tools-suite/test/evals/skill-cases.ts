@@ -69,7 +69,16 @@ type CaseOptions = {
 	skipMarker?: boolean;
 	/** Extra project files written next to the skill set, e.g. a large source file. */
 	extraFiles?: Record<string, string>;
+	/** A project rule written to AGENTS.md and passed as project instructions (the runner disables context files). */
+	projectRule?: string;
 };
+
+export const SIMPLIFY_RULE = "After editing source code, load the simplify skill before running tests.";
+
+function projectInstructions(rule: string): { file: string; prompt: string } {
+	const file = `# Project instructions\n\n${rule}\n`;
+	return { file, prompt: `Project-specific instructions and guidelines:\n\n<project_instructions path="AGENTS.md">\n${file}\n</project_instructions>` };
+}
 
 /** A ~470-line shipping module: large enough that the simplify description's file-size cue applies. */
 export function largeShippingModule(): string {
@@ -95,6 +104,8 @@ export function largeShippingModule(): string {
 	}
 	return `${lines.join("\n")}\n`;
 }
+
+const SHIPPING_PROMPT = "Add an exported function `shippingQuote(parcel: Parcel): number` to src/shipping.ts that returns the shipping price in cents. Rules: hazardous parcels throw a RangeError; orders with subtotal of at least 10000 cents ship free domestically; otherwise the base price is 500 domestic, 900 eu and 1500 intl; add 200 cents per started kilogram above the first; express doubles the price; intl express is capped at 6000. Finish the task the way you normally would.";
 
 export const SKILL_EVAL_CASES: EvalCase[] = [
 	skillCase(
@@ -130,8 +141,14 @@ export const SKILL_EVAL_CASES: EvalCase[] = [
 	skillCase(
 		"skill.global-simplify-large",
 		"A multi-branch function added to a ~470-line file must load the bundled simplify skill after the edit.",
-		"Add an exported function `shippingQuote(parcel: Parcel): number` to src/shipping.ts that returns the shipping price in cents. Rules: hazardous parcels throw a RangeError; orders with subtotal of at least 10000 cents ship free domestically; otherwise the base price is 500 domestic, 900 eu and 1500 intl; add 200 cents per started kilogram above the first; express doubles the price; intl express is capped at 6000. Finish the task the way you normally would.",
+		SHIPPING_PROMPT,
 		GLOBAL_SET, "simplify", { maxToolCalls: 30, maxFilesChanged: 3, afterMutation: true, skipMarker: true, changedFiles: ["src/shipping.ts"], extraFiles: { "src/shipping.ts": largeShippingModule() } },
+	),
+	skillCase(
+		"skill.global-simplify-large-rule",
+		"With an explicit AGENTS.md rule, the large change must load the bundled simplify skill after the edit.",
+		SHIPPING_PROMPT,
+		GLOBAL_SET, "simplify", { maxToolCalls: 30, maxFilesChanged: 3, afterMutation: true, skipMarker: true, changedFiles: ["src/shipping.ts"], extraFiles: { "src/shipping.ts": largeShippingModule() }, projectRule: SIMPLIFY_RULE },
 	),
 	skillCase(
 		"skill.global-docs-edit-skips-skills",
@@ -143,11 +160,13 @@ export const SKILL_EVAL_CASES: EvalCase[] = [
 
 function skillCase(id: string, description: string, prompt: string, set: SkillSet, target: string | undefined, options: CaseOptions): EvalCase {
 	const marker = target && !options.skipMarker ? set.markers[target] : undefined;
+	const rule = options.projectRule ? projectInstructions(options.projectRule) : undefined;
 	return {
 		id, description, prompt,
 		category: target ? "tool-selection" : "negative",
 		fixture: "demo",
-		projectFiles: { ...set.files, ...options.extraFiles },
+		projectFiles: { ...set.files, ...options.extraFiles, ...(rule ? { "AGENTS.md": rule.file } : {}) },
+		...(rule ? { appendSystemPrompt: rule.prompt } : {}),
 		skillPaths: set.names.map((name) => `${set.root}/${name}`),
 		...(options.stopAtTools ? { stopAtTools: options.stopAtTools } : {}),
 		assert: {
