@@ -287,6 +287,9 @@ offline stub body, so the cases measure the shipped descriptions.
 `web_search`, `web_fetch` or a shell call (Opus otherwise ran `npm view` through Bash). `skill.global-simplify` asks for a code fix in
 `src/discounts.ts` and requires `simplify` to load after the first edit; its
 marker is not required because the answer ends with a task report.
+`skill.global-simplify-large` writes a ~470-line `src/shipping.ts` and asks for
+a new multi-branch `shippingQuote` function; it also requires `simplify` after
+the first edit and allows up to three changed files (tests and README updates).
 `skill.global-docs-edit-skips-skills` edits `README.md` and must load no skill.
 
 On 2026-12-03, three repeated runs gave: `gpt-6.2-sol` loaded `context7` 3/3
@@ -298,7 +301,9 @@ Opus pattern, so shortening the descriptions did not change selection. Replacing
 the alias section's "Load a skill's file when…" with "Use the Read tool to load
 a skill's file when…" did not help `opus` (context7 0/3, simplify 0/3). These are
 observations, not reliability guarantees.
-A simplify description saying "Load right after editing source code, before running tests or reporting" also left `opus` at 0/3 (`gpt-6.2-sol` 3/3), so it was not kept.
+A simplify description saying "Load right after editing source code, before running tests or reporting" also left `opus` at 0/3 (`gpt-6.2-sol` 3/3), so it was not kept. In three runs of
+`skill.global-simplify-large`, `gpt-6.2-sol` loaded `simplify` after the edit
+3/3 and `opus` 0/3, so file size and change scope do not explain the Opus result.
 
 ```bash
 PI_TOOLS_SUITE_EVALS_LIVE=1 \

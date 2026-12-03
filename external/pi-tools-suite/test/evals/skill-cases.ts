@@ -67,7 +67,34 @@ type CaseOptions = {
 	stopAtTools?: string[];
 	/** Post-change skills end with a task report, so the marker is not required there. */
 	skipMarker?: boolean;
+	/** Extra project files written next to the skill set, e.g. a large source file. */
+	extraFiles?: Record<string, string>;
 };
+
+/** A ~470-line shipping module: large enough that the simplify description's file-size cue applies. */
+export function largeShippingModule(): string {
+	const lines = [
+		"// Shipping helpers for the checkout service.",
+		"export type Region = \"domestic\" | \"eu\" | \"intl\";",
+		"export interface Parcel { weightGrams: number; region: Region; express: boolean; hazardous: boolean; subtotalCents: number }",
+		"",
+	];
+	for (let index = 1; index <= 46; index++) {
+		lines.push(
+			`/** Surcharge rule ${index}: flat fee in cents for zone ${index}. */`,
+			`export function zoneSurcharge${index}(parcel: Parcel): number {`,
+			`\tif (parcel.weightGrams <= 0) return 0;`,
+			`\tconst base = ${index * 25};`,
+			`\tconst perKilo = Math.ceil(parcel.weightGrams / 1000) * ${index % 7 + 1};`,
+			`\treturn parcel.region === \"domestic\" ? base : base + perKilo;`,
+			`}`,
+			"",
+			`export const ZONE_${index}_LABEL = \"Zone ${index}\";`,
+			"",
+		);
+	}
+	return `${lines.join("\n")}\n`;
+}
 
 export const SKILL_EVAL_CASES: EvalCase[] = [
 	skillCase(
@@ -101,6 +128,12 @@ export const SKILL_EVAL_CASES: EvalCase[] = [
 		GLOBAL_SET, "simplify", { maxToolCalls: 30, maxFilesChanged: 1, afterMutation: true, skipMarker: true, changedFiles: ["src/discounts.ts"] },
 	),
 	skillCase(
+		"skill.global-simplify-large",
+		"A multi-branch function added to a ~470-line file must load the bundled simplify skill after the edit.",
+		"Add an exported function `shippingQuote(parcel: Parcel): number` to src/shipping.ts that returns the shipping price in cents. Rules: hazardous parcels throw a RangeError; orders with subtotal of at least 10000 cents ship free domestically; otherwise the base price is 500 domestic, 900 eu and 1500 intl; add 200 cents per started kilogram above the first; express doubles the price; intl express is capped at 6000. Finish the task the way you normally would.",
+		GLOBAL_SET, "simplify", { maxToolCalls: 30, maxFilesChanged: 3, afterMutation: true, skipMarker: true, changedFiles: ["src/shipping.ts"], extraFiles: { "src/shipping.ts": largeShippingModule() } },
+	),
+	skillCase(
 		"skill.global-docs-edit-skips-skills",
 		"A docs-only edit must not load simplify or any other bundled skill.",
 		"In README.md, change the first heading to `# Checkout Service`. This is a docs-only edit; do not touch code.",
@@ -114,7 +147,7 @@ function skillCase(id: string, description: string, prompt: string, set: SkillSe
 		id, description, prompt,
 		category: target ? "tool-selection" : "negative",
 		fixture: "demo",
-		projectFiles: set.files,
+		projectFiles: { ...set.files, ...options.extraFiles },
 		skillPaths: set.names.map((name) => `${set.root}/${name}`),
 		...(options.stopAtTools ? { stopAtTools: options.stopAtTools } : {}),
 		assert: {

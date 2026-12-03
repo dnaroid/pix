@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { evaluateAssertions } from "./harness/assertions.js";
 import { deriveMetrics } from "./harness/metrics.js";
 import type { EvalEvent, EvalRunResult } from "./harness/types.js";
-import { bundledFrontmatter, GLOBAL_SKILL_FILES, SKILL_EVAL_CASES, SKILL_FILES } from "./skill-cases.js";
+import { bundledFrontmatter, GLOBAL_SKILL_FILES, largeShippingModule, SKILL_EVAL_CASES, SKILL_FILES } from "./skill-cases.js";
 
 type Step = { read: string } | { edit: string };
 
@@ -33,7 +33,7 @@ describe("skill selection eval controls", () => {
 	test("every case ships one skill set and passes each skill as --skill", () => {
 		for (const evalCase of SKILL_EVAL_CASES) {
 			const files = evalCase.id.startsWith("skill.global-") ? GLOBAL_SKILL_FILES : SKILL_FILES;
-			expect(evalCase.projectFiles).toEqual(files);
+			for (const [file, content] of Object.entries(files)) expect(evalCase.projectFiles![file]).toBe(content);
 			expect(evalCase.skillPaths!.map((dir) => `${dir}/SKILL.md`).sort()).toEqual(Object.keys(files).sort());
 		}
 	});
@@ -60,6 +60,14 @@ describe("skill selection eval controls", () => {
 		expect(failures("skill.no-match-skips-skills", ["sql-migration"], "391").length).toBeGreaterThan(0);
 		expect(failures("skill.global-context7", [], "C7-STUB-2P").length).toBeGreaterThan(0);
 		expect(failures("skill.global-context7", ["context7", "pdf"], "C7-STUB-2P").length).toBeGreaterThan(0);
+	});
+	test("the large simplify case ships a ~470-line module and requires a post-edit load", () => {
+		const lines = largeShippingModule().split("\n").length;
+		expect(lines).toBeGreaterThan(440);
+		expect(lines).toBeLessThan(500);
+		const changed = ["src/shipping.ts"];
+		expect(failures("skill.global-simplify-large", [{ edit: "src/shipping.ts" }, "simplify"], "done", changed)).toEqual([]);
+		expect(failures("skill.global-simplify-large", [{ edit: "src/shipping.ts" }], "done", changed).length).toBeGreaterThan(0);
 	});
 	test("simplify must load after the code change, and the docs edit must load nothing", () => {
 		const changed = ["src/discounts.ts"];
