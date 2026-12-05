@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
@@ -12,11 +12,12 @@ import projectSearch from "../src/project-search/index.js";
 import sessionTools from "../src/session/index.js";
 import toolSearch from "../src/tool-search/index.js";
 import webSearch from "../src/web-search/index.js";
+import { removeDirsWithRetry } from "./support/fs-retry.js";
 
 const SELECTION_KEYS = ["PI_MODEL_SUITABLE_TOOLS_PRESERVE_SELECTION", "MODEL_SUITABLE_TOOLS_PRESERVE_SELECTION"];
 const ON_DEMAND = ["session", "web_search", "web_fetch"];
-const cleanups: (() => void)[] = [];
-afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
+const cleanups: (() => void | Promise<void>)[] = [];
+afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
 /** Isolated HOME and cwd, optionally with a project config enabling the module. */
 function workspace(enabled?: boolean): string {
@@ -35,7 +36,7 @@ function workspace(enabled?: boolean): string {
 		SELECTION_KEYS.forEach((key, index) => {
 			if (saved.selection[index] === undefined) delete process.env[key]; else process.env[key] = saved.selection[index];
 		});
-		rmSync(root, { recursive: true, force: true });
+		return removeDirsWithRetry([root]);
 	});
 	return root;
 }
@@ -64,7 +65,7 @@ async function sdkSession(root: string, extensions: ExtensionFactory[], response
 	} as any;
 	const { session } = await createAgentSession({ cwd: root, agentDir: root, resourceLoader: loader, settingsManager,
 		sessionManager: SessionManager.inMemory(root), model, modelRuntime, thinkingLevel: "off" });
-	cleanups.unshift(() => session.dispose());
+	cleanups.push(() => session.dispose());
 	await session.bindExtensions({});
 	return { session, contexts };
 }
@@ -125,8 +126,8 @@ describe("tool-search module", () => {
 				}
 				: Reflect.get(target, key, receiver),
 		}));
-		const { session, contexts } = await sdkSession(root, [trackedProjectSearch, sessionTools, toolSearch], [fauxAssistantMessage("done")]);
 		try {
+			const { session, contexts } = await sdkSession(root, [trackedProjectSearch, sessionTools, toolSearch], [fauxAssistantMessage("done")]);
 			await session.prompt("hi");
 			expect(declared(contexts[0])).toContain("tool_search");
 			expect(declared(contexts[0])).toContain("project_search");
