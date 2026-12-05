@@ -38,6 +38,10 @@ pub(crate) fn build(
     // interception forces Copy and omits the modifier state needed for Cmd-Move.
     #[cfg(target_os = "macos")]
     let builder = builder.disable_drag_drop_handler();
+    // WKWebView suspends timers/IPC handling of hidden or occluded windows, so
+    // streamed chat updates only appeared after the window was foregrounded.
+    let builder = builder
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
     let window = builder
         .visible(false)
         .on_navigation(allow_workbench_navigation)

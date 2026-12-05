@@ -27,7 +27,10 @@ This does not wait for sessions, workspace services or network requests.
 On macOS, Tauri's background-color API does not color the WebView layer, so
 native background updates alone are insufficient. Inline startup CSS precedes
 the module bundle and follows the system color scheme without JavaScript.
-Intentionally hidden windows stay hidden; subsequent document loads never show
+Windows built by `startup_theme::build` disable WebView background throttling
+(`BackgroundThrottlingPolicy::Disabled`), so hidden or occluded windows keep
+running timers and IPC handling; otherwise streamed chat updates stall until the
+window is foregrounded. Intentionally hidden windows stay hidden; subsequent document loads never show
 the window again. A document that never finishes loading remains hidden.
 Theme/background/show API failures are logged; no timer reveals an unpainted
 window as a fallback.

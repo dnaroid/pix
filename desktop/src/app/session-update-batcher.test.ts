@@ -155,6 +155,20 @@ describe("session update frame queue", () => {
     expect(options.scheduleScrollToLatest).not.toHaveBeenCalled();
   });
 
+  it("flushes through the timer fallback when animation frames are suspended", () => {
+    vi.useFakeTimers();
+    try {
+      const { batcher, state } = fixture();
+      batcher.enqueue(notification("hidden window"));
+      vi.advanceTimersByTime(250);
+      expect(state.transcript.items[0]).toMatchObject({ text: "hidden window" });
+      // The suspended frame is cancelled, so a later resume cannot replay stale work.
+      expect(frames.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("ignores notifications and callbacks after disposal", () => {
     const { batcher, state } = fixture();
     batcher.enqueue(notification("pending"));

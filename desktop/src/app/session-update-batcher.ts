@@ -27,12 +27,16 @@ type PendingSessionUpdate = {
 // A suspended/background window can accumulate much more than one IPC batch.
 // Keep replay work bounded so input and painting can run between chunks.
 const MAX_UPDATES_PER_FRAME = 128;
+// WebKit stops animation frames for hidden/occluded windows. Without a timer
+// fallback, background chat state froze until the window was foregrounded.
+const BACKGROUND_FLUSH_MS = 250;
 
 export function createSessionUpdateBatcher(options: SessionUpdateBatcherOptions) {
   let pending: PendingSessionUpdate[] = [];
   const pendingCounts = new Map<string, number>();
   let pendingOffset = 0;
   let frame: number | null = null;
+  let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
   let generation = 0;
   let disposed = false;
 
@@ -51,14 +55,23 @@ export function createSessionUpdateBatcher(options: SessionUpdateBatcherOptions)
   function schedule(): void {
     if (frame !== null || pendingOffset === pending.length || disposed) return;
     const scheduledGeneration = generation;
-    frame = requestAnimationFrame(() => {
+    const run = () => {
       if (scheduledGeneration !== generation || disposed) return;
       flush();
-    });
+    };
+    frame = requestAnimationFrame(run);
+    fallbackTimer = setTimeout(run, BACKGROUND_FLUSH_MS);
+  }
+
+  function cancelScheduled(): void {
+    if (frame !== null) cancelAnimationFrame(frame);
+    if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+    frame = null;
+    fallbackTimer = null;
   }
 
   function flush(): void {
-    frame = null;
+    cancelScheduled();
     const end = Math.min(pendingOffset + MAX_UPDATES_PER_FRAME, pending.length);
     const queued = pending.slice(pendingOffset, end);
     pendingOffset = end;
@@ -115,8 +128,7 @@ export function createSessionUpdateBatcher(options: SessionUpdateBatcherOptions)
 
   function reset(): void {
     generation += 1;
-    if (frame !== null) cancelAnimationFrame(frame);
-    frame = null;
+    cancelScheduled();
     pending = [];
     pendingOffset = 0;
     pendingCounts.clear();
