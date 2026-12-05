@@ -86,9 +86,10 @@ function sessionContext(cwd, ui) {
     return { cwd, ui, sessionManager: { getSessionId: () => sessionId } };
 }
 
-async function createFakeClaude(searchResult = "ok", { searchDelayMs = 0, rateLimitInfo, resultError = false, reportCwd = false, providerTools = [], holdProviderUntilInput = false, authStatus = ELIGIBLE_CLAUDE_AUTH, authExitCode = 0 } = {}) {
+async function createFakeClaude(searchResult = "ok", { rateLimitInfo, resultError = false, reportCwd = false, providerTools = [], holdProviderUntilInput = false, holdProviderResult = false, authStatus = ELIGIBLE_CLAUDE_AUTH, authExitCode = 0 } = {}) {
     const directory = await mkdtemp(join(tmpdir(), "pi-claude-code-provider-extension-"));
     const executable = join(directory, process.platform === "win32" ? "claude.cjs" : "claude");
+    const releaseFile = holdProviderResult ? join(directory, "release-result") : null;
     const rateLimitEvents = Array.isArray(rateLimitInfo) ? rateLimitInfo : rateLimitInfo ? [rateLimitInfo] : [];
     const init = { type: "system", subtype: "init", tools: ["WebFetch", "WebSearch"], mcp_servers: [], model: "claude-sonnet-5", permissionMode: "dontAsk", slash_commands: [], skills: [], plugins: [], apiKeySource: "none" };
     const providerInit = {
@@ -113,14 +114,26 @@ else {
     for (const rateLimitInfo of ${JSON.stringify(rateLimitEvents)}) process.stdout.write(JSON.stringify({type:"rate_limit_event",rate_limit_info:rateLimitInfo}) + "\\n");
     process.stdout.write(JSON.stringify({type:"result",is_error:${resultError},result:${reportCwd ? "providerMode ? process.cwd() : " + JSON.stringify(searchResult) : JSON.stringify(searchResult)}}) + "\\n");
   };
-  if (providerMode && ${holdProviderUntilInput}) {
+  const releaseFile = ${JSON.stringify(releaseFile)};
+  if (providerMode && releaseFile) {
+    const deadline = Date.now() + 30_000;
+    const poll = setInterval(() => {
+      if (require("node:fs").existsSync(releaseFile)) {
+        clearInterval(poll);
+        send();
+      } else if (Date.now() >= deadline) {
+        clearInterval(poll);
+        throw new Error("test did not release the fake provider result");
+      }
+    }, 10);
+  } else if (providerMode && ${holdProviderUntilInput}) {
     process.stdin.resume();
     process.stdin.on("end", send);
-  } else setTimeout(send, ${searchDelayMs});
+  } else setTimeout(send, 0);
 }
 `), { mode: 0o700 });
     await chmod(executable, 0o700);
-    return { directory, executable };
+    return { directory, executable, releaseFile };
 }
 
 test("platform acknowledgement hides only the startup advisory and leaves doctor truthful", async (t) => {
@@ -951,7 +964,7 @@ test("session shutdown does not wait for a request Pi has not cancelled yet", as
     // with no timeout, so waiting for an image-store lease held Pi open until
     // Claude finished answering. Shutdown leaves the directory to the request still
     // writing to it, and that request reclaims it when it finishes.
-    const { directory, executable } = await createFakeClaude("ok", { searchDelayMs: 300 });
+    const { directory, executable, releaseFile } = await createFakeClaude("ok", { holdProviderResult: true });
     const sessionCwd = await mkdtemp(join(tmpdir(), "pi-claude-code-provider-quit-"));
     const original = process.env.PI_CLAUDE_CODE_PROVIDER_PATH;
     process.env.PI_CLAUDE_CODE_PROVIDER_PATH = executable;
@@ -961,9 +974,12 @@ test("session shutdown does not wait for a request Pi has not cancelled yet", as
         .sort();
     const before = await imageDirectories();
     let retained;
+    let pending;
+    let shutdown;
     try {
         const pi = fakePi();
         await piClaudeCodeProvider(pi.api);
+        shutdown = pi.handlers.get("session_shutdown")[0];
         const ctx = sessionContext(sessionCwd, { notify() { } });
         pi.handlers.get("session_start")[0]({}, ctx);
         const provider = pi.providers.get("pi-claude-code-provider");
@@ -978,7 +994,7 @@ test("session shutdown does not wait for a request Pi has not cancelled yet", as
             }],
         });
         let settled = false;
-        const pending = provider
+        pending = provider
             .streamSimple(providerModel(provider), context, { reasoning: "medium", sessionId: ctx.sessionManager.getSessionId() })
             .result()
             .then((result) => { settled = true; return result; });
@@ -990,10 +1006,13 @@ test("session shutdown does not wait for a request Pi has not cancelled yet", as
         const opened = (await imageDirectories()).filter((name) => !before.includes(name));
         assert.equal(opened.length, 1, "the request never opened the session image store");
         retained = join(tmpdir(), opened[0]);
-        await pi.handlers.get("session_shutdown")[0]({}, {});
+        const closing = shutdown({}, {});
+        shutdown = undefined;
+        await closing;
         assert.equal(settled, false, "session shutdown waited for the in-flight request");
         // Retained rather than removed, because the request can still write to it.
         await access(retained);
+        await writeFile(releaseFile, "release");
         const result = await pending;
         assert.equal(result.stopReason, "stop", result.errorMessage);
         // The request that held the lease reclaims the directory once it finishes.
@@ -1006,10 +1025,16 @@ test("session shutdown does not wait for a request Pi has not cancelled yet", as
         await assert.rejects(access(retained), "the session image directory was never reclaimed");
     }
     finally {
-        if (original === undefined) delete process.env.PI_CLAUDE_CODE_PROVIDER_PATH;
-        else process.env.PI_CLAUDE_CODE_PROVIDER_PATH = original;
-        await Promise.all([directory, sessionCwd, ...(retained ? [retained] : [])]
-            .map((path) => rm(path, { recursive: true, force: true })));
+        await writeFile(releaseFile, "release").catch(() => undefined);
+        await pending?.catch(() => undefined);
+        try {
+            await shutdown?.({}, {});
+        } finally {
+            if (original === undefined) delete process.env.PI_CLAUDE_CODE_PROVIDER_PATH;
+            else process.env.PI_CLAUDE_CODE_PROVIDER_PATH = original;
+            await Promise.all([directory, sessionCwd, ...(retained ? [retained] : [])]
+                .map((path) => rm(path, { recursive: true, force: true })));
+        }
     }
 });
 
