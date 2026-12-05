@@ -71,6 +71,7 @@ import { checkPiUpdate, checkPixUpdate, formatPixStartupUpdateDialog, formatPiSt
 import { AppVoiceController } from "./input/voice-controller.js";
 import { createIsolatedExtensionEventBus } from "./extensions/extension-event-bus.js";
 import { MemoryWatchdog } from "./diagnostics/memory-watchdog.js";
+import { logOperationFailure } from "./logging/operation-errors.js";
 import {
 	MODEL_USAGE_RESPONSE_HEADERS_EVENT,
 	parseModelUsageResponseHeadersPayload,
@@ -205,6 +206,7 @@ export class PiUiExtendApp {
 	private draftModelCatalogLoaded = false;
 	private draftModelCatalogLoad: Promise<void> | undefined;
 	private draftModelCatalogGeneration = 0;
+	private readonly refreshingModelCatalogs = new WeakSet<AgentSessionRuntime["services"]["modelRuntime"]>();
 
 	constructor(options: AppOptions) {
 		this.options = options;
@@ -399,6 +401,7 @@ export class PiUiExtendApp {
 			parseSlashInput: (text) => this.menuItems.parseSlashInput(text),
 			getSlashCommandMenuItems: (query) => this.menuItems.getSlashCommandMenuItems(query),
 			getModelMenuItems: (query, includeHidden) => this.menuItems.getModelMenuItems(query, includeHidden),
+			refreshModelCatalog: () => this.refreshModelPickerCatalog(),
 			getThinkingMenuItems: (query) => this.menuItems.getThinkingMenuItems(query),
 			getResumeMenuItems: (query, limit, options) => this.menuItems.getResumeMenuItems(query, limit, options),
 			getUserMessageMenuItems: () => this.menuItems.getUserMessageMenuItems(),
@@ -1084,8 +1087,31 @@ export class PiUiExtendApp {
 		this.resetDraftModelSelection();
 	}
 
-	private ensureDraftModelCatalog(): void {
-		if (this.draftModelCatalogLoaded || this.draftModelCatalogLoad) return;
+	private async refreshModelPickerCatalog(): Promise<void> {
+		const runtime = this.runtime;
+		if (!runtime) {
+			this.ensureDraftModelCatalog(true);
+			return;
+		}
+		const models = runtime.services.modelRuntime;
+		if (this.refreshingModelCatalogs.has(models)) return;
+		this.refreshingModelCatalogs.add(models);
+		const context = { project: runtime.cwd, sessionId: runtime.session.sessionId, module: "model.picker" };
+		try {
+			const { errors } = await models.refresh({ allowNetwork: false });
+			for (const error of errors.values()) {
+				logOperationFailure("model-picker:catalog-refresh", error, context);
+			}
+		} catch (error) {
+			logOperationFailure("model-picker:catalog-refresh", error, context);
+		} finally {
+			this.refreshingModelCatalogs.delete(models);
+		}
+		if (this.running && this.runtime?.services.modelRuntime === models) this.render();
+	}
+
+	private ensureDraftModelCatalog(refresh = false): void {
+		if (this.draftModelCatalogLoad || (this.draftModelCatalogLoaded && !refresh)) return;
 		const generation = ++this.draftModelCatalogGeneration;
 		const pending = this.refreshDraftModelCatalog(generation);
 		this.draftModelCatalogLoad = pending;
@@ -1098,15 +1124,17 @@ export class PiUiExtendApp {
 		let models: SessionModel[];
 		try {
 			models = await createPixDraftModelCatalog({ cwd: this.options.cwd });
-		} catch {
-			models = [];
+		} catch (error) {
+			logOperationFailure("model-picker:draft-catalog-refresh", error, { project: this.options.cwd, module: "model.picker" });
+			return;
 		}
 		if (generation !== this.draftModelCatalogGeneration) return;
+		const firstLoad = !this.draftModelCatalogLoaded;
 		this.draftModelCatalogLoaded = true;
 		this.draftModels = models;
-		if (!this.draftModelOverrideRef && !this.draftAutoRouting) this.resetDraftModelSelection();
-		if (!this.running) return;
-		this.modelUsageController.observeSession(this.runtime?.session);
+		if (firstLoad && !this.draftModelOverrideRef && !this.draftAutoRouting) this.resetDraftModelSelection();
+		if (!this.running || this.runtime) return;
+		this.modelUsageController.observeSession(undefined);
 		this.render();
 	}
 

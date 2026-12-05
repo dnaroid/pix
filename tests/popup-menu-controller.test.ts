@@ -601,15 +601,25 @@ describe("popup menu header", () => {
 		assert.match(controller.renderActivePopupMenu(64).at(-1)?.text ?? "", /Enter apply/u);
 	});
 
-	it("toggles a visibility-management mode that exposes hidden models", () => {
+	it("refreshes the catalog on entering visibility management without moving the selected model", async () => {
 		const includeHiddenCalls: boolean[] = [];
+		let refreshes = 0;
+		let catalogRefreshed = false;
 		const visibleModel = { provider: "openai", id: "visible", name: "Visible", reasoning: false } as never;
 		const hiddenModel = { provider: "openai", id: "hidden", name: "Hidden", reasoning: false } as never;
+		const newModel = { provider: "zai", id: "glm-5.4", name: "GLM-5.4", reasoning: true } as never;
 		const controller = createPopupMenuController({
 			...createPopupMenuHost([]),
+			refreshModelCatalog: () => {
+				refreshes++;
+				queueMicrotask(() => { catalogRefreshed = true; });
+			},
 			getModelMenuItems: (_query, includeHidden = false): PopupMenuItem<ModelMenuValue>[] => {
 				includeHiddenCalls.push(includeHidden);
 				return [
+					...(includeHidden && catalogRefreshed
+						? [{ value: { kind: "model" as const, model: newModel, ref: "zai/glm-5.4", current: false, visible: false }, label: "zai/glm-5.4" }]
+						: []),
 					{ value: { kind: "model", model: visibleModel, ref: "openai/visible", current: false, visible: true }, label: "openai/visible" },
 					...(includeHidden
 						? [{ value: { kind: "model" as const, model: hiddenModel, ref: "openai/hidden", current: false, visible: false }, label: "openai/hidden" }]
@@ -621,16 +631,23 @@ describe("popup menu header", () => {
 		controller.openDirectPopupMenu("model");
 		assert.equal(controller.syncActivePopupMenu(), "model");
 		assert.equal(controller.modelVisibilityModeActive(), false);
+		assert.equal(refreshes, 0);
 		assert.equal(controller.toggleModelVisibilityMode(), true);
 		assert.equal(controller.modelVisibilityModeActive(), true);
 		assert.equal(includeHiddenCalls.at(-1), true);
+		assert.equal(controller.moveActivePopupMenuSelection(1), true);
+		assert.equal(controller.selectedModelThinking()?.value.ref, "openai/hidden");
+		await Promise.resolve();
 		const managementLines = controller.renderActivePopupMenu(64);
 		assert.match(managementLines[0]?.text ?? "", /Manage visible models/u);
+		assert.ok(managementLines.some((line) => line.text.includes("zai/glm-5.4")));
+		assert.equal(controller.selectedModelThinking()?.value.ref, "openai/hidden");
 		assert.deepEqual(managementLines.find((line) => line.text.includes("Clear all"))?.target, { kind: "model-visibility-clear" });
 		assert.match(managementLines.at(-1)?.text ?? "", /Shift\+Tab select/u);
 
 		assert.equal(controller.toggleModelVisibilityMode(), true);
 		assert.equal(controller.modelVisibilityModeActive(), false);
+		assert.equal(refreshes, 1);
 	});
 
 
@@ -844,6 +861,7 @@ function createPopupMenuHost(
 		parseSlashInput: () => undefined,
 		getSlashCommandMenuItems: () => [],
 		getModelMenuItems: () => [],
+		refreshModelCatalog: () => undefined,
 		getThinkingMenuItems: () => [],
 		getResumeMenuItems: () => [...resumeMenuItems],
 		getUserMessageMenuItems: () => [{ value: "copy", label: "Copy", description: "Copy message" }],

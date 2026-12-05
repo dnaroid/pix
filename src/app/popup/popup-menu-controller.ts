@@ -91,6 +91,7 @@ export type AppPopupMenuControllerHost = {
 	parseSlashInput(text: string): ParsedSlashInput | undefined;
 	getSlashCommandMenuItems(query: string): PopupMenuItem<SlashCommand>[];
 	getModelMenuItems(query: string, includeHidden?: boolean): PopupMenuItem<ModelMenuValue>[];
+	refreshModelCatalog(): void;
 	getThinkingMenuItems(query: string): PopupMenuItem<ThinkingMenuValue>[];
 	getResumeMenuItems(query: string, limit?: number, options?: { draft?: boolean }): PopupMenuItem<ResumeMenuValue>[];
 	getUserMessageMenuItems(): PopupMenuItem<UserMessageMenuValue>[];
@@ -300,8 +301,8 @@ export class AppPopupMenuController {
 	toggleModelVisibilityMode(): boolean {
 		if (this.syncActivePopupMenu() !== "model") return false;
 		this.modelVisibilityMode = !this.modelVisibilityMode;
-		this.resetPopupMenuSelection(this.modelMenu);
-		this.syncModelThinkingToSelectedModel();
+		this.modelMenu.setItems([]);
+		if (this.modelVisibilityMode) this.host.refreshModelCatalog();
 		this.host.render();
 		return true;
 	}
@@ -745,12 +746,11 @@ export class AppPopupMenuController {
 			const source = this.directPopupMenu;
 			const opening = !this.modelMenu.open || this.modelThinkingSource !== source;
 			if (opening) {
-				this.resetPopupMenuSelection(this.modelMenu);
 				this.resetModelThinkingState();
 				this.modelThinkingSource = source;
 			}
 			this.closeMenusExcept("model");
-			this.modelMenu.openWithItems(this.withoutCloseMenuItems(this.host.getModelMenuItems(this.directPopupMenuQuery, this.modelVisibilityMode)));
+			this.syncModelMenuItems(this.directPopupMenuQuery, opening);
 			this.syncModelThinkingToSelectedModel();
 			return true;
 		}
@@ -775,19 +775,16 @@ export class AppPopupMenuController {
 				? { modelQuery: "", thinkingQuery: normalizedThinkingQuery }
 				: { modelQuery: rawQuery };
 		const opening = !this.modelMenu.open || this.modelThinkingSource !== combinedSource;
-		if (opening || this.modelMenuQuery !== parsedQuery.modelQuery) {
-			this.resetPopupMenuSelection(this.modelMenu);
-			this.modelMenuQuery = parsedQuery.modelQuery;
-		}
 		if (opening) {
 			this.resetModelThinkingState();
 			this.modelThinkingSource = combinedSource;
 		}
 
 		this.closeMenusExcept("model");
-		this.modelMenu.openWithItems(this.withoutCloseMenuItems(this.host.getModelMenuItems(parsedQuery.modelQuery, this.modelVisibilityMode)));
+		const previousRef = this.syncModelMenuItems(parsedQuery.modelQuery, opening);
 		if (
 			!this.modelVisibilityMode
+			&& (previousRef === undefined || previousRef === "pix:auto")
 			&& parsedQuery.modelQuery.trim()
 			&& this.modelMenu.items[0]?.value.kind === "auto"
 			&& this.modelMenu.items.length > 1
@@ -801,6 +798,17 @@ export class AppPopupMenuController {
 			this.stageThinkingFromQuery(parsedQuery.thinkingQuery);
 		}
 		return true;
+	}
+
+	private syncModelMenuItems(query: string, opening: boolean): string | undefined {
+		if (opening || query !== this.modelMenuQuery) this.modelMenu.setItems([]);
+		this.modelMenuQuery = query;
+		const previousRef = this.modelMenu.selectedItem()?.value.ref;
+		const items = this.withoutCloseMenuItems(this.host.getModelMenuItems(query, this.modelVisibilityMode));
+		const index = previousRef === undefined ? -1 : items.findIndex((item) => item.value.ref === previousRef);
+		if (index >= 0) this.modelMenu.selectedIndex = index;
+		this.modelMenu.openWithItems(items);
+		return previousRef;
 	}
 
 	private modelThinkingQuery(query: string): { modelQuery: string; thinkingQuery?: string } {
