@@ -60,7 +60,7 @@ test("no-session child compresses in memory without rewriting raw history or wri
 		expect(runtime.active()).toEqual(["compress"]);
 	}
 	const started = await runtime.emit("before_agent_start", { systemPrompt: "Child work instructions" });
-	expect(started.systemPrompt).toContain("`compress` is the only DCP context tool");
+	expect(started.systemPrompt).toContain("`compress` frees context from closed stale work");
 	runtime.manager.appendMessage({ role: "user", content: "Completed investigation", timestamp: 1 });
 	runtime.manager.appendMessage({
 		role: "assistant", content: [{ type: "text", text: "old diagnostic evidence ".repeat(500) }],

@@ -107,10 +107,11 @@ describe.if(process.platform !== "win32").serial("background shell tools", () =>
 		expect(await pi.emit("agent_before_settle", ctx)).toEqual([]);
 		await pi.emit("agent_settled", ctx, { aborted: false });
 		expect(notices.some((notice) => notice.includes(id))).toBe(true);
-		const [next] = await pi.emit("before_agent_start", ctx);
+		const nextPrompt = { systemPrompt: "", systemPromptOptions: { selectedTools: pi.getActiveTools(), sections: {} } };
+		const [next] = await pi.emit("before_agent_start", ctx, nextPrompt);
 		expect(next.message).toMatchObject({ customType: "background-shell-exit" });
 		expect(next.message.content).toContain(id);
-		expect(await pi.emit("before_agent_start", ctx)).toEqual([undefined]);
+		expect((await pi.emit("before_agent_start", ctx, nextPrompt)).every((result) => result === undefined)).toBe(true);
 	});
 
 	test.serial("idle exit only notifies UI; shell_kill stops job silently", async () => {

@@ -34,7 +34,9 @@ test("streams codemode skill loads from persisted history, not script or failure
 		];
 		await writeFile(path, `${rows.map((message) => JSON.stringify({ type: "message", message })).join("\n")}\n{"type":"message"`);
 		assert.deepEqual(await scanSessionSkillReads(path), ["game-designer", "legacy", "direct", "godot", "explicit"]);
-		await assert.rejects(scanSessionSkillReads(join(path, "child.jsonl")), { code: "ENOTDIR" });
+		// A directory exists but cannot be streamed as a session file. Unlike
+		// a path below a regular file, this isn't reported as ENOENT on Windows.
+		await assert.rejects(scanSessionSkillReads(dir), { code: "EISDIR" });
 		await assert.rejects(scanSessionSkillReads(path, AbortSignal.abort()), { name: "AbortError" });
 	} finally {
 		await rm(dir, { recursive: true, force: true });

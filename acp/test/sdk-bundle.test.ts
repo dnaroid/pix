@@ -3,10 +3,10 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { virtualModuleSource } from "../src/pi/sdk-bundle.js";
 
-const loader = fileURLToPath(new URL("../src/pi/sdk-bundle.js", import.meta.url));
+const loader = new URL("../src/pi/sdk-bundle.js", import.meta.url).href;
 
 test("virtual SDK module re-exports every namespace key, including non-identifiers and default", async () => {
 	const key = Symbol.for("pix.sdk.bundle-modules");
@@ -39,7 +39,7 @@ function probe(env: Record<string, string>): Record<string, unknown> {
 		writeFileSync(join(dir, "main.mjs"), [
 			`const { loadPixSdk } = await import(${JSON.stringify(loader)});`,
 			"const { sdk, mode } = await loadPixSdk({ onFallback: (e) => { throw e; } });",
-			`const consumer = await import(${JSON.stringify(join(dir, "consumer.js"))});`,
+			`const consumer = await import(${JSON.stringify(pathToFileURL(join(dir, "consumer.js")).href)});`,
 			'const modules = globalThis[Symbol.for("pix.sdk.bundle-modules")];',
 			"console.log(JSON.stringify({ mode, agentSession: consumer.AgentSession === sdk.AgentSession,",
 			'  sdkUrl: consumer.sdkUrl.replace(/^.*\\/dist\\//, "dist/"),',

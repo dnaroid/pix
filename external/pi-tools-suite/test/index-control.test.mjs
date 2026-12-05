@@ -22,6 +22,7 @@ async function fixture(t, initialized = true) {
   });
   if (initialized) {
     await mkdir(join(root, ".pi/search"), { recursive: true });
+    await writeFile(join(root, ".pi/workspace.jsonc"), JSON.stringify({ search: { sources: { code: true } } }));
     await writeFile(join(root, "a.ts"), "export const a=1;");
     // Receipts require a readable native SQLite store, not an arbitrary file
     // with the expected extension.
