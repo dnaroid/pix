@@ -78,6 +78,9 @@ test("relocated native CLI uses only release-root dependencies without IDX or AC
   }
   const entry = join(engine, "native-cli.mjs");
   assert.equal(dirname(createRequire(entry).resolve("ignore/package.json")), dependency);
+  // Selecting Code in a query intersects with the workspace's source opt-ins.
+  await mkdir(join(workspace, ".pi"));
+  await writeFile(join(workspace, ".pi", "workspace.jsonc"), JSON.stringify({ search: { sources: { code: true } } }));
   await writeFile(join(workspace, "owner.ts"), "export const NativeReleaseProbe = 42;\n");
   await writeFile(join(workspace, ".gitignore"), "ignored.ts\n");
   await writeFile(join(workspace, "ignored.ts"), "export const NativeReleaseProbe = 0;\n");
