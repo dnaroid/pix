@@ -209,6 +209,23 @@ test("desktop history preserves thinking blocks and assistant/tool ordering", ()
 	);
 });
 
+test("displayed extension messages replay as system rows; hidden ones stay hidden", async () => {
+	const messages = [
+		{ role: "custom", customType: "code-health-report", display: true, timestamp: 777, content: "# Code health\n1 high" },
+		{ role: "custom", customType: "dcp-compress-trigger", display: false, timestamp: 778, content: "hidden" },
+	] as unknown as PiAgentMessage[];
+	const context = { sessionId: "s-custom", cwd: "/repo" };
+	const expected = [{
+		sessionUpdate: "agent_message_chunk",
+		messageId: "pix-system:custom:code-health-report:777",
+		content: { type: "text", text: "# Code health\n1 high" },
+	}];
+	assert.deepEqual(deferredSessionHistoryFromMessages(messages, context).updates, expected);
+	const live: SessionNotification[] = [];
+	await replaySessionHistory({ getMessages: async () => messages } as unknown as PiClient, context, async (n) => { live.push(n); });
+	assert.deepEqual(live.map((n) => n.update), expected);
+});
+
 test("provider errors survive deferred history and replay without becoming assistant text", async () => {
 	const messages = [
 		{ role: "user", content: "Change the marker" },

@@ -27,6 +27,7 @@ import type {
 	ToolKind,
 } from "@agentclientprotocol/sdk";
 import { assistantFailureUpdate } from "./assistant-failure-update.js";
+import { customMessageUpdate } from "./custom-message-update.js";
 
 /** The JSON wire shape of a pi `message_update` event. */
 type JsonMessageUpdateEvent = Extract<JsonAgentSessionEvent, { type: "message_update" }>;
@@ -64,8 +65,9 @@ export class EventTranslator {
 				}
 				return this.messageUpdateToUpdates(event.assistantMessageEvent);
 			case "message_end": {
-				const error = assistantFailureUpdate(event.message, "unknown", cancellationRequested);
-				return error ? [error] : [];
+				const update = assistantFailureUpdate(event.message, "unknown", cancellationRequested)
+					?? customMessageUpdate(event.message);
+				return update ? [update] : [];
 			}
 			case "tool_execution_start":
 				return [this.toolExecutionStartToUpdate(event)];

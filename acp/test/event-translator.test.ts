@@ -15,6 +15,12 @@ test("only known cancellation suppresses an abort-shaped provider error", () => 
 	assert.equal(translator.translate(event("This operation was aborted")).length, 1, "cancellation must not leak into the next run");
 });
 
+test("displayed custom messages become system rows at message_end", () => {
+	const event = (display: boolean) => ({ type: "message_end", message: { role: "custom", customType: "code-health-report", display, timestamp: 42, content: [{ type: "text", text: "report" }] } }) as unknown as JsonAgentSessionEvent;
+	assert.deepEqual(one(event(true)), [{ sessionUpdate: "agent_message_chunk", messageId: "pix-system:custom:code-health-report:42", content: { type: "text", text: "report" } }]);
+	assert.deepEqual(one(event(false)), []);
+});
+
 type ToolCall = Extract<SessionUpdate, { sessionUpdate: "tool_call" }>;
 type ToolCallUpdated = Extract<SessionUpdate, { sessionUpdate: "tool_call_update" }>;
 

@@ -1,0 +1,59 @@
+# Bundled ignored-error rules for non-JS languages. A comment inside the block
+# makes it non-empty, so explained intentional ignores are not reported.
+id: py-empty-except
+language: Python
+severity: hint
+metadata: { rule: errors.empty-catch }
+rule:
+  kind: except_clause
+  has: { kind: block, regex: "^pass$" }
+---
+id: go-empty-err
+language: Go
+severity: hint
+metadata: { rule: errors.empty-catch }
+rule: { pattern: "if $ERR != nil {}" }
+---
+id: java-empty-catch
+language: Java
+severity: hint
+metadata: { rule: errors.empty-catch }
+rule:
+  kind: catch_clause
+  has: { field: body, regex: "^\\{\\s*\\}$" }
+---
+id: cs-empty-catch
+language: CSharp
+severity: hint
+metadata: { rule: errors.empty-catch }
+rule:
+  kind: catch_clause
+  has: { kind: block, regex: "^\\{\\s*\\}$" }
+---
+id: kt-empty-catch
+language: Kotlin
+severity: hint
+metadata: { rule: errors.empty-catch }
+rule: { kind: catch_block, regex: "\\{\\s*\\}$" }
+---
+id: swift-empty-catch
+language: Swift
+severity: hint
+metadata: { rule: errors.empty-catch }
+rule: { kind: catch_block, regex: "\\{\\s*\\}$" }
+---
+id: php-empty-catch
+language: Php
+severity: hint
+metadata: { rule: errors.empty-catch }
+rule:
+  kind: catch_clause
+  has: { field: body, regex: "^\\{\\s*\\}$" }
+---
+id: cpp-empty-catch
+language: Cpp
+severity: hint
+metadata: { rule: errors.empty-catch }
+rule:
+  kind: catch_clause
+  has: { field: body, regex: "^\\{\\s*\\}$" }

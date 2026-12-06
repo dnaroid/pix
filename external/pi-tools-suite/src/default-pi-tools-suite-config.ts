@@ -129,6 +129,14 @@ export const DEFAULT_PI_TOOLS_SUITE_CONFIG_JSONC = String.raw`{
   //   "balanced"     — + restate-code + generic-explanation (default);
   //   "aggressive"   — any non-valuable net-new comment.
   "commentChecker": { "enabled": true, "strictness": "balanced" },
+  // code-health: /health scans the whole project for code-agent anti-patterns
+  // (large files/functions, duplicates, import cycles, unused files/exports,
+  // swallowed errors, any/suppressions, focused/skipped tests, stubs,
+  // V2/old/backup copies, stray session files) and ranks hotspots by
+  // findings × size × git churn. "astGrep": "auto" uses the optional syntax-aware
+  // engine when its binary is installed, otherwise built-in regex rules.
+  // Per-file results are cached by content hash.
+  "codeHealth": { "enabled": true, "astGrep": "auto", "maxFileLines": 500, "maxFunctionLines": 80, "exclude": [] },
   "dcp": {
     "enabled": true,
     // Write a JSONL debug log of DCP context/prune/compress events to

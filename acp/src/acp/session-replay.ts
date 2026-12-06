@@ -15,6 +15,7 @@ import type { PiAgentMessage, PiClient, PiMessagePart } from "../pi/pi-rpc-clien
 import { DEFERRED_PERSISTED_IMAGE_PREFIX } from "./session-history-file.js";
 import { replayBashExecutionUpdates } from "./bash-execution.js";
 import { assistantFailureUpdate } from "./assistant-failure-update.js";
+import { customMessageUpdate } from "./custom-message-update.js";
 
 export const DEFERRED_IMAGE_URI_PREFIX = "pix-deferred-image:";
 const PIX_ACTIVITY_TIMING_META_KEY = "pix.activityTiming";
@@ -85,6 +86,9 @@ export async function replaySessionHistory(
 		} else if (message.role === "toolResult") {
 			const notification = toolResultNotification(context, message);
 			if (notification) await notify(notification);
+		} else if (message.role === "custom") {
+			const update = customMessageUpdate(message, messageId);
+			if (update) await notify({ sessionId: context.sessionId, update });
 		} else if (message.role === "bashExecution") {
 			for (const update of replayBashExecutionUpdates(message, index) ?? []) {
 				await notify({ sessionId: context.sessionId, update });
@@ -183,6 +187,9 @@ export function deferredSessionHistoryFromMessages(
 				message,
 				...(toolInputs.has(toolCallId) ? { rawInput: toolInputs.get(toolCallId) } : {}),
 			});
+		} else if (message.role === "custom") {
+			const update = customMessageUpdate(message, messageId);
+			if (update) updates.push(update);
 		} else if (message.role === "bashExecution") {
 			updates.push(...(replayBashExecutionUpdates(message, messageId) ?? []));
 		}

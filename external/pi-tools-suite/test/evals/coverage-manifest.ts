@@ -22,6 +22,7 @@ export const EXTENSION_EVAL_COVERAGE: Record<string, EvalCoverageEntry> = {
 	"telegram-bridge": { deterministic: ["test/telegram-bridge.test.ts", "test/telegram-menu.test.ts", "test/telegram-notifications.test.ts"] },
 	"lsp": { deterministic: ["test/lsp.test.ts"] },
 	"comment-checker": { deterministic: ["test/comment-checker.test.ts"] },
+	"code-health": { deterministic: ["test/code-health.test.ts"] },
 	session: { deterministic: ["test/session-name.test.ts", "test/session-recovery.test.ts", "test/session.test.ts", "test/evals/session-cases.test.ts"], live: SESSION_LIVE_IDS },
 	"project-search": { deterministic: ["test/project-search.test.ts", "test/evals/decision-policy.test.ts"], live: ["tool.semantic-repo-search", "tool.architecture-first", "tool.project-search-general", "tool.project-search-contract", "tool.project-search-scoped-review", "decision.bugfix-no-record", "decision.ux-no-record", "decision.model-no-record", "decision.costly-choice-record", "decision.existing-record-link", "decision.explicit-request-record"] },
 	"project-tasks": { deterministic: ["test/project-tasks.test.ts"] },

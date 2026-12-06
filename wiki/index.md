@@ -18,6 +18,7 @@ tasks and bundled agent tools into one workbench.
 - [Configuration and model routing](configuration/index.md) · [providers and authentication](providers/index.md) · [usage and quotas](usage/index.md).
 - [Repository search and knowledge](search/index.md) — native project discovery and agent workflows.
 - [Tools](tools/index.md) and [sub-agents](tools/agents/index.md) — suite, APIs, roles and lifecycle.
+- [Code health (`/health`)](tools/code-health.md) — manual whole-project anti-pattern report and hotspots.
 - [Context and continuity](context/index.md) — prompt composition, DCP, recovery and statistics.
 - [Work management](work-management/index.md) — saved tasks, session todos and resource registry.
 - [Assistant features](assistants/index.md) — voice, brainstorm and the opt-in Observer.

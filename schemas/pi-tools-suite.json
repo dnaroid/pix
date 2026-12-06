@@ -507,6 +507,70 @@
       },
       "description": "Settings for the comment-checker module."
     },
+    "codeHealth": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable or disable the /health scan without disabling the whole module."
+        },
+        "astGrep": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "auto"
+            },
+            {
+              "type": "string",
+              "const": "off"
+            }
+          ],
+          "description": "auto uses ast-grep when installed for syntax-aware rules; off always uses the built-in regex rules."
+        },
+        "astGrepPath": {
+          "type": "string",
+          "description": "ast-grep executable name or path. Defaults to ast-grep."
+        },
+        "maxFileLines": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 100000,
+          "description": "Files longer than this are reported as large. Defaults to 500."
+        },
+        "maxFunctionLines": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 10000,
+          "description": "Functions longer than this are reported as large. Defaults to 80."
+        },
+        "duplicateMinTokens": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 1000,
+          "description": "Minimum token window for duplicated-block detection. Defaults to 70."
+        },
+        "churnDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3650,
+          "description": "Git history window (days) used to weight hotspots by churn. Defaults to 90."
+        },
+        "topN": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Number of hotspots shown in the report. Defaults to 15."
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Extra gitignore-style patterns excluded from the scan; concatenated across config layers."
+        }
+      },
+      "description": "Settings for the code-health module (/health)."
+    },
     "dcp": {
       "type": "object",
       "properties": {

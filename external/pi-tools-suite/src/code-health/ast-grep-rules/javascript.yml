@@ -1,0 +1,119 @@
+# Bundled code-health rules for the JS family. JS/MJS/CJS files are parsed with
+# the TypeScript grammar and JSX with Tsx (see languageGlobs in astgrep.ts), so
+# every rule exists once per grammar. Severity stays `hint` so ast-grep exits 0;
+# the code-health severity lives in metadata.rule (see rules.ts RULES).
+id: ts-empty-catch
+language: TypeScript
+severity: hint
+metadata: { rule: errors.empty-catch }
+rule:
+  kind: catch_clause
+  has: { field: body, regex: "^\\{\\s*\\}$" }
+---
+id: tsx-empty-catch
+language: Tsx
+severity: hint
+metadata: { rule: errors.empty-catch }
+rule:
+  kind: catch_clause
+  has: { field: body, regex: "^\\{\\s*\\}$" }
+---
+id: ts-log-only-catch
+language: TypeScript
+severity: hint
+metadata: { rule: errors.log-only-catch }
+rule:
+  kind: catch_clause
+  has: { field: body, regex: "^\\{\\s*console\\.(?:log|warn|error|debug|info)\\([^;{}]*\\)\\s*;?\\s*\\}$" }
+---
+id: tsx-log-only-catch
+language: Tsx
+severity: hint
+metadata: { rule: errors.log-only-catch }
+rule:
+  kind: catch_clause
+  has: { field: body, regex: "^\\{\\s*console\\.(?:log|warn|error|debug|info)\\([^;{}]*\\)\\s*;?\\s*\\}$" }
+---
+id: ts-swallowed-promise
+language: TypeScript
+severity: hint
+metadata: { rule: errors.swallowed-promise }
+rule:
+  kind: call_expression
+  all:
+    - has: { field: function, kind: member_expression, has: { field: property, regex: "^catch$" } }
+    - has:
+        field: arguments
+        has:
+          kind: arrow_function
+          has: { field: body, regex: "^(\\{\\s*\\}|undefined|null|void 0)$" }
+---
+id: tsx-swallowed-promise
+language: Tsx
+severity: hint
+metadata: { rule: errors.swallowed-promise }
+rule:
+  kind: call_expression
+  all:
+    - has: { field: function, kind: member_expression, has: { field: property, regex: "^catch$" } }
+    - has:
+        field: arguments
+        has:
+          kind: arrow_function
+          has: { field: body, regex: "^(\\{\\s*\\}|undefined|null|void 0)$" }
+---
+id: ts-test-focused
+language: TypeScript
+severity: hint
+metadata: { rule: tests.focused }
+rule:
+  kind: call_expression
+  has: { field: function, regex: "^(?:(?:describe|it|test|context|suite)\\.only|fdescribe|fit)$" }
+---
+id: tsx-test-focused
+language: Tsx
+severity: hint
+metadata: { rule: tests.focused }
+rule:
+  kind: call_expression
+  has: { field: function, regex: "^(?:(?:describe|it|test|context|suite)\\.only|fdescribe|fit)$" }
+---
+id: ts-test-skipped
+language: TypeScript
+severity: hint
+metadata: { rule: tests.skipped }
+rule:
+  kind: call_expression
+  has: { field: function, regex: "^(?:(?:describe|it|test|context|suite)\\.(?:skip|todo)|xdescribe|xit|xtest)$" }
+---
+id: tsx-test-skipped
+language: Tsx
+severity: hint
+metadata: { rule: tests.skipped }
+rule:
+  kind: call_expression
+  has: { field: function, regex: "^(?:(?:describe|it|test|context|suite)\\.(?:skip|todo)|xdescribe|xit|xtest)$" }
+---
+id: ts-any
+language: TypeScript
+severity: hint
+metadata: { rule: types.any }
+rule: { kind: predefined_type, regex: "^any$" }
+---
+id: tsx-any
+language: Tsx
+severity: hint
+metadata: { rule: types.any }
+rule: { kind: predefined_type, regex: "^any$" }
+---
+id: ts-double-cast
+language: TypeScript
+severity: hint
+metadata: { rule: types.double-cast }
+rule: { pattern: "$E as unknown as $T" }
+---
+id: tsx-double-cast
+language: Tsx
+severity: hint
+metadata: { rule: types.double-cast }
+rule: { pattern: "$E as unknown as $T" }

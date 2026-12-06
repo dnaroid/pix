@@ -70,5 +70,8 @@ export function supersedeLiveTranscript(
 function unpersistedNotice(item: TranscriptItem): boolean {
   return item.type === "message"
     && item.role === "system"
-    && !item.messageId?.startsWith("pix-system:error:");
+    && !item.messageId?.startsWith("pix-system:error:")
+    // Persisted extension messages come back through replay; the live copy's
+    // timestamp may differ by a few ms, so keeping it would duplicate the row.
+    && !item.messageId?.startsWith("pix-system:custom:");
 }

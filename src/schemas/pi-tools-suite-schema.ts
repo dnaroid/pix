@@ -229,6 +229,21 @@ const SecretFirewallConfig = Type.Object(
 	{ description: "Settings for the opt-in credential-firewall module." },
 );
 
+const CodeHealthConfig = Type.Object(
+	{
+		enabled: Type.Optional(Type.Boolean({ description: "Enable or disable the /health scan without disabling the whole module." })),
+		astGrep: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("off")], { description: "auto uses ast-grep when installed for syntax-aware rules; off always uses the built-in regex rules." })),
+		astGrepPath: Type.Optional(Type.String({ description: "ast-grep executable name or path. Defaults to ast-grep." })),
+		maxFileLines: Type.Optional(Type.Integer({ minimum: 50, maximum: 100000, description: "Files longer than this are reported as large. Defaults to 500." })),
+		maxFunctionLines: Type.Optional(Type.Integer({ minimum: 10, maximum: 10000, description: "Functions longer than this are reported as large. Defaults to 80." })),
+		duplicateMinTokens: Type.Optional(Type.Integer({ minimum: 20, maximum: 1000, description: "Minimum token window for duplicated-block detection. Defaults to 70." })),
+		churnDays: Type.Optional(Type.Integer({ minimum: 1, maximum: 3650, description: "Git history window (days) used to weight hotspots by churn. Defaults to 90." })),
+		topN: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, description: "Number of hotspots shown in the report. Defaults to 15." })),
+		exclude: Type.Optional(Type.Array(Type.String(), { description: "Extra gitignore-style patterns excluded from the scan; concatenated across config layers." })),
+	},
+	{ description: "Settings for the code-health module (/health)." },
+);
+
 const CommentCheckerConfig = Type.Object(
 	{
 		enabled: Type.Optional(Type.Boolean({ description: "Enable or disable comment-checker without disabling the whole module." })),
@@ -361,6 +376,7 @@ export const PiToolsSuiteConfigSchema = Type.Object(
 				description: "Maximum number of running background shell jobs per session." })),
 		}, { description: "Background shell job limits and exit notifications." })),
 		commentChecker: Type.Optional(CommentCheckerConfig),
+		codeHealth: Type.Optional(CodeHealthConfig),
 		dcp: Type.Optional(DcpConfig),
 		toolRenderer: Type.Optional(ToolRendererConfig),
 		promptCommands: Type.Optional(PromptCommandsConfig),

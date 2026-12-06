@@ -41,7 +41,7 @@ Zed (Agent Panel)  <--ACP JSON-RPC over stdio-->  pix-acp  <--JSONL RPC over std
   ACP form elicitations and the answers back to `extension_ui_response`
   lines on pi's stdin. Extension `notify` feedback from commands and background
   warning/error notifications (including startup failures) becomes live system
-  transcript rows. Background info/status/widget updates are ignored except for
+  transcript rows. Extension custom messages with `display: true` (for example `/health` reports) become system rows as `agent_message_chunk` with messageId `pix-system:custom:<customType>:<timestamp>`, text capped at 32000 characters (`src/acp/custom-message-update.ts`). They are forwarded live on `message_end` and again on session replay (`session-replay.ts`, full and deferred history); `display: false` messages stay hidden. Background info/status/widget updates are ignored except for
   Pix's structured state channels.
 - Persistent ACP↔pi session map
   (`~/.pi/agent/pix-acp/sessions.json` by default) backing

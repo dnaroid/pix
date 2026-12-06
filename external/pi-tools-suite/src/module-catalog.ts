@@ -16,6 +16,7 @@ export const PI_TOOLS_SUITE_MODULE_CATALOG: readonly PiToolsSuiteModuleCatalogEn
 	{ name: "brainstorm", defaultEnabled: true, description: "Ships the brainstorm skill and /brainstorm shortcut: a five-round multi-model council on persistent research sub-agents with a deterministic protocol helper." },
 	{ name: "lsp", defaultEnabled: true, description: "Enriches code mutations with Language Server diagnostics and manages shared LSP lifecycles." },
 	{ name: "comment-checker", defaultEnabled: true, description: "Detects low-value generated comments in code changes and nudges the agent to remove them." },
+	{ name: "code-health", defaultEnabled: true, description: "Adds /health: a whole-project scan for code-agent anti-patterns (bloat, duplicates, dead code, cycles, swallowed errors, type/test bypasses, stray files) with hotspots." },
 	{ name: "session", defaultEnabled: true, description: "Provides session naming and bounded history recovery through one action-based tool." },
 	{ name: "project-search", defaultEnabled: true, description: "Searches project history and native Code/Knowledge, with globally configured embeddings; no second LLM." },
 	{ name: "project-tasks", defaultEnabled: true, description: "Lists, reads and explicitly requested creates/updates saved project tasks with validated atomic persistence." },
