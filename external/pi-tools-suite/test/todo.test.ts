@@ -869,7 +869,12 @@ describe.serial("todo extension lifecycle", () => {
 			expect(tool.promptSnippet).toContain("Set per-item thinking: off|minimal|low|medium|high");
 			expect(tool.promptSnippet).not.toContain("xhigh");
 			expect(tool.promptSnippet).not.toContain("max");
-			expect(tool.promptGuidelines.join("\n")).toContain("set `thinking` on every planned task during create/batch_create");
+			const thinkingGuideline = tool.promptGuidelines.join("\n");
+			expect(thinkingGuideline).toContain("set `thinking` on every planned task during create/batch_create");
+			expect(thinkingGuideline).toContain("Default to medium.");
+			expect(thinkingGuideline).toContain("Large or multi-file implementation alone is not hard.");
+			expect(thinkingGuideline).toContain("Use low for mechanical steps, verification runs and the final report.");
+			expect(thinkingGuideline).not.toContain("only when the user asks");
 
 			await tool.execute("todo-1", { action: "create", subject: "Investigate", thinking: "high" }, undefined, undefined, ctx);
 			await tool.execute("todo-2", { action: "update", id: 1, status: "in_progress", activeForm: "investigating" }, undefined, undefined, ctx);

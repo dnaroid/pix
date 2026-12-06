@@ -115,36 +115,17 @@ describe.serial("model tools", () => {
 		expect(pi.activeTools).toEqual(["custom", "Read", "Edit", "Write", "Bash", "Grep", "Glob"]);
 	});
 
-	test.serial("appends a one-line Read/Grep hint only to read-only shell commands", async () => {
-		const { isReadOnlyFileShellCommand, SHELL_READ_HINT } = await import("../src/model-tools/shell-read-hint.js");
-		for (const command of [
-			"cat a.ts",
-			"cd src && grep -n \"a\\|b\" x.ts | head -20; sed -n 1,40p y.ts",
-			"ls src; wc -l a.ts && tail -5 b.ts 2>/dev/null",
-			"rg -n 'a > b' src",
-		]) expect(isReadOnlyFileShellCommand(command)).toBe(true);
-		for (const command of [
-			"ls src",
-			"npm test",
-			"grep -rn foo src | jq .",
-			"cat a > b",
-			"sed -i 's/a/b/' x",
-			"find . -name '*.tmp' -delete",
-			"echo $(cat a)",
-			"git log | head",
-		]) expect(isReadOnlyFileShellCommand(command)).toBe(false);
-
+	test.serial("passes through read-only command output for Bash and shell", async () => {
 		const { default: register } = await import("../src/model-tools/index.js");
 		const pi = new FakePi();
 		register(pi as any, MODEL_TOOL_TEST_DEPENDENCIES as any);
 		const cwd = tempDir();
-		const read = await pi.tools.get("Bash").execute("call", { command: "cat a.ts | head" }, undefined, undefined, { cwd });
-		expect(read.content[0].text).toBe(`bash ok\n\n${SHELL_READ_HINT}`);
-		const build = await pi.tools.get("Bash").execute("call", { command: "npm test" }, undefined, undefined, { cwd });
-		expect(build.content[0].text).toBe("bash ok");
-		const shell = await pi.tools.get("shell").execute("call", { command: "sed -n 1,5p a.ts" }, undefined, undefined, { cwd });
-		expect(shell.content[0].text).toContain(SHELL_READ_HINT);
-		expect(SHELL_READ_HINT.length).toBeLessThanOrEqual(120);
+		const command = "rg -n foo src";
+		for (const alias of ["Bash", "shell"]) {
+			const result = await pi.tools.get(alias).execute("call", { command }, undefined, undefined, { cwd });
+			expect(result.content).toEqual([{ type: "text", text: "bash ok" }]);
+			expect(result.details.args.command).toBe(command);
+		}
 	});
 
 	test.serial("keeps project_search active across model profile changes", async () => {

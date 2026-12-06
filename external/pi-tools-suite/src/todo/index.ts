@@ -123,14 +123,27 @@ function getAvailableTodoThinkingLevels(model: unknown): TodoThinkingLevel[] {
 function buildThinkingPromptParts(model: unknown): { promptSnippet?: string; promptGuidelines?: string[] } {
 	const levels = getAvailableTodoThinkingLevels(model);
 	if (levels.length <= 1) return {};
-	const lowEffortWording = levels.includes("off") ? "lower/off" : "lower";
 	return {
 		promptSnippet: `${DEFAULT_PROMPT_SNIPPET} Set per-item thinking: ${levels.join("|")}.`.trim(),
-		promptGuidelines: [
-			...DEFAULT_PROMPT_GUIDELINES,
-			`With todoThinking, set \`thinking\` on every planned task during create/batch_create: higher for investigation, hard debugging, risky edits or review; ${lowEffortWording} for mechanical steps and the final report.`,
-		],
+		promptGuidelines: [...DEFAULT_PROMPT_GUIDELINES, buildThinkingSelectionGuideline(levels)],
 	};
+}
+
+/** Anchors todo thinking to a default level so whole implementation phases do not escalate. */
+function buildThinkingSelectionGuideline(levels: TodoThinkingLevel[]): string {
+	const defaultLevel = levels.includes("medium") ? "medium" : "the lowest level above low";
+	const highLevel = levels.includes("high") ? "high" : "a higher level";
+	const lowLevel = levels.includes("low") ? "low" : "the lowest level";
+	const reserved = (["xhigh", "max"] as const).filter((level) => levels.includes(level));
+	return [
+		"With todoThinking, set `thinking` on every planned task during create/batch_create.",
+		"The level applies to every step of the task, including routine tool calls.",
+		`Default to ${defaultLevel}. Use ${highLevel} only when the task's core is hard reasoning: unclear root cause, concurrency/lifecycle or security design, or a non-trivial review.`,
+		"Large or multi-file implementation alone is not hard.",
+		`Use ${lowLevel} for mechanical steps, verification runs and the final report.`,
+		...(reserved.length ? [`Use ${reserved.join("/")} only when the user asks.`] : []),
+		"Split a hard decision into its own short task instead of raising a whole implementation phase.",
+	].join(" ");
 }
 
 function normalizeTodoThinkingLevelForModel(model: unknown, level: TodoThinkingLevel): TodoThinkingLevel {
