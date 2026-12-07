@@ -4,7 +4,7 @@ import { createSessionNameHandler } from "../session-name/index.js";
 import { createRecoveryHandlers } from "../session-recovery/index.js";
 import { onDemandToolExposure } from "../lib/tool-search-exposure.js";
 import { SESSION_TOOL_DESCRIPTION } from "../tool-descriptions.js";
-import { SESSION_PARAMETERS, validateSessionParams } from "./parameters.js";
+import { SESSION_PARAMETERS, sessionCommandHelp, validateSessionParams } from "./parameters.js";
 
 export default function session(pi: ExtensionAPI): void {
 	const handlers = { name: createSessionNameHandler(pi), ...createRecoveryHandlers() };
@@ -14,7 +14,7 @@ export default function session(pi: ExtensionAPI): void {
 		parameters: SESSION_PARAMETERS,
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
 			const error = validateSessionParams(params);
-			if (error) return { content: [{ type: "text", text: error }], isError: true, details: { valid: false } };
+			if (error) return { content: [{ type: "text", text: `${error}\n\n${sessionCommandHelp()}` }], isError: true, details: { valid: false } };
 			switch (params.action) {
 				case "name": return handlers.name(toolCallId, params);
 				case "overview": return handlers.overview(toolCallId, params, signal, onUpdate, ctx);

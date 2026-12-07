@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 class FakePi {
 	tools = new Map<string, any>();
@@ -177,6 +180,91 @@ describe("session recovery tools", () => {
 
 		const allResult = await execute(pi.tools.get("session"), "search", "search", { query: "Abandoned", scope: "all" }, ctx);
 		expect(jsonContent(allResult).matches[0].entryId).toBe("u-abandoned");
+	});
+
+	test("streams the owned file rather than the presentation tail, respecting the selected leaf", async () => {
+		const { pi } = await setup();
+		const dir = await mkdtemp(join(tmpdir(), "session-search-"));
+		const path = join(dir, "current.jsonl");
+		const timestamp = "2026-01-01T00:00:00.000Z";
+		const message = (id: string, parentId: string | null, role: string, content: unknown) =>
+			JSON.stringify({ type: "message", id, parentId, timestamp, message: { role, content } });
+		const entries = [
+			JSON.stringify({ type: "session", id: "live", timestamp }),
+			message("root", null, "user", "Ключ начальной задачи"),
+			message("active", "root", "assistant", [textPart(`${"a".repeat(65_537)} КЛЮЧ из старого фрагмента`)]),
+			JSON.stringify({ type: "custom", customType: "dcp-journal", data: "ключ служебный", id: "control", parentId: "active", timestamp }),
+			message("leaf", "control", "assistant", [{ type: "thinking", thinking: "ключ чернового плана" }]),
+			message("side", "root", "user", "ключ заброшенной ветки"),
+			message("escaped", "side", "assistant", [textPart("ключ")]).replace("ключ", "\\u043aлюч"),
+		];
+		let leaf = "leaf";
+		const ctx = { sessionManager: {
+			getSessionFile: () => path, getSessionId: () => "live", getLeafId: () => leaf,
+			getBranch: () => [], getEntries: () => [],
+		} };
+		const search = (params: object) => execute(pi.tools.get("session"), "search", "search", { query: "ключ", include_thinking: true, ...params }, ctx);
+		try {
+			await writeFile(path, entries.join("\r\n") + "\r\n");
+			const first = jsonContent(await search({ limit: 1 }));
+			expect(first.totalMatches).toBe(3);
+			expect(first.matches[0]).toMatchObject({ entryId: "root", sectionId: "section:root" });
+			const second = jsonContent(await search({ cursor: first.nextCursor }));
+			expect(second.matches).toMatchObject([
+				{ entryId: "active", sectionId: "section:root" },
+				{ entryId: "leaf", sectionId: "section:root", source: "thinking" },
+			]);
+			const all = jsonContent(await search({ scope: "all" }));
+			expect(all.matches.map((hit: { entryId: string }) => hit.entryId)).toEqual(["root", "active", "leaf", "side", "escaped"]);
+			leaf = "missing";
+			expect((await search({})).isError).toBe(true);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("only searches saved non-redacted thinking when explicitly requested", async () => {
+		const { pi } = await setup();
+		const thinking = (body: string, redacted = false) => ({ type: "thinking", thinking: body, redacted });
+		const entries = [
+			{ id: "notice", type: "message", message: { role: "assistant", content: [textPart("План готов"), thinking("План — черновик")] } },
+			{ id: "draft", type: "message", message: { role: "assistant", content: [thinking("Заметки: план этапов S0–S7")] } },
+			{ id: "hidden", type: "message", message: { role: "assistant", content: [thinking("план скрыт", true)] } },
+		];
+		const ctx = { sessionManager: new FakeSessionManager(entries, entries) };
+		const search = (params: object) => execute(pi.tools.get("session"), "search", "search", { query: "план", ...params }, ctx);
+		expect(jsonContent(await search({})).matches.map((match: any) => match.entryId)).toEqual(["notice"]);
+		const first = jsonContent(await search({ include_thinking: true, limit: 1 }));
+		expect(first.totalMatches).toBe(2);
+		expect(first.matches[0]).toMatchObject({ entryId: "notice", snippet: "План готов" });
+		expect((await search({ cursor: first.nextCursor })).details.cursorValid).toBe(false);
+		const second = jsonContent(await search({ include_thinking: true, cursor: first.nextCursor }));
+		expect(second.matches).toMatchObject([{ entryId: "draft", source: "thinking", snippet: "Заметки: план этапов S0–S7" }]);
+	});
+
+	test("accepts max_body_chars on search and paginates large snippets without truncating JSON", async () => {
+		const { pi } = await setup();
+		const query = "深".repeat(500);
+		const entries = Array.from({ length: 10 }, (_, i) => ({
+			id: `hit-${i}`, type: "message", message: { role: "assistant", content: [textPart(`${"a".repeat(4_000)}${query}${"b".repeat(4_000)}`)] },
+		}));
+		const ctx = { sessionManager: new FakeSessionManager(entries, entries) };
+		const search = (max_body_chars: number, cursor?: string) => execute(pi.tools.get("session"), "search", "search", { query, limit: 50, max_body_chars, ...(cursor ? { cursor } : {}) }, ctx);
+		expect(jsonContent(await search(1_500)).matches[0].snippet).toHaveLength(1_500);
+		const ids: string[] = [];
+		let cursor: string | undefined;
+		do {
+			const result = await search(8_000, cursor);
+			expect(result.isError).not.toBe(true);
+			expect(result.content[0].text.length).toBeLessThanOrEqual(30_000);
+			const page = jsonContent(result);
+			expect(page.totalMatches).toBe(10);
+			expect(page.matches[0].snippet).toContain(query);
+			ids.push(...page.matches.map((match: any) => match.entryId));
+			cursor = page.nextCursor;
+		} while (cursor && ids.length < 10);
+		expect(cursor).toBeNull();
+		expect(ids).toEqual(entries.map((entry) => entry.id));
 	});
 
 	test("reads a bounded section and reports unknown section IDs normally", async () => {

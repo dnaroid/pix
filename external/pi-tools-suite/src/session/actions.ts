@@ -2,7 +2,7 @@ export const SESSION_ACTION_FIELDS = {
 	name: ["name"],
 	overview: ["scope", "cursor", "max_sections"],
 	read: ["scope", "cursor", "section_id", "entry_id", "max_entries", "max_body_chars"],
-	search: ["scope", "cursor", "query", "case_sensitive", "limit"],
+	search: ["scope", "cursor", "query", "case_sensitive", "limit", "max_body_chars", "include_thinking"],
 	recovery: ["scope", "recent_error_limit"],
 } as const;
 

@@ -35,12 +35,18 @@ describe("session action dispatch", () => {
 			{ action: "read", max_entries: 51 }, { action: "read", max_body_chars: 8_001 },
 			{ action: "overview", cursor: "x".repeat(2_001) },
 			{ action: "search" }, { action: "search", query: "   " },
+			{ action: "search", query: "x", max_entries: 5 },
 			{ action: "search", query: "x".repeat(501) }, { action: "search", query: "x", case_sensitive: "true" },
 			{ action: "recovery", recent_error_limit: 21 },
 		]) {
 			const result = await tool.execute("invalid", input);
 			expect(result.isError).toBe(true);
 			expect(result.details.valid).toBe(false);
+			expect(result.content[0].text).toContain("Valid session commands:");
+			for (const action of tool.parameters.properties.action.enum) {
+				expect(result.content[0].text).toContain(`- action=${action}:`);
+			}
+			expect(result.content[0].text).toMatch(/- action=search:[^\n]*max_body_chars/);
 		}
 		expect(title()).toBe("Existing");
 	});

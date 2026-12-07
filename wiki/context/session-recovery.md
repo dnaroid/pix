@@ -56,10 +56,9 @@ The history actions are read-only:
 - `session action=search` performs bounded lexical search over raw entries.
 - `session action=recovery` summarizes deterministic recovery signals.
 
-Every history action defaults to the active root-to-leaf branch. `scope: "all"` includes
-abandoned branches through `SessionManager.getEntries()`. Both modes use raw
-append-only entries, not `buildContextEntries()`, so content hidden from the
-active model context by compaction remains discoverable.
+Every history action defaults to the active branch. `scope: "all"` includes
+abandoned branches. These actions use raw entries rather than
+`buildContextEntries()`, so they can find history hidden by compaction.
 
 ## Contracts
 
@@ -88,9 +87,26 @@ same scope.
 
 `session action=search` is case-insensitive by default and searches message text, tool
 arguments/results, custom-message content, and compaction or branch summaries.
-It returns entry and section IDs plus bounded snippets. Search pages use an
-opaque cursor bound to scope, query, and case-sensitivity. Regex and semantic
-search are out of scope for the MVP.
+For a persisted session, search streams the JSONL file owned by the current
+`SessionManager`, up to the file size captured when opened. It does not hydrate
+the manager or retain transcript bodies. Active search records only ancestry
+and section metadata on the first pass, follows the captured leaf's parent
+chain, then decodes candidate lines and renders snippets only for matches.
+`scope: "all"` scans in file order in one pass. Non-persisted or unflushed
+sessions use the manager's in-memory entries. Other history actions do not
+switch to file-backed reads.
+
+Set `include_thinking: true` to also look for text in saved, non-redacted
+assistant thinking blocks. A match from that source is labeled `source: "thinking"`;
+it is a record of deliberation, not a confirmed decision. Ordinary matches take
+precedence within an entry. This option does not change `read` or model replay.
+
+Search returns entry and section IDs plus snippets (360 characters by default).
+`max_body_chars` sets the per-snippet cap, from 100 to 8,000 characters; the
+total output budget can shorten the page. Continue with `nextCursor` when
+`hasMore` is true even if fewer than `limit` matches were returned. The cursor
+is bound to scope, query, case-sensitivity, and `include_thinking`. Regex and
+semantic search are not supported.
 
 ### Recovery context
 
@@ -113,7 +129,8 @@ tools are not guessed to be mutations.
   unresolved.
 - Action is required. The dispatcher rejects unknown actions, wrong types,
   out-of-schema bounds, unknown fields and fields belonging to another action
-  before touching the session. `search` requires a nonblank query.
+  before touching the session. Validation errors include the available actions
+  and parameters for each. `search` requires a nonblank query.
 - DCP regret recognizes only `session` history
   actions (`overview`, `read`, `search`, `recovery`). Title reads and renames
   (`name`) are excluded; old tool names are not classified.

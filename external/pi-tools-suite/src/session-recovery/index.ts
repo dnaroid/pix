@@ -1,5 +1,9 @@
-import { SESSION_LIMITS } from "../session/parameters.js";
+import { createHash } from "node:crypto";
+
+import { diagnosticErrorType, suiteDiagnostics } from "../lib/suite-diagnostics.js";
+import { SESSION_LIMITS, type SessionParams } from "../session/parameters.js";
 import { isDcpContinuityRead, readDcpContinuity } from "./dcp-continuity.js";
+import { scanSearchFile } from "./search-file.js";
 
 type Scope = "active" | "all";
 type UnknownRecord = Record<string, unknown>;
@@ -10,6 +14,7 @@ type SessionManagerLike = {
 	getHeader?: () => unknown;
 	getSessionFile?: () => unknown;
 	getSessionId?: () => unknown;
+	getLeafId?: () => unknown;
 	getSessionName?: () => unknown;
 };
 
@@ -42,7 +47,7 @@ type Section = {
 
 type RecoveryCursor =
 	| { version: 1; kind: "overview"; scope: Scope; afterSectionId: string }
-	| { version: 1; kind: "search"; scope: Scope; query: string; caseSensitive: boolean; afterEntryId: string }
+	| { version: 1; kind: "search"; scope: Scope; query?: string; queryHash?: string; caseSensitive: boolean; includeThinking?: boolean; afterEntryId: string }
 	| { version: 1; kind: "read"; scope: Scope; sectionId?: string; entryId: string; offset: number };
 
 const MAX_OUTPUT_CHARS = 30_000;
@@ -144,7 +149,9 @@ function decodeCursor(value: unknown): RecoveryCursor | undefined {
 			return parsed as RecoveryCursor;
 		}
 		if (
-			parsed.kind === "search" && typeof parsed.query === "string" && typeof parsed.caseSensitive === "boolean"
+			parsed.kind === "search" && (typeof parsed.query === "string" || typeof parsed.queryHash === "string")
+			&& typeof parsed.caseSensitive === "boolean"
+			&& (parsed.includeThinking === undefined || typeof parsed.includeThinking === "boolean")
 			&& typeof parsed.afterEntryId === "string"
 		) {
 			return parsed as RecoveryCursor;
@@ -476,13 +483,19 @@ function sectionIdByEntry(sections: Section[]): Map<string, string> {
 	return map;
 }
 
-function searchSnippet(text: string, query: string, caseSensitive: boolean, maximum = 360): string {
-	const haystack = caseSensitive ? text : text.toLocaleLowerCase();
-	const needle = caseSensitive ? query : query.toLocaleLowerCase();
-	const index = haystack.indexOf(needle);
-	if (index < 0) return preview(text, maximum);
-	const start = Math.max(0, index - Math.floor((maximum - needle.length) / 2));
-	const end = Math.min(text.length, start + maximum);
+function savedThinkingFrom(entry: EntryLike): string[] {
+	const message = messageFrom(entry);
+	if (message?.role !== "assistant" || !Array.isArray(message.content)) return [];
+	return message.content.flatMap((part) =>
+		isRecord(part) && part.type === "thinking" && part.redacted !== true && typeof part.thinking === "string" ? [part.thinking] : [],
+	);
+}
+
+function searchSnippet(text: string, index: number, matchLength: number, maximum: number): string {
+	if (text.length <= maximum) return text.replace(/\s+/g, " ").trim();
+	const room = maximum - 2; // Reserve space for both truncation marks.
+	const start = Math.min(text.length - room, Math.max(0, index - Math.floor(Math.max(0, room - matchLength) / 2)));
+	const end = start + room;
 	return `${start > 0 ? "…" : ""}${text.slice(start, end).replace(/\s+/g, " ").trim()}${end < text.length ? "…" : ""}`;
 }
 
@@ -641,66 +654,112 @@ export function createRecoveryHandlers() {
 		);
 	};
 
-	const search = async (_toolCallId: string, params: { query: string; scope?: Scope; cursor?: string; case_sensitive?: boolean; limit?: number }, _signal: AbortSignal | undefined, _onUpdate: unknown, ctx: unknown) => {
+	const search = async (_toolCallId: string, params: Omit<Extract<SessionParams, { action: "search" }>, "action">, signal: AbortSignal | undefined, _onUpdate: unknown, ctx: unknown) => {
 		const scope = scopeFrom(params.scope);
-		const entries = entriesFor(sessionManagerFrom(ctx), scope);
-		if (entries.length === 0) return emptyResult(scope);
+		const manager = sessionManagerFrom(ctx);
 		const query = params.query.trim().slice(0, MAX_SEARCH_QUERY_CHARS);
 		if (!query) return contentResult("Search query must not be empty.", { scope, query, matchCount: 0 });
+		const queryHash = createHash("sha256").update(query).digest("hex");
 
 		const caseSensitive = params.case_sensitive === true;
+		const includeThinking = params.include_thinking === true;
 		const cursor = params.cursor ? decodeCursor(params.cursor) : undefined;
 		if (
 			params.cursor && (!cursor || cursor.kind !== "search" || cursor.scope !== scope
-				|| cursor.query !== query || cursor.caseSensitive !== caseSensitive)
+				|| (cursor.queryHash !== undefined ? cursor.queryHash !== queryHash : cursor.query !== query)
+				|| cursor.caseSensitive !== caseSensitive || (cursor.includeThinking ?? false) !== includeThinking)
 		) {
 			return contentResult("Invalid or stale session action=search cursor for this scope/query.", { scope, query, cursorValid: false });
 		}
 		const needle = caseSensitive ? query : query.toLocaleLowerCase();
 		const limit = clampInteger(params.limit, DEFAULT_SEARCH_RESULTS, 1, MAX_SEARCH_RESULTS);
-		const sections = buildSections(entries);
-		const entrySections = sectionIdByEntry(sections);
-		const allMatches: UnknownRecord[] = [];
+		const snippetChars = clampInteger(params.max_body_chars, 360, 100, MAX_BODY_CHARS);
+		const matches: Array<UnknownRecord & { entryId: string }> = [];
+		let totalMatches = 0;
+		const afterEntryId = cursor?.kind === "search" ? cursor.afterEntryId : undefined;
+		let startIndex = afterEntryId ? undefined : 0;
+		const matchIndex = (text: string) => (caseSensitive ? text : text.toLocaleLowerCase()).indexOf(needle);
 
-		for (const entry of entries) {
-			const text = entryText(entry);
-			const haystack = caseSensitive ? text : text.toLocaleLowerCase();
-			if (!text || !haystack.includes(needle)) continue;
-			allMatches.push({
+		function visit(entry: EntryLike, sectionId: string) {
+			let text = entryText(entry);
+			let index = matchIndex(text);
+			let thinking = false;
+			if (index < 0 && includeThinking) {
+				for (const part of savedThinkingFrom(entry)) {
+					index = matchIndex(part);
+					if (index >= 0) { text = part; thinking = true; break; }
+				}
+			}
+			if (index < 0) return;
+			totalMatches++;
+			if (startIndex === undefined) {
+				if (afterEntryId === entry.id) startIndex = totalMatches;
+				return;
+			}
+			if (matches.length >= limit) return;
+			let snippet = searchSnippet(text, index, needle.length, snippetChars);
+			// Heavily escaped text can exceed the page budget even as a single match.
+			if (JSON.stringify(snippet).length > MAX_OUTPUT_CHARS - 6_000) {
+				snippet = searchSnippet(text, index, needle.length, 360);
+			}
+			matches.push({
 				entryId: entry.id,
-				sectionId: entrySections.get(entry.id),
+				sectionId,
 				type: entry.type,
 				...(messageRole(entry) ? { role: messageRole(entry) } : {}),
 				timestamp: entry.timestamp ?? null,
-				snippet: searchSnippet(text, query, caseSensitive),
+				...(thinking ? { source: "thinking" } : {}),
+				snippet,
 			});
 		}
-
-		let startIndex = 0;
-		if (cursor?.kind === "search") {
-			const index = allMatches.findIndex((match) => match.entryId === cursor.afterEntryId);
-			if (index < 0) {
-				return contentResult("The session changed and the search cursor no longer resolves on this branch.", { scope, query, cursorValid: false });
+		const path = manager?.getSessionFile?.();
+		const sessionId = manager?.getSessionId?.();
+		const leafId = manager?.getLeafId?.();
+		let searchedFile = false;
+		if (typeof path === "string" && typeof sessionId === "string" && (leafId === null || typeof leafId === "string")) {
+			try {
+				searchedFile = await scanSearchFile({ path, sessionId, leafId }, scope, query, caseSensitive, (entry, sectionId) => {
+					if (isEntry(entry)) visit(entry, sectionId);
+				}, signal);
+				if (sessionManagerFrom(ctx) !== manager || manager?.getSessionFile?.() !== path || manager?.getSessionId?.() !== sessionId) {
+					throw new Error("Current session changed during search");
+				}
+			} catch (error) {
+				signal?.throwIfAborted();
+				suiteDiagnostics.report("warn", "session", "session:search-file-failed", isRecord(ctx) && typeof ctx.cwd === "string" ? ctx.cwd : undefined, { errorType: diagnosticErrorType(error) });
+				return { ...contentResult("Could not read a consistent session file snapshot. Retry session search.", { scope, query, sourceAvailable: false }), isError: true };
 			}
-			startIndex = index + 1;
 		}
-		const matches = allMatches.slice(startIndex, startIndex + limit);
-		const hasMore = startIndex + matches.length < allMatches.length;
-		const lastEntryId = matches.at(-1)?.entryId;
-		const nextCursor = hasMore && typeof lastEntryId === "string"
-			? encodeCursor({ version: CURSOR_VERSION, kind: "search", scope, query, caseSensitive, afterEntryId: lastEntryId })
-			: undefined;
-		const payload = {
-			scope,
-			query,
-			caseSensitive,
-			totalMatches: allMatches.length,
-			returnedMatches: matches.length,
-			hasMore,
-			nextCursor: nextCursor ?? null,
-			matches,
+		if (!searchedFile) {
+			const entries = entriesFor(manager, scope);
+			if (entries.length === 0) return emptyResult(scope);
+			let sectionId = "";
+			for (const [index, entry] of entries.entries()) {
+				signal?.throwIfAborted();
+				if (isSectionStart(entry, index)) sectionId = `section:${entry.id}`;
+				visit(entry, sectionId);
+			}
+		}
+
+		if (startIndex === undefined) {
+			return contentResult("The session changed and the search cursor no longer resolves on this branch.", { scope, query, cursorValid: false });
+		}
+		const pageStart = startIndex;
+		const page = () => {
+			const hasMore = pageStart + matches.length < totalMatches;
+			const lastEntryId = matches[matches.length - 1]?.entryId;
+			const nextCursor = hasMore && lastEntryId
+				? encodeCursor({ version: CURSOR_VERSION, kind: "search", scope, queryHash, caseSensitive, includeThinking, afterEntryId: lastEntryId })
+				: null;
+			return { scope, query, caseSensitive, includeThinking, totalMatches, returnedMatches: matches.length, hasMore, nextCursor, matches };
 		};
-		return contentResult(payload, { scope, query, matchCount: allMatches.length, returnedCount: matches.length, hasMore, truncated: hasMore, nextCursor });
+		let payload = page();
+		while (matches.length > 1 && JSON.stringify(payload, null, 2).length > MAX_OUTPUT_CHARS) {
+			matches.pop();
+			payload = page();
+		}
+		const { hasMore, nextCursor } = payload;
+		return contentResult(payload, { scope, query, matchCount: totalMatches, returnedCount: matches.length, hasMore, truncated: hasMore, nextCursor: nextCursor ?? undefined });
 	};
 
 	const recoveryContext = async (toolCallId: string, params: { scope?: Scope; recent_error_limit?: number }, _signal: AbortSignal | undefined, _onUpdate: unknown, ctx: unknown) => {
