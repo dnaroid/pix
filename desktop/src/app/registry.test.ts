@@ -2,8 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRegistryStore } from "./registry.svelte";
 import type { RegistryItem } from "../lib/registry";
 
-const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
+const { invoke, confirmDesktopDeletion, warningToast } = vi.hoisted(() => ({
+  invoke: vi.fn(), confirmDesktopDeletion: vi.fn(), warningToast: vi.fn(),
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("../lib/confirm-deletion", () => ({ confirmDesktopDeletion }));
+vi.mock("./toasts.svelte", () => ({ toasts: { warning: warningToast } }));
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
 
 function fixture() {
   let workspace = "/project";
@@ -32,8 +42,61 @@ function fixture() {
   };
 }
 
-beforeEach(() => invoke.mockReset());
+beforeEach(() => {
+  invoke.mockReset();
+  confirmDesktopDeletion.mockReset();
+  warningToast.mockReset();
+});
 afterEach(() => vi.useRealTimers());
+
+describe("Registry cleanup of known projects", () => {
+  it("only sends the confirmed list, keeps its lock across project switches, and reports partial failure", async () => {
+    const { store, setWorkspace } = fixture();
+    const batch = deferred<unknown>();
+    const started = deferred<void>();
+    confirmDesktopDeletion.mockResolvedValue(true);
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "clean_known_projects_pi") { started.resolve(); return batch.promise; }
+      if (command === "project_pi_initialized") return true;
+      if (command === "project_pi_storage") return { totalBytes: 120, cleanupBytes: 0, cleanupAvailable: false };
+    });
+
+    const cleanup = store.cleanKnownProjects(() => ["/different/other", "/project", "relative"]);
+    await started.promise;
+    expect(confirmDesktopDeletion).toHaveBeenCalledWith(expect.stringContaining("/project\n/different/other"), expect.anything());
+    expect(invoke).toHaveBeenCalledWith("clean_known_projects_pi", { workspaces: ["/project", "/different/other"] });
+    setWorkspace("/third");
+    expect(store.actionId).toBe("cleanup-known-projects");
+    await expect(store.cleanProject()).resolves.toBe(false);
+    await store.cleanKnownProjects(() => []);
+    expect(confirmDesktopDeletion).toHaveBeenCalledTimes(1);
+
+    batch.resolve({ processed: 1, skipped: 0, failures: [{ workspace: "/different/other", error: "denied" }] });
+    await cleanup;
+    expect(store.actionId).toBeNull();
+    expect(invoke).toHaveBeenCalledWith("project_pi_storage", { workspace: "/third" });
+    expect(invoke).toHaveBeenCalledWith("log_desktop_diagnostic", expect.objectContaining({
+      diagnostic: "registry:known-project-cleanup: /different/other: denied",
+    }));
+    expect(warningToast).toHaveBeenCalledWith(expect.objectContaining({
+      message: ".pi cleanup: 1 processed, 0 skipped, 1 failed.",
+      detail: "/different/other: denied",
+    }));
+  });
+
+  it.each(["cancel", "workspace change", "history change"])("does not start cleanup after %s", async (reason) => {
+    const { store, setWorkspace } = fixture();
+    const decision = deferred<boolean>();
+    confirmDesktopDeletion.mockReturnValue(decision.promise);
+    let known = ["/other"];
+    const cleanup = store.cleanKnownProjects(() => known);
+    if (reason === "workspace change") setWorkspace("/third");
+    if (reason === "history change") known = ["/third"];
+    decision.resolve(reason !== "cancel");
+    await cleanup;
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});
 
 describe("Registry project initialization", () => {
   it("checks .pi locally without requiring a ready ACP session", async () => {

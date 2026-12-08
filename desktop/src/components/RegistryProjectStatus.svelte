@@ -44,6 +44,7 @@
     storageBusy = false,
     onInitializeProject,
     onCleanProject,
+    onCleanKnownProjects,
     onAction,
     onOpenProjectArtifact,
     onReview,
@@ -61,6 +62,7 @@
     storageBusy?: boolean;
     onInitializeProject: () => void;
     onCleanProject: () => void;
+    onCleanKnownProjects: () => void;
     onAction: (request: RegistryActionRequest, actionId: string) => void;
     onOpenProjectArtifact: (artifact: RegistryProjectArtifact) => void;
     onReview: (item: RegistryItem, intent: RegistryDiffIntent) => void;
@@ -68,6 +70,7 @@
 
   let menuOpen = $state(false);
   let menuRoot = $state<HTMLElement | null>(null);
+  let menuTrigger = $state<HTMLButtonElement>();
 
   const projectItems = $derived((snapshot?.items ?? []).filter((item) => item.type === "project"));
   const keyMismatch = $derived(projectItems.some((item) => item.status === "registry-changed"));
@@ -78,7 +81,7 @@
     item.status !== "up-to-date" && item.status !== "local-only" && item.status !== "local-changes"
   ));
   const expanded = $derived(projectSync.needsReview && attentionItems.length > 0);
-  const canCleanProjectPi = $derived(registryProjectCleanupAllowed({
+  const canCleanProjectPi = $derived(projectInitialized !== false && registryProjectCleanupAllowed({
     busy: storageBusy,
     actionId,
     loading: projectPiStorageLoading,
@@ -166,6 +169,53 @@
   });
 </script>
 
+{#snippet housekeeping()}
+  <div class="relative shrink-0">
+    <button
+      bind:this={menuTrigger}
+      class={iconButtonClass("sm", "popover")}
+      type="button"
+      aria-haspopup="menu"
+      aria-expanded={menuOpen}
+      aria-label="Project housekeeping"
+      title="Project housekeeping"
+      onclick={() => menuOpen = !menuOpen}
+    >
+      <EllipsisVertical class="h-3.5 w-3.5" aria-hidden="true" />
+    </button>
+    {#if menuOpen}
+      <div role="menu" aria-label="Project housekeeping" class="absolute right-0 top-7 z-50 w-56 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+        <div class="px-2 py-1.5 text-xs text-muted-foreground" title={projectPiStorageError ?? undefined}>.pi storage · {storageSummary()}</div>
+        <button
+          role="menuitem"
+          type="button"
+          class="flex min-h-7 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs text-tool-error hover:bg-tool-error/10 disabled:opacity-40"
+          disabled={!canCleanProjectPi}
+          onclick={cleanProjectPi}
+        >
+          {#if actionId === "cleanup-project"}
+            <RefreshCw class="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+            Cleaning…
+          {:else}
+            <Trash2 class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Clean .pi
+          {/if}
+        </button>
+        <button
+          role="menuitem"
+          type="button"
+          class="flex min-h-7 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs text-tool-error hover:bg-tool-error/10 disabled:opacity-40"
+          disabled={storageBusy || actionId !== null}
+          onclick={() => { menuOpen = false; menuTrigger?.focus(); onCleanKnownProjects(); }}
+        >
+          <Trash2 class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Clean .pi in known projects…
+        </button>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="min-w-0 space-y-1.5 border-b border-sidebar-border bg-panel p-2" bind:this={menuRoot}>
   {#if projectInitialized === false}
     <div class="flex min-w-0 items-center gap-2 px-1 py-1">
@@ -189,6 +239,7 @@
           Initialize
         {/if}
       </button>
+      {@render housekeeping()}
     </div>
   {:else if snapshot?.configured}
     <div class="flex min-w-0 items-center gap-2 px-1 py-1">
@@ -231,39 +282,7 @@
           Set key
         </button>
       {/if}
-      <div class="relative shrink-0">
-        <button
-          class={iconButtonClass("sm", "popover")}
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          aria-label="Project housekeeping"
-          title="Project housekeeping"
-          onclick={() => menuOpen = !menuOpen}
-        >
-          <EllipsisVertical class="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-        {#if menuOpen}
-          <div role="menu" aria-label="Project housekeeping" class="absolute right-0 top-7 z-50 w-56 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-            <div class="px-2 py-1.5 text-xs text-muted-foreground" title={projectPiStorageError ?? undefined}>.pi storage · {storageSummary()}</div>
-            <button
-              role="menuitem"
-              type="button"
-              class="flex min-h-7 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs text-tool-error hover:bg-tool-error/10 disabled:opacity-40"
-              disabled={!canCleanProjectPi}
-              onclick={cleanProjectPi}
-            >
-              {#if actionId === "cleanup-project"}
-                <RefreshCw class="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
-                Cleaning…
-              {:else}
-                <Trash2 class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Clean .pi
-              {/if}
-            </button>
-          </div>
-        {/if}
-      </div>
+      {@render housekeeping()}
     </div>
 
     {#if expanded}
@@ -311,5 +330,10 @@
         {/each}
       </div>
     {/if}
+  {:else}
+    <div class="flex items-center justify-between gap-2 px-1 py-1">
+      <span class="text-xs font-semibold text-foreground">Project storage</span>
+      {@render housekeeping()}
+    </div>
   {/if}
 </div>

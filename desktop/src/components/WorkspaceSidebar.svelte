@@ -240,6 +240,7 @@
     onRegistryRefresh,
     onRegistryInitializeProject,
     onRegistryCleanProject,
+    onRegistryCleanKnownProjects,
     onRegistryAction,
     onRegistryDiff,
     onRegistryCloseDiff,
@@ -370,6 +371,7 @@
     onRegistryRefresh: () => void;
     onRegistryInitializeProject: () => void;
     onRegistryCleanProject: () => void;
+    onRegistryCleanKnownProjects: () => void;
     onRegistryAction: (request: RegistryActionRequest, actionId: string) => void;
     onRegistryDiff: (item: RegistryItem, intent?: RegistryDiffIntent) => void;
     onRegistryCloseDiff: () => void;
@@ -1322,6 +1324,7 @@
             onRefresh={onRegistryRefresh}
             onInitializeProject={onRegistryInitializeProject}
             onCleanProject={onRegistryCleanProject}
+            onCleanKnownProjects={onRegistryCleanKnownProjects}
             onAction={onRegistryAction}
             onOpenProjectArtifact={openRegistryProjectArtifact}
             onDiff={onRegistryDiff}

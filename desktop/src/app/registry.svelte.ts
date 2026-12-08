@@ -60,6 +60,7 @@ export function createRegistryStore(options: RegistryStoreOptions) {
       && options.workspace()
       && !options.operationRunning()
       && actionId === null
+      && !storage.batchCleaning
       && resourceAutoPushState.phase !== "syncing"
     ),
     sync: async (scope) => {
@@ -90,6 +91,7 @@ export function createRegistryStore(options: RegistryStoreOptions) {
       && options.workspace()
       && !options.operationRunning()
       && actionId === null
+      && !storage.batchCleaning
       && backgroundSyncState.phase !== "syncing"
     ),
     push: async (ref) => {
@@ -195,6 +197,7 @@ export function createRegistryStore(options: RegistryStoreOptions) {
       || !workspace
       || options.operationRunning()
       || actionId !== null
+      || storage.batchCleaning
     ) return;
 
     actionId = nextActionId;
@@ -377,8 +380,9 @@ export function createRegistryStore(options: RegistryStoreOptions) {
     get projectPiCleanupAvailable() { return storage.cleanupAvailable; },
     get projectPiStorageLoading() { return storage.loading; },
     get projectPiStorageError() { return storage.error; },
-    get actionId() { return actionId; },
+    get actionId() { return storage.batchCleaning ? "cleanup-known-projects" : actionId; },
     get activity() {
+      if (storage.batchCleaning) return "Cleaning .pi in known projects…";
       if (waitingForSync) return "Action queued — waiting for background registry sync to finish.";
       if (actionId === "pull-resources") return "Pulling registry updates…";
       if (actionId === "push-resources") return "Pushing resource changes…";
@@ -392,6 +396,7 @@ export function createRegistryStore(options: RegistryStoreOptions) {
     refreshProjectInitialization: () => storage.refresh(),
     initializeProject: () => storage.initializeProject(),
     cleanProject: () => storage.cleanProject(),
+    cleanKnownProjects: (recentProjects: () => readonly string[]) => storage.cleanKnownProjects(recentProjects),
     autoCleanProject: (workspace: string) => storage.autoCleanProject(workspace),
     runAction,
     openDiff,

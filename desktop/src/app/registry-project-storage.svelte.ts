@@ -1,10 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createDiagnosticLogger, createFailureStreakReporter } from "../lib/diagnostic-logging";
+import { confirmDesktopDeletion } from "../lib/confirm-deletion";
+import { buildRecentProjects, isAbsoluteProjectPath } from "../lib/recent-projects";
+import { toasts } from "./toasts.svelte";
 
 type ProjectPiStorageSnapshot = {
   totalBytes: number | null;
   cleanupBytes: number;
   cleanupAvailable: boolean;
+};
+
+type KnownProjectCleanupReport = {
+  processed: number;
+  skipped: number;
+  failures: { workspace: string; error: string }[];
 };
 
 const PROJECT_LOCAL_INSPECTION_TIMEOUT_MS = 5_000;
@@ -35,6 +44,8 @@ export function createRegistryProjectStorage(options: RegistryProjectStorageOpti
   let cleanupAvailable = $state(false);
   let loading = $state(false);
   let error = $state<string | null>(null);
+  // The confirmed batch is window-wide and keeps running across workspace resets.
+  let batchCleaning = $state(false);
   let loadGeneration = 0;
   let lifecycleGeneration = 0;
   const diagnostics = createDiagnosticLogger(() => ({ workspace: options.workspace() }));
@@ -81,7 +92,7 @@ export function createRegistryProjectStorage(options: RegistryProjectStorageOpti
     const workspace = options.workspace();
     const requestLifecycle = lifecycleGeneration;
     const current = () => requestLifecycle === lifecycleGeneration && options.workspace() === workspace;
-    if (!workspace || options.busy()) return false;
+    if (!workspace || batchCleaning || options.busy()) return false;
 
     options.setActionId("initialize-project");
     options.setErrorMessage(null);
@@ -112,7 +123,7 @@ export function createRegistryProjectStorage(options: RegistryProjectStorageOpti
     const workspace = options.workspace();
     const requestLifecycle = lifecycleGeneration;
     const current = () => requestLifecycle === lifecycleGeneration && options.workspace() === workspace;
-    if (!workspace || options.busy()) return false;
+    if (!workspace || batchCleaning || options.busy()) return false;
 
     options.setActionId("cleanup-project");
     options.setErrorMessage(null);
@@ -127,6 +138,45 @@ export function createRegistryProjectStorage(options: RegistryProjectStorageOpti
     } finally {
       if (current()) {
         options.setActionId(null);
+        options.onChanged?.();
+      }
+    }
+  }
+
+  async function cleanKnownProjects(recentProjects: () => readonly string[]): Promise<void> {
+    const workspace = options.workspace();
+    const requestLifecycle = lifecycleGeneration;
+    if (!isAbsoluteProjectPath(workspace) || batchCleaning || options.busy()) return;
+    const targets = () => [workspace, ...buildRecentProjects(recentProjects()).filter(path => path !== workspace)];
+    const workspaces = targets();
+
+    const confirmed = await confirmDesktopDeletion(
+      `Remove generated .pi data from the initialized Pix projects listed below? Scratch output in artifacts/ and subagents/ and non-canonical entries can be removed. Canonical project state and owned-launch records are preserved. Missing and uninitialized projects are skipped.\n\n${workspaces.join("\n")}`,
+      { title: "Clean .pi in known projects?", okLabel: "Clean projects" },
+    );
+    if (!confirmed || requestLifecycle !== lifecycleGeneration || workspace !== options.workspace()
+      || batchCleaning || options.busy() || JSON.stringify(workspaces) !== JSON.stringify(targets())) return;
+
+    batchCleaning = true;
+    options.setErrorMessage(null);
+    try {
+      const { processed, skipped, failures } = await invoke<KnownProjectCleanupReport>("clean_known_projects_pi", { workspaces });
+      const message = `.pi cleanup: ${processed} processed, ${skipped} skipped, ${failures.length} failed.`;
+      if (failures.length) {
+        for (const { workspace, error } of failures) {
+          diagnostics.warn("registry:known-project-cleanup", `${workspace}: ${error}`);
+        }
+        toasts.warning({ message, source: "Registry", detail: failures.map(({ workspace, error }) => `${workspace}: ${error}`).join("; ") });
+      } else {
+        toasts[processed ? "success" : "info"]({ message, source: "Registry" });
+      }
+    } catch (caught) {
+      options.reportError(caught);
+    } finally {
+      try {
+        await refresh();
+      } finally {
+        batchCleaning = false;
         options.onChanged?.();
       }
     }
@@ -163,9 +213,11 @@ export function createRegistryProjectStorage(options: RegistryProjectStorageOpti
     get cleanupAvailable() { return cleanupAvailable; },
     get loading() { return loading; },
     get error() { return error; },
+    get batchCleaning() { return batchCleaning; },
     refresh,
     initializeProject,
     cleanProject,
+    cleanKnownProjects,
     autoCleanProject,
     reset,
   };

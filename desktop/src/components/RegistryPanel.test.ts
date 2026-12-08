@@ -103,11 +103,19 @@ describe("RegistryProjectStatus quiet-by-default sync row", () => {
   });
 
   it("uses the same cleanup policy for the menu and confirmation, with an unknown-size fallback", () => {
-    expect(projectStatusSource).toContain("const canCleanProjectPi = $derived(registryProjectCleanupAllowed({");
+    expect(projectStatusSource).toContain("const canCleanProjectPi = $derived(projectInitialized !== false && registryProjectCleanupAllowed({");
     expect(projectStatusSource).toContain("disabled={!canCleanProjectPi}");
     expect(projectStatusSource).toContain("if (!canCleanProjectPi) return;");
     expect(projectStatusSource).toContain("projectPiStorageError === requestedError && canCleanProjectPi) onCleanProject();");
     expect(projectStatusSource).toContain("Clean generated data from .pi? The storage size is unavailable.");
+  });
+
+  it("offers known-project cleanup from the housekeeping menu without remote setup", () => {
+    expect(projectStatusSource).toContain("Clean .pi in known projects…");
+    expect(projectStatusSource.match(/\{@render housekeeping\(\)\}/g)).toHaveLength(3);
+    expect(panelSource).toContain("{onCleanKnownProjects}");
+    expect(sidebarSource).toContain("onCleanKnownProjects={onRegistryCleanKnownProjects}");
+    expect(sidebarViewModelSource).toContain("options.registry.cleanKnownProjects(options.projectWorkspace.readRecentProjects)");
   });
 
   it("shows routine project changes as automatic sync but keeps review items visible on errors", () => {

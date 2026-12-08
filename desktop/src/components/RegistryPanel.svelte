@@ -36,6 +36,7 @@
     onRefresh,
     onInitializeProject,
     onCleanProject,
+    onCleanKnownProjects,
     onAction,
     onOpenProjectArtifact,
     onDiff,
@@ -60,6 +61,7 @@
     onRefresh: () => void;
     onInitializeProject: () => void;
     onCleanProject: () => void;
+    onCleanKnownProjects: () => void;
     onAction: (request: RegistryActionRequest, actionId: string) => void;
     onOpenProjectArtifact: (artifact: RegistryProjectArtifact) => void;
     onDiff: (item: RegistryItem, intent?: RegistryDiffIntent) => void;
@@ -128,6 +130,7 @@
       {remoteBusy}
       {onInitializeProject}
       {onCleanProject}
+      {onCleanKnownProjects}
       {onAction}
       {onOpenProjectArtifact}
       onReview={openItemDiff}

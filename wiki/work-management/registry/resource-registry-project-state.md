@@ -344,6 +344,16 @@ JSONC/task overlay import or fallback.
   and an inspection still loading remain disabled. Inspection failures emit the
   existing diagnostic warning once per failure streak; recovery or workspace
   reset allows a later streak to warn again.
+- The Registry housekeeping menu also offers **Clean .pi in known projects…**,
+  independent of remote Registry setup and the current project's storage meter.
+  The destructive confirmation lists the current project and Pix Desktop's
+  recent projects, including projects in other folders. The action never
+  discovers projects by scanning the disk. If the project list or active
+  workspace changes during confirmation, nothing is deleted. Only initialized
+  projects are cleaned, using the same Manual Clean rules. Missing and
+  uninitialized projects, duplicate canonical workspace paths and the home
+  directory are skipped. A failure in one project does not stop the rest;
+  the notification reports processed, skipped and failed counts.
 - Registry cleanup is allowlist-based and never resets project state. The
   canonical top-level project directories are `agents/`, `artifacts/`,
   `plans/`, `search/`, `skills/`, `subagents/`, `supervisor/`, and

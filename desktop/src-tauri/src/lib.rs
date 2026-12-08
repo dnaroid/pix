@@ -67,6 +67,7 @@ mod plan_progress;
 mod preview_file;
 mod preview_file_action;
 mod project_browser;
+mod project_cache_cleanup;
 mod project_directory_link;
 mod project_entry_clipboard;
 mod project_entry_drag;
@@ -8795,6 +8796,7 @@ pub fn run() {
             initialize_project_pi,
             project_pi_storage,
             clean_project_pi,
+            project_cache_cleanup::clean_known_projects_pi,
             auto_clean_project_pi,
             write_project_markdown,
             read_home_file,

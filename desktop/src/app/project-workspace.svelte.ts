@@ -332,6 +332,15 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
 
   return {
     get recentProjects() { return recentProjects; },
+    readRecentProjects() {
+      try {
+        const saved = localStorage.getItem(RECENT_PROJECTS_STORAGE_KEY);
+        if (saved !== null) return parseRecentProjects(saved);
+      } catch {
+        // History remains usable in memory if shared storage is unavailable.
+      }
+      return recentProjects;
+    },
     get projectColors() { return projectColors; },
     get projectIcons() { return projectIcons; },
     get externalEditor() { return externalEditor; },
