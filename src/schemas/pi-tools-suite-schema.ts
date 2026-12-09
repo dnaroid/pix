@@ -352,6 +352,7 @@ export const PiToolsSuiteConfigSchema = Type.Object(
 			]),
 			{ description: "Limit per-todo thinking with {min,max}. Keys support provider/model, bare-model, and * / ? wildcards; null removes an inherited policy. Invalid ranges and string values are ignored." },
 		)),
+		audioAnalyzeModel: Type.Optional(Type.String({ maxLength: 256, pattern: "^(?!openrouter/openrouter/)(?!.*:batch$)openrouter/[A-Za-z0-9_.-]+/[A-Za-z0-9_.:/-]+$", description: "User-global OpenRouter audio analysis and transcription model, selected in Model Wizard. Omit for Gemini 2.5 Flash Lite (or legacy environment fallback). Does not authorize audio upload." })),
 		lookupModel: Type.Optional(Type.Union([Type.String(), Type.Null()], { description: "Vision-capable provider/model used by GLM's lookup tool; unset or null disables lookup." })),
 		lookupFallbackModels: Type.Optional(Type.Array(Type.String(), { description: "Ordered lookup model fallbacks tried after lookupModel." })),
 		frontierModels: Type.Optional(Type.Union([Type.Array(FrontierModelEntry), Type.Null()], { description: "Ordered frontier models used by frontier-selecting sub-agent roles (oracle, frontier-review, delivery-review). A layer's list replaces inherited entries; null restores the built-in list." })),

@@ -113,3 +113,21 @@ test("frontier list: no role default leaks in; explicit extras replace the tail 
 	writeRoles(roles, home, { "frontier-extra": [] });
 	assert.deepEqual(parse(readFileSync(p.suite, "utf8")).frontierModels, [{ model: "p/c" }]);
 });
+
+test("audio model round-trips through ACP requests and clears back to default", async () => {
+	const {parseSetupRequest,currentSlotValues} = await import("../src/acp/model-setup.js");
+	const home = mkdtempSync(join(tmpdir(),"model-setup-audio-"));
+	const roles = {main:"p/a",fast:"p/b",strong:"p/c"};
+	const ref = "openrouter/google/gemini-2.5-flash";
+	const req = parseSetupRequest({...roles,overrides:{"audio-analysis":ref}});
+	writeRoles(req.roles,home,req.overrides);
+	assert.equal(currentSlotValues(home)["audio-analysis"],ref);
+	assert.equal(parse(readFileSync(setupConfigPaths(home).suite,"utf8")).audioAnalyzeModel,ref);
+	writeRoles(roles,home);
+	assert.equal(currentSlotValues(home)["audio-analysis"],ref);
+	assert.throws(()=>parseSetupRequest({...roles,overrides:{"audio-analysis":"google/gemini-2.5-flash"}}));
+	assert.throws(()=>parseSetupRequest({...roles,overrides:{"audio-analysis":"openrouter/google/model:batch"}}));
+	const clear = parseSetupRequest({...roles,overrides:{"audio-analysis":""}});
+	writeRoles(clear.roles,home,clear.overrides);
+	assert.equal(currentSlotValues(home)["audio-analysis"],undefined);
+});

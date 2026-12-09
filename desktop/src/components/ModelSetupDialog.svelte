@@ -46,7 +46,8 @@
   });
   const options = $derived(allModels.map(toOption));
   const visionOptions = $derived(allModels.filter((m) => m.vision).map(toOption));
-  const slotOptions = (slot: { id?: string; vision?: boolean; openrouter?: boolean }) => (slot.vision ? visionOptions : options)
+  const audioOptions = $derived((status?.models ?? []).filter((m) => m.audio && m.ref.startsWith("openrouter/")).map(toOption));
+  const slotOptions = (slot: { id?: string; vision?: boolean; audio?: boolean; openrouter?: boolean }) => (slot.audio ? audioOptions : slot.vision ? visionOptions : options)
     .filter((o) => (!slot.openrouter || o.value.startsWith("openrouter/"))
       && (!slot.id?.startsWith("knowledge-judge") || (o.value.length <= 256 && /^[^\s/:]+\/[^\s:]+$/u.test(o.value))));
   let searchOn = $state(false);
@@ -91,7 +92,7 @@
   const PAGES: readonly (readonly [string, readonly string[]])[] = [
     ["Features", ["Sessions", "Assistant", "Git"]],
     ["Routing & desktop", ["Routing", "Desktop"]],
-    ["Agents", ["Frontier", "Sub-agents", "Context", "Vision"]],
+    ["Agents", ["Frontier", "Sub-agents", "Context", "Vision", "Audio"]],
   ];
   const shortLabel = (label: string) => label.replace(/^Routing tier: /, "").replace(/^Sub-agent: /, "").replace(/^Contradiction judge \(Desktop override\)$/, "Desktop override").replace(/^Frontier model \((\w+)\)$/, (_, w: string) => w[0]!.toUpperCase() + w.slice(1));
   const pages = $derived.by(() => {

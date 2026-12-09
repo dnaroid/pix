@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  AcpPixExtensions,
   REGISTRY_MUTATION_TIMEOUT_MS,
   REGISTRY_REFRESH_TIMEOUT_MS,
   registryActionTimeoutMs,
@@ -28,4 +29,18 @@ describe("registryActionTimeoutMs", () => {
     expect(registryActionTimeoutMs({ action: "project-key" })).toBeNull();
     expect(registryActionTimeoutMs({ action: "tags", type: "skill", name: "pdf" })).toBeNull();
   });
+});
+
+it("preserves audio capability and the wizard slot constraint across ACP", async () => {
+  const ref = "openrouter/google/gemini-2.5-flash";
+  const client = new AcpPixExtensions(async <T>() => ({
+    configured: true, models: [{ref,label:"Gemini Flash",vision:true,audio:true},{ref:"p/text",label:"Text",vision:false}],
+    slots:[{id:"audio-analysis",label:"Audio analysis",group:"Audio",role:"main",optional:true,audio:true,openrouter:true}],
+    currentSlots:{"audio-analysis":ref},
+  }) as T);
+  const state = await client.modelSetupStatus();
+  expect(state.models[0]?.audio).toBe(true);
+  expect(state.models[1]?.audio).toBeUndefined();
+  expect(state.slots[0]).toMatchObject({audio:true,openrouter:true,optional:true});
+  expect(state.currentSlots["audio-analysis"]).toBe(ref);
 });

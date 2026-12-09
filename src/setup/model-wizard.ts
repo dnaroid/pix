@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parse as parseJsonc, type ParseError } from "jsonc-parser";
 
+import { listAudioModelRefs } from "./audio-model-catalog.js";
 import { getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
 
 import {
@@ -36,6 +37,7 @@ export async function listAvailableModels(agentDir = getAgentDir()): Promise<Can
 		refreshOnCreate: false,
 	});
 	const models = await runtime.getAvailable();
+	const audioRefs = models.some(m => m.provider === "openrouter") ? await listAudioModelRefs() : new Set<string>();
 	return models.map((m) => ({
 		provider: m.provider,
 		id: m.id,
@@ -44,6 +46,7 @@ export async function listAvailableModels(agentDir = getAgentDir()): Promise<Can
 		costOutput: m.cost?.output,
 		contextWindow: m.contextWindow,
 		vision: Array.isArray((m as { input?: unknown }).input) && ((m as { input: unknown[] }).input).includes("image"),
+		audio: audioRefs.has(modelRefOf(m)),
 	}));
 }
 
@@ -92,7 +95,7 @@ async function askSlots(io: WizardIo, models: readonly CandidateModel[], roles: 
 	let group = "";
 	for (const slot of orderedSlots()) {
 		if (slot.group !== group) { group = slot.group; io.print(`\n${group}`); }
-		const pool = models.filter((m) => (!slot.vision || m.vision) && (!slot.openrouter || m.provider === "openrouter")
+		const pool = models.filter((m) => (!slot.vision || m.vision) && (!slot.audio || m.audio) && (!slot.openrouter || m.provider === "openrouter")
 			&& (!slot.id.startsWith("knowledge-judge") || (modelRefOf(m).length <= 256 && /^[^\s/:]+\/[^\s:]+$/u.test(modelRefOf(m)))));
 		if (slot.list) {
 			const primary = (slot.parent && chosen[slot.parent]) || "";
@@ -109,6 +112,10 @@ async function askSlots(io: WizardIo, models: readonly CandidateModel[], roles: 
 			}
 			continue;
 		}
+		if (slot.audio) {
+			io.print("  Audio-capable OpenRouter models:");
+			for (const m of pool) io.print(`    ${models.indexOf(m)+1}. ${modelRefOf(m)}`);
+		}
 		const base = slot.optional ? slot.emptyLabel ?? "none" : roles[slot.role];
 		chosen[slot.id] = slot.optional ? "" : base;
 		for (;;) {
@@ -118,7 +125,7 @@ async function askSlots(io: WizardIo, models: readonly CandidateModel[], roles: 
 			if (answer === "-" && slot.optional) { overrides[slot.id] = ""; chosen[slot.id] = ""; break; }
 			const ref = resolveModelAnswer(answer, models);
 			if (ref && pool.some((m) => modelRefOf(m) === ref)) { chosen[slot.id] = ref; if (ref !== base) overrides[slot.id] = ref; break; }
-			io.print("    Enter a number from the list or a full provider/model ref" + (slot.vision ? " of a vision-capable model." : "."));
+			io.print("    Enter a number from the list or a full provider/model ref" + (slot.audio ? " of an audio-capable OpenRouter model." : slot.vision ? " of a vision-capable model." : "."));
 		}
 		if (slot.thinking) {
 			for (;;) {

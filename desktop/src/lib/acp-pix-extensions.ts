@@ -118,7 +118,7 @@ export interface DocumentTranslation {
 export interface ModelSetupRoles { readonly main: string; readonly fast: string; readonly strong: string }
 export interface ModelSetupStatus {
   readonly configured: boolean;
-  readonly models: readonly { ref: string; label: string; vision: boolean }[];
+  readonly models: readonly { ref: string; label: string; vision: boolean; audio?: boolean }[];
   readonly suggested: ModelSetupRoles | undefined;
   readonly current: ModelSetupRoles | undefined;
   readonly slots: readonly ModelSetupSlot[];
@@ -130,7 +130,7 @@ export interface ModelSetupStatus {
 export interface ModelSetupSlot {
   readonly id: string; readonly label: string; readonly group: string; readonly role: keyof ModelSetupRoles;
   readonly file?: "pix" | "suite" | "desktop";
-  readonly optional?: boolean; readonly vision?: boolean;
+  readonly optional?: boolean; readonly vision?: boolean; readonly audio?: boolean;
   readonly parent?: string; readonly list?: boolean; readonly thinking?: boolean; readonly openrouter?: boolean;
   readonly emptyLabel?: string; readonly thinkingDefaultLabel?: string;
 }
@@ -683,7 +683,7 @@ export class AcpPixExtensions {
     if (!isRecord(response) || typeof response.configured !== "boolean" || !Array.isArray(response.models)) {
       throw new Error("pix/setup/models returned an invalid response");
     }
-    const models = response.models.flatMap((m) => isRecord(m) && typeof m.ref === "string" && typeof m.label === "string" ? [{ ref: m.ref, label: m.label, vision: m.vision === true }] : []);
+    const models = response.models.flatMap((m) => isRecord(m) && typeof m.ref === "string" && typeof m.label === "string" ? [{ ref: m.ref, label: m.label, vision: m.vision === true, ...(m.audio === true ? { audio: true } : {}) }] : []);
     const s = response.suggested;
     const suggested = isRecord(s) && typeof s.main === "string" && typeof s.fast === "string" && typeof s.strong === "string"
       ? { main: s.main, fast: s.fast, strong: s.strong } : undefined;
@@ -693,7 +693,7 @@ export class AcpPixExtensions {
     const slots = Array.isArray(response.slots)
       ? response.slots.flatMap((x) => isRecord(x) && typeof x.id === "string" && typeof x.label === "string" && typeof x.group === "string"
         && (x.role === "main" || x.role === "fast" || x.role === "strong")
-        ? [{ id: x.id, label: x.label, group: x.group, role: x.role, ...(x.optional === true ? { optional: true } : {}), ...(x.vision === true ? { vision: true } : {}), ...(typeof x.parent === "string" ? { parent: x.parent } : {}), ...(x.list === true ? { list: true } : {}), ...(x.thinking === true ? { thinking: true } : {}), ...(x.openrouter === true ? { openrouter: true } : {}), ...(typeof x.emptyLabel === "string" ? { emptyLabel: x.emptyLabel } : {}), ...(typeof x.thinkingDefaultLabel === "string" ? { thinkingDefaultLabel: x.thinkingDefaultLabel } : {}) } as ModelSetupSlot] : [])
+        ? [{ id: x.id, label: x.label, group: x.group, role: x.role, ...(x.optional === true ? { optional: true } : {}), ...(x.vision === true ? { vision: true } : {}), ...(x.audio === true ? { audio: true } : {}), ...(typeof x.parent === "string" ? { parent: x.parent } : {}), ...(x.list === true ? { list: true } : {}), ...(x.thinking === true ? { thinking: true } : {}), ...(x.openrouter === true ? { openrouter: true } : {}), ...(typeof x.emptyLabel === "string" ? { emptyLabel: x.emptyLabel } : {}), ...(typeof x.thinkingDefaultLabel === "string" ? { thinkingDefaultLabel: x.thinkingDefaultLabel } : {}) } as ModelSetupSlot] : [])
       : [];
     const currentSlots: Record<string, string> = {};
     if (isRecord(response.currentSlots)) {

@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { Check } from "typebox/value";
 import audioAnalyze, { audioAnalyzeParameters, registerAudioAnalyze } from "../src/audio-analyze/index.js";
 import { inspectAudio, measurePcm, resolveAudioFile, wavFromPcm } from "../src/audio-analyze/inspect.js";
-import { analyzeSemantics, padSpeechWav, DEFAULT_AUDIO_MODEL, semanticAuthorized, semanticModel } from "../src/audio-analyze/semantic.js";
+import { analyzeSemantics, padSpeechWav, DEFAULT_AUDIO_MODEL, semanticAuthorized, semanticModel, readAudioModelRef } from "../src/audio-analyze/semantic.js";
 import { runProcess, waitForConsent } from "../src/audio-analyze/process.mjs";
 import { subagentWorkTools } from "../src/async-subagents/core/child-tools.js";
 
@@ -15,7 +15,7 @@ const fixtures: string[] = [];
 const originalEnv = { ...process.env };
 afterEach(async () => {
 	for (const fixture of fixtures.splice(0)) await rm(fixture, { recursive: true, force: true });
-	for (const name of ["PIX_AUDIO_ANALYZE_MODEL", "PIX_AUDIO_ANALYZE_ALLOW_UPLOAD", "PI_OFFLINE", "PI_MODEL_SUITABLE_TOOLS_PRESERVE_SELECTION", "MODEL_SUITABLE_TOOLS_PRESERVE_SELECTION"]) {
+	for (const name of ["HOME", "PIX_AUDIO_ANALYZE_MODEL", "PIX_AUDIO_ANALYZE_ALLOW_UPLOAD", "PI_OFFLINE", "PI_MODEL_SUITABLE_TOOLS_PRESERVE_SELECTION", "MODEL_SUITABLE_TOOLS_PRESERVE_SELECTION"]) {
 		if (originalEnv[name] === undefined) delete process.env[name]; else process.env[name] = originalEnv[name];
 	}
 });
@@ -242,4 +242,32 @@ test("semantic prompt treats the target as a hypothesis and supplies measured si
 			return Response.json({choices:[{finish_reason:"stop",message:{content:"A tone, source unclear."}}]});
 		}) as typeof fetch,
 	});
+});
+
+test("wizard model changes are read from user-global config at each status call and selected for requests", async () => {
+	const home=await fixture();
+	process.env.HOME=home;
+	const dir=join(home,".config","pi");
+	await mkdir(dir,{recursive:true});
+	const path=join(dir,"pi-tools-suite.jsonc");
+	const selected="openrouter/google/gemini-2.5-flash";
+	await writeFile(path,JSON.stringify({audioAnalyzeModel:selected}));
+	expect(await readAudioModelRef()).toBe(selected);
+	expect(semanticModel({PIX_AUDIO_ANALYZE_MODEL:"google/gemini-2.5-flash-lite"},selected)).toBe("google/gemini-2.5-flash");
+	expect(semanticModel({},"google/gemini-2.5-flash")).toBeUndefined();
+	expect(semanticAuthorized({},false,selected)).toBe(false);
+	const p=fakePi();registerAudioAnalyze(p.pi);
+	const status=async()=>JSON.parse((await p.tools.get("audio_analyze").execute("x",{operation:"status"},undefined,undefined,{cwd:home,hasUI:false})).content[0].text);
+	expect((await status()).model).toBe("google/gemini-2.5-flash");
+	const result=await analyzeSemantics(tone(),undefined,signal(),{
+		env:{PIX_AUDIO_ANALYZE_ALLOW_UPLOAD:"1"},configuredModel:await readAudioModelRef(),key:async()=>"fake",
+		fetch:(async (_url:any,init:any)=>{
+			expect(JSON.parse(init.body).model).toBe("google/gemini-2.5-flash");
+			return Response.json({choices:[{finish_reason:"stop",message:{content:"A tone."}}]});
+		}) as typeof fetch,
+	});
+	expect(result.model).toBe("google/gemini-2.5-flash");
+	await writeFile(path,"{}");
+	delete process.env.PIX_AUDIO_ANALYZE_MODEL;
+	expect((await status()).model).toBe(DEFAULT_AUDIO_MODEL);
 });

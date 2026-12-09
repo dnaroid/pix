@@ -64,3 +64,36 @@ test("writers agree with slot overrides, optional fallbacks and search", async (
 	const search = { provider: "ollama" as const, model: "emb", vectorSize: 768, reranker: "r/x" };
 	assert.equal(applySearchToSuiteConfig("", search), rootSearch("", search));
 });
+
+test("audio model is an optional OpenRouter-only slot, independent of roles", () => {
+	const slot = MODEL_SLOTS.find(s => s.id === "audio-analysis")!;
+	assert.equal(slot.file, "suite");
+	assert.equal(slot.group, "Audio");
+	assert.equal(slot.audio, true);
+	assert.equal(slot.openrouter, true);
+	assert.equal(slot.optional, true);
+	const source = '{\n // keep unrelated config\n "extra":true,\n "audioAnalyzeModel":"openrouter/google/gemini-2.5-flash" }';
+	for (const overrides of [{}, {"audio-analysis":"openrouter/google/gemini-2.5-flash-lite"}, {"audio-analysis":""}]) {
+		const a = applyRolesToSuiteConfig(source, roles, overrides);
+		assert.equal(a, applyModelRolesToSuiteConfig(source, roles, overrides));
+		assert.match(a,/keep unrelated config/);
+		assert.equal(JSON.parse(applyRolesToPixConfig("", roles, overrides)).audioAnalyzeModel, undefined);
+		assert.equal(JSON.parse(applyRolesToDesktopConfig("", roles, overrides)).audioAnalyzeModel, undefined);
+	}
+	assert.match(applyModelRolesToSuiteConfig(source, roles), /openrouter\/google\/gemini-2.5-flash"/);
+	assert.throws(() => applyRolesToSuiteConfig(source,roles,{"audio-analysis":"google/gemini-2.5-flash"}));
+});
+test("mirrored audio capability catalogs accept audio-to-text only", async () => {
+	const root = await import("../src/setup/audio-model-catalog.js");
+	const acp = await import("../acp/src/acp/audio-model-catalog.js");
+	const model = (id: string, input: string[], output: string[]) => ({id,architecture:{input_modalities:input,output_modalities:output}});
+	const fixture = {data:[model("google/gemini-2.5-flash",["text","audio"],["text"]),model("x/text",["text"],["text"]),model("x/speech",["audio"],["audio"]),model("x/batch:batch",["audio"],["text"]),model("openrouter/auto-beta",["audio"],["text"])]};
+	for(const impl of [root,acp]) {
+		assert.deepEqual([...impl.audioRefsFromCatalog(fixture)],["openrouter/google/gemini-2.5-flash"]);
+		let calls=0;
+		const mock = (async (_url: unknown, init?: RequestInit) => { calls++; assert.equal(init?.headers, undefined); return Response.json(fixture); }) as typeof fetch;
+		assert.deepEqual([...await impl.listAudioModelRefs(mock,{})],["openrouter/google/gemini-2.5-flash"]);
+		assert.deepEqual([...await impl.listAudioModelRefs(mock,{PI_OFFLINE:"1"})],[impl.DEFAULT_AUDIO_MODEL_REF]);
+		assert.equal(calls,1);
+	}
+});

@@ -202,6 +202,12 @@
       },
       "description": "Limit per-todo thinking with {min,max}. Keys support provider/model, bare-model, and * / ? wildcards; null removes an inherited policy. Invalid ranges and string values are ignored."
     },
+    "audioAnalyzeModel": {
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^(?!openrouter/openrouter/)(?!.*:batch$)openrouter/[A-Za-z0-9_.-]+/[A-Za-z0-9_.:/-]+$",
+      "description": "User-global OpenRouter audio analysis and transcription model, selected in Model Wizard. Omit for Gemini 2.5 Flash Lite (or legacy environment fallback). Does not authorize audio upload."
+    },
     "lookupModel": {
       "anyOf": [
         {

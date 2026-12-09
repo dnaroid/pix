@@ -431,7 +431,9 @@ The model setup wizards write the same suite model keys: TUI `pix install
 model is the primary; extra frontier models have no role default; an untouched
 list keeps existing entries with their flags and aliases),
 `builtinAgentModels`, the DCP summarizer pair and the vision `lookupModel` /
-`lookupFallbackModels` pair (optional, written only when set or cleared) and,
+`lookupFallbackModels` pair (optional, written only when set or cleared),
+the optional [audio analysis model](../tools/audio-analyze.md) `audioAnalyzeModel`
+(Agents → Audio, independent of the three roles) and,
 on explicit request, `search.embedding` / `search.rerankerModel` in the
 user-level suite config (enabling embeddings sends project code and knowledge
 text to the chosen provider).

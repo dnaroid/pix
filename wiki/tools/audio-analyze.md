@@ -46,7 +46,26 @@ and Windows installations remain user-owned. Status only probes.
 ## Model and privacy
 
 Default OpenRouter model: `google/gemini-2.5-flash-lite`.
-Override via the user process environment `PIX_AUDIO_ANALYZE_MODEL`.
+Select the model in Desktop **Model Wizard → Agents → Audio → Audio analysis**
+or CLI `pix install --models` (customize individual models → Audio).
+Both wizards store an optional `audioAnalyzeModel` ref such as
+`"openrouter/google/gemini-3.1-flash-lite"` in the user-global
+`~/.config/pi/pi-tools-suite.jsonc`. Project config is not consulted.
+The explicit wizard selection takes precedence over the legacy
+`PIX_AUDIO_ANALYZE_MODEL` environment fallback; if neither is set, Flash
+Lite is used. Clearing the slot removes the explicit setting. Each
+invocation reads the current selection, snapshots it for the consent and
+provider request, and strips the outer `openrouter/` provider prefix.
+Changing the model does not authorize audio upload or enable fallbacks.
+
+The wizard intersects its authenticated model inventory with OpenRouter's
+public audio-input/text-output catalog (bounded request on opening setup;
+no credentials or media sent). The pinned SDK only describes text/image
+input, so it cannot supply audio capability by itself. Automatic OpenRouter
+routing and batch aliases are excluded. In offline mode or on catalog
+failure only the known default is marked audio-capable; existing
+configured values remain visible. A catalog capability is not a guarantee
+of provider availability or recognition quality.
 Use the existing OpenRouter API key or Pi auth.json credentials. File
 uploads require interactive consent or a user environment grant
 `PIX_AUDIO_ANALYZE_ALLOW_UPLOAD=1`; microphone capture always requires

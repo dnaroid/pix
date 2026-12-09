@@ -7,6 +7,8 @@ export const DEFAULT_PI_TOOLS_SUITE_CONFIG_JSONC = String.raw`{
   // Select a Wiki contradiction judge explicitly (provider/model). Desktop can override each field.
   // The judge is independent of Search and session models; report language: en or ru.
   "knowledgeCheck": { "modelRef": "", "thinking": "low", "reportLanguage": "en" },
+  // Model Wizard > Agents > Audio (optional, defaults to Gemini 2.5 Flash Lite).
+  // "audioAnalyzeModel": "openrouter/google/gemini-2.5-flash-lite",
   // Complete extension lists. Empty arrays disable the corresponding category.
   "search": {
     // Optional OpenRouter reranking across Code/Knowledge/Sessions/Tasks/Commits.

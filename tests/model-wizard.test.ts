@@ -65,3 +65,14 @@ test("wizard customizes slots and writes search settings", async () => {
 	assert.equal(suite.search.embedding.embeddingModel, "emb");
 	assert.ok(asked.some((q) => q.includes("Lookup")));
 });
+
+test("CLI audio selection rejects text-only and other-provider models, then saves audio choice", async () => {
+	const home = mkdtempSync(join(tmpdir(),"wiz-audio-"));
+	const choices = [{provider:"openrouter",id:"x/text"}, {provider:"google",id:"x/audio",audio:true}, {provider:"openrouter",id:"google/gemini-2.5-flash",audio:true}];
+	const answers = ["openrouter/x/text","google/x/audio","openrouter/google/gemini-2.5-flash"];
+	const messages: string[] = [];
+	await runModelWizard({homeDir:home,models:choices,io:{print:msg=>messages.push(msg),ask:async q=>q.includes("Customize individual")?"y":q.includes("Audio analysis")?answers.shift()??"":""}});
+	assert.equal(answers.length,0);
+	assert.equal(parse(readFileSync(wizardConfigPaths(home).suite,"utf8")).audioAnalyzeModel,"openrouter/google/gemini-2.5-flash");
+	assert.equal(messages.filter(m=>m.includes("of an audio-capable")).length,2);
+});

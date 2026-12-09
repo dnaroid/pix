@@ -1,17 +1,30 @@
-import { repositoryEmbeddingKey } from "../project-search/native-embedding-provider.mjs";
+import { parse as parseJsonc, type ParseError } from "jsonc-parser";
+import { repositoryEmbeddingKey, semanticConfigurationText } from "../project-search/native-embedding-provider.mjs";
 import { wavFromPcm, type AudioMetrics } from "./inspect.js";
 
 export const DEFAULT_AUDIO_MODEL = "google/gemini-2.5-flash-lite";
 const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 const MAX_RESPONSE_BYTES = 256 * 1024;
 
-export function semanticModel(env: NodeJS.ProcessEnv = process.env): string | undefined {
-	const model = env.PIX_AUDIO_ANALYZE_MODEL?.trim() || DEFAULT_AUDIO_MODEL;
-	return model && /^[a-z0-9_.-]+\/[a-z0-9_.:/-]+$/i.test(model) && model !== "openrouter/auto" ? model : undefined;
+/** Global wizard selection wins over the legacy environment fallback. */
+export function semanticModel(env: NodeJS.ProcessEnv = process.env, configured?: unknown): string | undefined {
+	if (configured !== undefined && (typeof configured !== "string" || !configured.startsWith("openrouter/"))) return undefined;
+	const raw = typeof configured === "string" ? configured.slice("openrouter/".length) : env.PIX_AUDIO_ANALYZE_MODEL?.trim() || DEFAULT_AUDIO_MODEL;
+	const model = configured === undefined ? raw.replace(/^openrouter\/(?=[^/]+\/)/, "") : raw;
+	return model.length <= 245 && /^[a-z0-9_.-]+\/[a-z0-9_.:/-]+$/i.test(model) && !model.startsWith("openrouter/") && !model.endsWith(":batch") ? model : undefined;
 }
 
-export function semanticAuthorized(env: NodeJS.ProcessEnv = process.env, consent = false): boolean {
-	return Boolean(semanticModel(env) && (consent || env.PIX_AUDIO_ANALYZE_ALLOW_UPLOAD === "1") && !/^(1|true|yes|on)$/i.test(env.PI_OFFLINE ?? ""));
+export async function readAudioModelRef(): Promise<unknown> {
+	try {
+		const errors: ParseError[] = [];
+		const config = parseJsonc(await semanticConfigurationText(), errors);
+		if (errors.length || !config || typeof config !== "object" || Array.isArray(config)) return null;
+		return config.audioAnalyzeModel;
+	} catch { return null; }
+}
+
+export function semanticAuthorized(env: NodeJS.ProcessEnv = process.env, consent = false, configured?: unknown): boolean {
+	return Boolean(semanticModel(env, configured) && (consent || env.PIX_AUDIO_ANALYZE_ALLOW_UPLOAD === "1") && !/^(1|true|yes|on)$/i.test(env.PI_OFFLINE ?? ""));
 }
 
 /** Add only digital silence to canonical PCM16 WAV; preserve source samples and metrics. */
@@ -36,11 +49,12 @@ function semanticPrompt(expected: string | undefined, metrics?: AudioMetrics): s
 /** Explicit, user-configured provider; never select a model or upload implicitly. */
 export async function analyzeSemantics(
 	wav: Buffer, expected: string | undefined, signal: AbortSignal,
-	deps: { env?: NodeJS.ProcessEnv; fetch?: typeof fetch; key?: () => Promise<string | undefined>; consent?: boolean; transcribe?: boolean; language?: string; metrics?: AudioMetrics } = {},
+	deps: { env?: NodeJS.ProcessEnv; fetch?: typeof fetch; key?: () => Promise<string | undefined>; consent?: boolean; transcribe?: boolean; language?: string; metrics?: AudioMetrics; configuredModel?: unknown } = {},
 ): Promise<{ model: string; description: string }> {
 	const env = deps.env ?? process.env;
-	const model = semanticModel(env);
-	if (!model || !semanticAuthorized(env, deps.consent)) throw new Error("Semantic analysis is not enabled. Set PIX_AUDIO_ANALYZE_ALLOW_UPLOAD=1 in the user environment or approve the interactive request; no audio was uploaded.");
+	const configured = deps.configuredModel;
+	const model = semanticModel(env, configured);
+	if (!model || !semanticAuthorized(env, deps.consent, configured)) throw new Error("Semantic analysis is not enabled. Set PIX_AUDIO_ANALYZE_ALLOW_UPLOAD=1 in the user environment or approve the interactive request; no audio was uploaded.");
 	signal.throwIfAborted();
 	const key = await (deps.key ?? repositoryEmbeddingKey)();
 	signal.throwIfAborted();

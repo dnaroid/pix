@@ -4,7 +4,7 @@ import { Check } from "typebox/value";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { inspectAudio, makeWork, resolveAudioFile, type AudioMetrics } from "./inspect.js";
-import { analyzeSemantics, semanticAuthorized, semanticModel } from "./semantic.js";
+import { analyzeSemantics, semanticAuthorized, semanticModel, readAudioModelRef } from "./semantic.js";
 import { runProcess, waitForConsent } from "./process.mjs";
 import { suiteDiagnostics } from "../lib/suite-diagnostics.js";
 import { preservesToolSelection } from "../lib/tool-search-exposure.js";
@@ -62,7 +62,7 @@ export function registerAudioAnalyze(pi: ExtensionAPI, explicitChild = false): v
 	pi.registerTool({
 		name: "audio_analyze", label: "Audio Analyze",
 		exposure: explicitChild ? "direct" : "deferred",
-		description: "Inspect audio/video sound tracks, sound effects and game recordings. inspect: local waveform, spectrogram, PCM metrics (120s). semantic: describe actual audio and compare with expected sound using Gemini via OpenRouter (30s). transcribe: verbatim speech in its original language (30s). microphone: macOS default audio input only with interactive confirmation, then cloud transcription (1–30s). status: prerequisites. Local project file only. Cloud modes send audio to the selected provider and can incur charges; require user consent or user environment opt-in. No system capture. Missing FFmpeg/FFprobe triggers a user-approved installation or a NEEDS_USER dependency blocker.",
+		description: "Inspect audio/video sound tracks, sound effects and game recordings. inspect: local waveform, spectrogram, PCM metrics (120s). semantic: describe actual audio and compare with expected sound using the configured audio model via OpenRouter (30s). transcribe: verbatim speech in its original language (30s). microphone: macOS default audio input only with interactive confirmation, then cloud transcription (1–30s). status: prerequisites. Local project file only. Cloud modes send audio to the selected provider and can incur charges; require user consent or user environment opt-in. No system capture. Missing FFmpeg/FFprobe triggers a user-approved installation or a NEEDS_USER dependency blocker.",
 		parameters: audioAnalyzeParameters,
 		async execute(_id, params, signal, update, ctx) {
 			if (!Check(requestSchema, params)) throw new Error("Invalid audio_analyze request.");
@@ -81,26 +81,28 @@ export function registerAudioAnalyze(pi: ExtensionAPI, explicitChild = false): v
 				owner.signal.throwIfAborted();
 				if (params.operation === "status") {
 					const prerequisites = await checkFfmpeg(owner.signal);
-					return textResult({ ...prerequisites, model: semanticModel() ?? null, unattendedCloudAllowed: semanticAuthorized(),
+					const configuredModel = await readAudioModelRef();
+					return textResult({ ...prerequisites, model: semanticModel(process.env, configuredModel) ?? null, unattendedCloudAllowed: semanticAuthorized(process.env, false, configuredModel),
 						microphone: process.platform === "darwin" && ctx.hasUI && !explicitChild,
 						notes: ["Missing dependencies require user-approved installation; status never installs anything.", "Cloud modes need user authorization and OpenRouter credentials."] });
 				}
 				const cloud = params.operation !== "inspect";
 				const env = { ...process.env };
+				const configuredModel = cloud ? await readAudioModelRef() : undefined;
 				const sourcePath = params.operation === "microphone" ? undefined : await resolveAudioFile(ctx.cwd, params.path!);
 				let consent = false;
 				if (params.operation === "microphone" && (explicitChild || process.platform !== "darwin" || !ctx.hasUI))
 					throw new Error("Microphone requires an interactive macOS parent session.");
-				if (cloud && !semanticAuthorized(env, true)) throw new Error("Cloud audio analysis is unavailable in offline mode or with an invalid model.");
+				if (cloud && !semanticAuthorized(env, true, configuredModel)) throw new Error("Cloud audio analysis is unavailable in offline mode or with an invalid model.");
 				// Microphone always needs live confirmation; unattended file uploads
 				// require a user-owned environment grant.
-				if (cloud && (params.operation === "microphone" || !semanticAuthorized(env))) {
+				if (cloud && (params.operation === "microphone" || !semanticAuthorized(env, false, configuredModel))) {
 					if (!ctx.hasUI || explicitChild) throw new Error("Cloud audio requires user consent; for unattended files set PIX_AUDIO_ANALYZE_ALLOW_UPLOAD=1 in the user environment.");
 					const source = params.operation === "microphone"
 						? `Record the default audio input for ${params.seconds ?? 30}s. Check that the selected input is a microphone, not loopback.`
 						: `Send an audio excerpt (at most 30 seconds) from ${params.path}.`;
 					consent = await waitForConsent(ctx.ui.confirm("Allow cloud audio analysis?",
-						`${source} Audio will be sent to OpenRouter / ${semanticModel(env)} and charges may apply. Stop cancels local work but cannot retract an already sent request.`,
+						`${source} Audio will be sent to OpenRouter / ${semanticModel(env, configuredModel)} and charges may apply. Stop cancels local work but cannot retract an already sent request.`,
 						{ signal: owner.signal }), owner.signal);
 					owner.signal.throwIfAborted();
 					if (!consent) throw new Error("Audio upload declined.");
@@ -113,7 +115,7 @@ export function registerAudioAnalyze(pi: ExtensionAPI, explicitChild = false): v
 				const language = transcribe && "language" in params ? params.language : undefined;
 				const expected = params.operation === "semantic" ? params.expected : undefined;
 				const semantic = cloud ? (wav: Buffer, abortSignal: AbortSignal, metrics: AudioMetrics) =>
-					analyzeSemantics(wav, expected, abortSignal, { env, consent, transcribe, language, metrics }) : undefined;
+					analyzeSemantics(wav, expected, abortSignal, { env, consent, transcribe, language, metrics, configuredModel }) : undefined;
 				let options;
 				if (params.operation === "microphone") {
 					captureDir = await makeWork(ctx.cwd);

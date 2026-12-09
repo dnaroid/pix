@@ -1,3 +1,4 @@
+import { isAudioModelRef } from "./audio-model-catalog.js";
 import { applyEdits, modify, parse as parseJsonc } from "jsonc-parser";
 
 /** A model the user can actually run (provider has credentials). */
@@ -10,6 +11,7 @@ export type CandidateModel = {
 	costOutput?: number;
 	contextWindow?: number;
 	vision?: boolean;
+	audio?: boolean;
 };
 
 export type ModelRoles = {
@@ -82,6 +84,8 @@ export interface ModelSlot {
 	readonly vision?: boolean;
 	/** Offer only OpenRouter models (called through the OpenRouter API directly). */
 	readonly openrouter?: boolean;
+	/** Offer only models advertising audio input and text output. */
+	readonly audio?: boolean;
 	/** Slot this one is a fallback chain for; shown right after it. */
 	readonly parent?: string;
 	/** Holds an ordered, de-duplicated list of models. */
@@ -108,7 +112,7 @@ const pixSlot = (id: string, label: string, group: string, role: keyof ModelRole
 const suiteSlot = (id: string, label: string, group: string, role: keyof ModelRoles, path: SlotDef["path"]): SlotDef =>
 	({ id, label, group, role, file: "suite", path });
 
-const optSlot = (file: ModelSlot["file"], id: string, label: string, group: string, path: SlotDef["path"], extra: { list?: boolean; vision?: boolean; parent?: string; openrouter?: boolean; emptyLabel?: string; thinkingDefaultLabel?: string } = {}): SlotDef =>
+const optSlot = (file: ModelSlot["file"], id: string, label: string, group: string, path: SlotDef["path"], extra: { list?: boolean; vision?: boolean; audio?: boolean; parent?: string; openrouter?: boolean; emptyLabel?: string; thinkingDefaultLabel?: string } = {}): SlotDef =>
 	({ id, label, group, role: "main", file, path, optional: true, ...extra });
 const listPath = (key: string, p: Path) => (cfg: Cfg): Path | undefined =>
 	(key === "" || (cfg[key] === undefined || (cfg[key] && typeof cfg[key] === "object"))) ? p : undefined;
@@ -153,6 +157,7 @@ const SUITE_SLOTS: readonly SlotDef[] = [
 	...AGENT_ROLES.map(([agent, role]) => suiteSlot(`agent-${agent}`, `Sub-agent: ${agent}`, "Sub-agents", role, fixed("builtinAgentModels", agent))),
 	suiteSlot("summarizer", "Context summarizer", "Context", "fast", fixed("dcp", "compress", "autoCompress", "summarizerModel", 0)),
 	{ ...suiteSlot("summarizer-fallback", "Summarizer fallback", "Context", "main", fixed("dcp", "compress", "autoCompress", "summarizerFallbackModels", 0)), parent: "summarizer" },
+	optSlot("suite", "audio-analysis", "Audio analysis", "Audio", fixed("audioAnalyzeModel"), { audio: true, openrouter: true, emptyLabel: "Gemini 2.5 Flash Lite (default)" }),
 	optSlot("suite", "lookup", "Lookup (vision) model", "Vision", fixed("lookupModel"), { vision: true }),
 	optSlot("suite", "lookup-fallback", "Lookup fallback", "Vision", fixed("lookupFallbackModels"), { list: true, vision: true, parent: "lookup" }),
 ];
@@ -200,11 +205,12 @@ function applyOptional(out: string, cfg: Cfg, slot: SlotDef, value: string | rea
 		return set(out, path, list);
 	}
 	const single = (typeof value === "string" ? value : value[0] ?? "").trim();
+	if (slot.audio && (typeof value !== "string" || (single && !isAudioModelRef(single)))) throw new Error("Invalid OpenRouter audio model reference.");
 	if (!single) return at(cfg, path) === undefined ? out : set(out, path, undefined);
 	return set(out, path, single);
 }
 
-export const MODEL_SLOTS: readonly ModelSlot[] = [...PIX_SLOTS, ...SUITE_SLOTS, ...DESKTOP_SLOTS].map(({ id, label, group, role, file, optional, vision, parent, list, openrouter, emptyLabel, thinkingDefaultLabel }) => ({ ...(openrouter ? { openrouter } : {}), id, label, group, role, file, ...(THINKING_KIND[id] ? { thinking: true } : {}), ...(optional ? { optional } : {}), ...(vision ? { vision } : {}), ...(parent ? { parent } : {}), ...(list ? { list } : {}), ...(emptyLabel ? { emptyLabel } : {}), ...(thinkingDefaultLabel ? { thinkingDefaultLabel } : {}) }));
+export const MODEL_SLOTS: readonly ModelSlot[] = [...PIX_SLOTS, ...SUITE_SLOTS, ...DESKTOP_SLOTS].map(({ id, label, group, role, file, optional, vision, audio, parent, list, openrouter, emptyLabel, thinkingDefaultLabel }) => ({ ...(openrouter ? { openrouter } : {}), id, label, group, role, file, ...(THINKING_KIND[id] ? { thinking: true } : {}), ...(optional ? { optional } : {}), ...(vision ? { vision } : {}), ...(audio ? { audio } : {}), ...(parent ? { parent } : {}), ...(list ? { list } : {}), ...(emptyLabel ? { emptyLabel } : {}), ...(thinkingDefaultLabel ? { thinkingDefaultLabel } : {}) }));
 
 const slotValue = (slot: ModelSlot, roles: ModelRoles, overrides: SlotOverrides): string =>
 	(typeof overrides[slot.id] === "string" ? (overrides[slot.id] as string).trim() : "") || roles[slot.role];
