@@ -98,6 +98,7 @@ function allModelFacingToolNames(): string[] {
 	const add = (items: Array<{ name: string }>) => items.forEach((item) => names.add(item.name));
 	add(Object.values(asyncSubagentToolDescriptions(false)));
 	names.add("project_search");
+	names.add("audio_analyze");
 	names.add("project_tasks");
 	add([TODO_TOOL_DESCRIPTION, SESSION_TOOL_DESCRIPTION, COMPRESS_TOOL_DESCRIPTION]);
 	add(Object.values(WEB_SEARCH_TOOL_DESCRIPTIONS));

@@ -10,6 +10,7 @@ import { MODULES } from "../src/index.js";
 import { onDemandToolExposure, toolSearchEnabled } from "../src/lib/tool-search-exposure.js";
 import projectSearch from "../src/project-search/index.js";
 import sessionTools from "../src/session/index.js";
+import audioAnalyze from "../src/audio-analyze/index.js";
 import toolSearch from "../src/tool-search/index.js";
 import webSearch from "../src/web-search/index.js";
 import { removeDirsWithRetry } from "./support/fs-retry.js";
@@ -85,6 +86,21 @@ describe("tool-search module", () => {
 		expect(toolSearchEnabled({ env: { PI_TOOLS_SUITE_DISABLED_MODULES: "tool-search" } })).toBe(false);
 		// Sub-agent children keep their explicit selection: direct tools, no tool_search.
 		expect(onDemandToolExposure({ env: { PI_MODEL_SUITABLE_TOOLS_PRESERVE_SELECTION: "1" } })).toEqual({});
+	});
+
+	test("audio is default-on but its schema only appears after tool_search", async () => {
+		const root = workspace(false);
+		const { session, contexts } = await sdkSession(root, [audioAnalyze], [
+			fauxAssistantMessage(fauxToolCall("tool_search", { query: "audio_analyze waveform spectrogram sound effects" }, { id: "audio-search" }), { stopReason: "toolUse" }),
+			fauxAssistantMessage(fauxToolCall("audio_analyze", { operation: "status" }, { id: "audio-status" }), { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+		await session.prompt("Inspect sound effects.");
+		expect(contexts).toHaveLength(3);
+		expect(declared(contexts[0])).toContain("tool_search");
+		expect(declared(contexts[0])).not.toContain("audio_analyze");
+		expect(declared(contexts[1])).toContain("audio_analyze");
+		expect(JSON.stringify(contexts[2].messages.find((m:any)=>m.role==="toolResult" && m.toolName==="audio_analyze")?.content)).toContain("gemini-2.5-flash-lite");
 	});
 
 	test("flag off: session and web tools stay directly declared without tool_search", async () => {

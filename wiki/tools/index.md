@@ -10,6 +10,8 @@ The suite guide describes installed tools and configuration. API contracts, exec
 
 ## Pages
 
+- [Audio Analyze](audio-analyze.md) — active
+
 - [Background shell jobs](background-shell.md) — active
 - [Code health (`/health`)](code-health.md) — active
 - [Headless Tool API](headless-tool-api.md)

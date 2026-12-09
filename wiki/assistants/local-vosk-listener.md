@@ -1,9 +1,11 @@
 ---
 kind: guide
-status: experimental
+status: retired
 ---
 
-# Local Vosk listener
+# Local Vosk listener (retired)
+
+Superseded on 2026-12-09 by [Audio Analyze](../tools/audio-analyze.md). The following is historical documentation; the old registration, installer and Vosk runtime integration have been removed from the current source tree. No cached user models were deleted.
 
 An opt-in, local development extension for Russian or English speech transcription.
 It supports audio files and a confirmed recording from the default microphone.

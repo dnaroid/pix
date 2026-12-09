@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { registerAudioAnalyze } from "../audio-analyze/index.js";
 import webSearch from "../web-search/index.js";
 import { SUBAGENT_OPTIONAL_TOOLS, SUBAGENT_WORK_TOOLS_ENV, type SubagentWorkTools } from "./core/child-tools.js";
 
@@ -12,6 +13,7 @@ export default function subagentWorkTools(pi: ExtensionAPI): void {
 		registerTool: (tool) => { if (requested.has(tool.name)) pi.registerTool(tool); },
 	};
 	if (requested.has("web_search") || requested.has("web_fetch")) webSearch(toolsOnly);
+	if (requested.has("audio_analyze")) registerAudioAnalyze(toolsOnly, true);
 
 	// Keep narrow selections on canonical builtins across model changes:
 	// Codex maps grep to shell and write to the more general apply_patch.

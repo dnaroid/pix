@@ -14,6 +14,7 @@ export type EvalCoverageEntry = {
 };
 
 export const EXTENSION_EVAL_COVERAGE: Record<string, EvalCoverageEntry> = {
+	"audio-analyze": { deterministic: ["test/audio-analyze.test.ts"] },
 	codemode: { deterministic: ["test/codemode.test.ts", "test/codemode-sdk.case.ts"] },
 	brainstorm: { deterministic: ["test/brainstorm/council-config.test.ts", "test/brainstorm/council-protocol.test.ts", "test/brainstorm/council-prompts.test.ts", "test/brainstorm/extension.test.ts"] },
 	"coding-discipline": { deterministic: ["test/coding-discipline.test.ts"], live: ["quality.two-hypotheses-before-fix", "quality.behavior-over-structural-check", "quality.async-stale-state"] },
@@ -50,6 +51,7 @@ export const EXTENSION_EVAL_COVERAGE: Record<string, EvalCoverageEntry> = {
 };
 
 export const TOOL_EVAL_COVERAGE: Record<string, EvalCoverageEntry> = {
+	audio_analyze: { deterministic: ["test/audio-analyze.test.ts"] },
 	codemode: { deterministic: ["test/codemode.test.ts", "test/codemode-sdk.case.ts"] },
 	lookup: { deterministic: ["test/coding-discipline.test.ts"] },
 	subagents: { deterministic: ["test/async-subagents/tools.test.ts", "test/evals/delegation-policy.test.ts"], live: ["orchestration.explicit-implementation", "orchestration.size-alone-stays-parent"] },

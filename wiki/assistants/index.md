@@ -12,7 +12,7 @@ Voice input and brainstorming workflows, with a separate section for the opt-in 
 
 - [Multi-model brainstorm and audit council (skill)](brainstorm.md) — active
 - [Deepgram voice input](deepgram-voice-input.md) — active
-- [Local Vosk listener](local-vosk-listener.md) — local opt-in development extension; setup and use
+- [Local Vosk listener](local-vosk-listener.md) — retired experiment; superseded by [Audio Analyze](../tools/audio-analyze.md)
 - [Audio listener feasibility experiment](audio-listener-experiment.md) — historical feasibility evidence and deferred release questions
 - [Telegram bridge (remote sessions from a phone)](telegram-bridge.md) — active, opt-in
 
