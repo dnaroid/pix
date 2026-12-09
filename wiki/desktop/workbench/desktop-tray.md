@@ -21,16 +21,17 @@ status: active
 - Unseen attention covers input requests (including approvals), errors and
   completed work; it is shown by project icons, or by the main icon's amber dot
   when a project icon is unavailable. Successful completion waits until the prompt has stopped,
-  the agent is idle and no subagents remain active. Cancellation and pauses do
-  not mark attention. This works independently of OS notification permission
+  the agent is idle and no subagents remain active. Cancellation does not mark
+  attention, and a pause does not mark unseen attention (see paused attention
+  below). This works independently of OS notification permission
   and notification settings. Attention is retained per conversation and window
   until its conversation is visible in a foreground Pix window; viewing one
   conversation does not clear another window or background tab. A new prompt,
   session deletion or workspace reset clears the corresponding stale attention.
 - Project icons: while the main icon exists and the app is not exiting, each
-  window with unseen attention also gets its own menu-bar icon next to the main
-  **P** icon. Windows without unseen attention have none; the icon disappears
-  when that attention clears. Each is a 44 px rounded-square project badge drawn
+  window with unseen or paused attention gets its own menu-bar icon next to the
+  main **P** icon. The icon disappears when neither reason applies. Each is a
+  44 px rounded-square project badge drawn
   by the renderer on canvas: the project logo (`.pi/project-icon.*`,
   cover-cropped), or the project color with a two-letter abbreviation when no
   logo is available. The badge has no dot: its presence is the indicator, and
@@ -38,8 +39,18 @@ status: active
   icon (for example, a failed badge render or decode). Left-click release restores
   and focuses that window and selects the conversation that owns its attention.
   The first still-unseen entry owns the icon until acknowledged or cleared;
-  the next unseen entry then takes over. A click for an entry that was already
-  acknowledged or cleared restores the window but does not navigate. Window-level
+  the next unseen entry then takes over. When a window has no unseen entry, the
+  first paused session owns its project icon (paused attention, below); a newly
+  unseen entry takes priority over it. A click for an entry that is neither
+  unseen nor paused anymore restores the window but does not navigate.
+  Paused attention uses the same badge, with no visual difference.
+  Paused attention is the session-tab pause predicate
+  (`agentControlShowsPausedTab` over the prompt runtime's agent control states),
+  exposed by the presentation state and pushed into the tray attention owner by
+  `App.svelte` through `setPausedSessions`.
+  Visibility or focus does not clear it; it is relinquished when the session
+  resumes, when the prompt runtime clears the pause, or when the project is
+  reset. Clicking a paused owner's badge navigates to that session. Window-level
   attention restores the window without selecting a conversation. Project icons
   have no menu. The tooltip is the window title without the `Pix — ` prefix.
   Native ordering is controlled by macOS.
@@ -58,7 +69,7 @@ status: active
 - Right-clicking the icon opens a native menu listing every live app window,
   including minimized windows. Entries omit the leading `Pix — ` / `Pix - `
   from native workspace titles and use stable window-label identities; duplicate
-  displayed titles are disambiguated by label. Windows with unseen attention
+  displayed titles are disambiguated by label. Windows with unseen or paused attention
   have a `●` prefix on their project entry, using the same per-window state as
   the icon badge. Attention changes refresh both the menu and icon; marking
   does not change entry order or identity.

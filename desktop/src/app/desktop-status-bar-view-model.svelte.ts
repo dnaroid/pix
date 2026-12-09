@@ -134,6 +134,7 @@ export function createDesktopStatusBarViewModel(options: {
       skillsSessionId,
       draftSkillKey: draft ? workspace : undefined,
       draftSkillPicker: draft ? options.draftSkillPicker?.() : undefined,
+      draftSkillsUnavailable: draft && options.modelConfig.draftSkillsUnavailable,
       configOptions: displayConfigOptions,
       changingConfig,
       promptRunning,

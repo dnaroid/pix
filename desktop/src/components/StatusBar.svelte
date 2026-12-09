@@ -34,6 +34,7 @@
     sessionSkillPicker,
     draftSkillKey,
     draftSkillPicker,
+    draftSkillsUnavailable,
     skillsSessionId,
     canConfigure,
     modelThinkingOpen,
@@ -86,6 +87,7 @@
     sessionSkillPicker?: import("../lib/session-skills").SessionSkillPicker;
     draftSkillKey?: string;
     draftSkillPicker?: import("../lib/session-skills").SessionSkillPicker;
+    draftSkillsUnavailable?: boolean;
     skillsSessionId?: string;
     canConfigure: boolean;
     modelThinkingOpen: boolean;
@@ -235,7 +237,7 @@
   {#key observer?.sessionId}
   {#if draftSkillKey}
     {#key draftSkillKey}
-      <SessionSkillsStatus picker={draftSkillPicker} />
+      <SessionSkillsStatus picker={draftSkillPicker} unavailable={draftSkillsUnavailable} />
     {/key}
   {:else if findSessionSkills && skillsSessionId}
     {#key skillsSessionId}

@@ -20,6 +20,36 @@ async function settle() {
 }
 
 describe("desktop tray unseen attention", () => {
+  it("keeps visible paused sessions in the tray until the last one resumes", async () => {
+    const { attention, publish, visible } = harness();
+    visible.add("a");
+    attention.setPausedSessions(new Set(["a", "b"]));
+    await settle();
+    attention.acknowledgeVisible();
+    attention.clearSession("a"); // Clearing an unseen event is not a resume.
+    await settle();
+    expect(publish.mock.calls).toEqual([[true, "a"]]);
+    attention.setPausedSessions(new Set(["b"]));
+    await settle();
+    attention.setPausedSessions(new Set());
+    await settle();
+    expect(publish.mock.calls).toEqual([[true, "a"], [true, "b"], [false, null]]);
+  });
+
+  it("keeps unseen entries ahead of pauses, including window-level attention", async () => {
+    const { attention, publish, visible } = harness();
+    attention.mark(null);
+    attention.setPausedSessions(new Set(["a"]));
+    await settle();
+    expect(publish.mock.calls).toEqual([[true, null]]);
+    visible.add(null);
+    attention.acknowledgeVisible();
+    await settle();
+    attention.reset();
+    await settle();
+    expect(publish.mock.calls).toEqual([[true, null], [true, "a"], [false, null]]);
+  });
+
   it("retains background tabs and acknowledges only visible conversations", async () => {
     const { attention, publish, visible } = harness();
     visible.add("current");
@@ -247,7 +277,7 @@ describe("desktop tray unseen attention", () => {
     expect(publish.mock.calls).toEqual([[true, "b", "current"]]);
   });
 
-  it("routes project icon clicks only to an unseen session in the owning webview", async () => {
+  it("routes project icon clicks only to an unseen or paused session in the owning webview", async () => {
     const target = Object.assign(new EventTarget(), { crypto: globalThis.crypto });
     vi.stubGlobal("window", target);
     vi.stubGlobal("document", new EventTarget());
@@ -278,7 +308,13 @@ describe("desktop tray unseen attention", () => {
       attention.clearSession("first");
       click("first"); // A click already queued before native learned of the clear.
       click("second");
-      expect(activateSession.mock.calls).toEqual([["first"], ["second"]]);
+      attention.clearSession("second");
+      attention.setPausedSessions(new Set(["paused"]));
+      await settle();
+      click("paused");
+      attention.setPausedSessions(new Set());
+      click("paused"); // The session resumed before a queued click was handled.
+      expect(activateSession.mock.calls).toEqual([["first"], ["second"], ["paused"]]);
     } finally {
       stop();
     }

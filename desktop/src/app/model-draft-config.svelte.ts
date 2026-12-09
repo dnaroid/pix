@@ -24,9 +24,10 @@ export function createModelDraftConfig(options: ModelConfigOptions) {
   const display = createDraftModelDisplay(() => options.preferences?.defaultSelection);
   let configOptions = $state<SessionConfigOption[]>([]);
   type DraftSkills = NonNullable<Awaited<ReturnType<AcpClient["draftConfig"]>>["skills"]>;
-  let skillCatalog = $state.raw<{ client: AcpClient; workspace: string; skills: DraftSkills }>();
-  const skills = $derived(skillCatalog && skillCatalog.client === options.client()
-    && skillCatalog.workspace === options.workspace() ? skillCatalog.skills : undefined);
+  let skillCatalog = $state.raw<{ client: AcpClient; workspace: string; skills: DraftSkills | undefined }>();
+  const currentSkillCatalog = $derived(skillCatalog && skillCatalog.client === options.client()
+    && skillCatalog.workspace === options.workspace() ? skillCatalog : undefined);
+  const skills = $derived(currentSkillCatalog?.skills);
   let modelOverride = $state<{ modelRef: string; thinkingLevel: string } | null>(null);
   let runtimeStatus = $state<RuntimeStatus | undefined>(undefined);
   let modelUsageRefreshing = $state(false);
@@ -126,7 +127,12 @@ export function createModelDraftConfig(options: ModelConfigOptions) {
       const defaultAuto = response.modelRoutingEnabled && response.modelRoutingDefault;
       display.remember(requestWorkspace, withAutoModelRoutingOption(response.configOptions, response.modelRoutingEnabled, defaultAuto));
       if (!options.draftSessionTabOpen()) return;
-      if (includeSkills) skillCatalog = { client: requestClient, workspace: requestWorkspace, skills: response.skills ?? [] };
+      if (includeSkills) {
+        skillCatalog = { client: requestClient, workspace: requestWorkspace, skills: response.skills };
+        if (response.skills === undefined && options.draftSessionTabActive()) {
+          options.reportError(new Error("The ACP backend did not return the draft skill catalogue. Update or rebuild ACP and restart Desktop."));
+        }
+      }
       autoRoutingAvailable = response.modelRoutingEnabled;
       autoRoutingSelected = autoRoutingAvailable
         && (preserveAutoSelection || (initializeSelection && response.modelRoutingDefault));
@@ -144,7 +150,7 @@ export function createModelDraftConfig(options: ModelConfigOptions) {
         && requestWorkspace === options.workspace()
         && options.draftSessionTabOpen()
       ) {
-        if (includeSkills && !skills) skillCatalog = { client: requestClient, workspace: requestWorkspace, skills: [] };
+        if (includeSkills && !skills) skillCatalog = { client: requestClient, workspace: requestWorkspace, skills: undefined };
         if (options.draftSessionTabActive()) options.reportError(error);
       }
     }
@@ -258,6 +264,7 @@ export function createModelDraftConfig(options: ModelConfigOptions) {
   return {
     get configOptions() { return configOptions; },
     get skills() { return skills; },
+    get skillsUnavailable() { return currentSkillCatalog !== undefined && skills === undefined; },
     get displayConfigOptions() { return display.options(options.workspace()); },
     get modelOverride() { return modelOverride; },
     get runtimeStatus() { return runtimeStatus; },

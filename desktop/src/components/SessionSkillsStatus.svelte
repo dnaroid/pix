@@ -7,16 +7,17 @@
   import StatusBarPopover from "./StatusBarPopover.svelte";
   import SettingsSwitch from "./settings/SettingsSwitch.svelte";
 
-  let { sessionId, findSkills, picker }: {
+  let { sessionId, findSkills, picker, unavailable = false }: {
     sessionId?: string;
     findSkills?: FindSessionSkills;
     picker?: SessionSkillPicker;
+    unavailable?: boolean;
   } = $props();
   let result = $state<SessionSkillsResult>();
   let loading = $state(false);
   let query = $state("");
   const draft = $derived(!sessionId);
-  const busy = $derived(loading || (draft && !picker));
+  const busy = $derived(loading || (draft && !picker && !unavailable));
   const label = $derived(draft ? "Skills for new conversation" : "Skills in context");
   const rows = $derived(sessionSkillRows(picker?.options ?? [], result?.names ?? [], query));
   const lifetime = new AbortController();
@@ -77,6 +78,8 @@
             </li>
           {/each}
         </ul>
+      {:else if draft && unavailable}
+        <p class="px-2.5 py-1.5 text-muted-foreground" role="status">Could not load skills from the Desktop backend.</p>
       {:else if !busy && (draft || result)}
         <p class="px-2.5 py-1.5 text-muted-foreground">{query.trim() ? "No matching skills." : draft ? "No skills available in this project." : "No skills available in this session."}</p>
       {/if}

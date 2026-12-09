@@ -2,6 +2,13 @@ import { render } from "svelte/server";
 import { expect, it, vi } from "vitest";
 import SessionSkillsStatus from "./SessionSkillsStatus.svelte";
 
+it("does not report an unavailable backend catalogue as an empty project", () => {
+  const html = render(SessionSkillsStatus, { props: { unavailable: true } }).body;
+  expect(html).toContain("Could not load skills from the Desktop backend.");
+  expect(html).not.toContain("No skills available in this project.");
+  expect(html).not.toContain("Loading skills");
+});
+
 it("renders the current runtime's skills as searchable switches without marking the draft skill as loaded", () => {
   const choose = vi.fn();
   const findSkills = vi.fn();

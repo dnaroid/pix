@@ -197,6 +197,7 @@ export function createDesktopPresentationState(options: DesktopPresentationState
     get canCreateSession() { return canCreateSession; },
     get promptRunning() { return promptRunning; },
     get activeAgentControlState() { return activeAgentControlState; },
+    get pausedSessionIds(): ReadonlySet<string> { return pausedSessionIds; },
     get anyPromptRunning() { return anyPromptRunning; },
     get activeTitle() { return activeTitle; },
     get tabSessions() { return tabSessions; },

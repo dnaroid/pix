@@ -6,7 +6,7 @@ type Options = {
   isSessionVisible: (sessionId: string | null) => boolean;
   publish?: (attention: boolean, sessionId: string | null, icon?: string) => Promise<unknown>;
   activateSession?: (sessionId: string) => void | Promise<void>;
-  /** Base64 PNG project badge shown as its own menu-bar icon while unseen. */
+  /** Base64 PNG project badge shown as its own menu-bar icon while attention is active. */
   projectBadge?: () => Promise<string | undefined>;
   /** Handled publish failures; repeats are suppressed until the next success. */
   reportWarning?: (label: string, error: unknown) => void;
@@ -16,9 +16,10 @@ type Options = {
 export const TRAY_ATTENTION_RETRY_MS = 2_000;
 export const TRAY_ATTENTION_RETRY_MAX_MS = 60_000;
 
-/** Window-owned unseen events; the native host combines all live windows. */
+/** Window-owned unseen events and pause state; the native host combines all live windows. */
 export function createDesktopTrayAttention(options: Options) {
   const unseen = new Set<string | null>();
+  let paused: ReadonlySet<string> = new Set();
   const publish = options.publish ?? ((attention: boolean, sessionId: string | null, icon?: string) => isTauri()
     ? invoke("desktop_set_tray_attention", { attention, sessionId, icon })
     : Promise.resolve());
@@ -32,8 +33,8 @@ export function createDesktopTrayAttention(options: Options) {
       return undefined;
     }
   }
-  // The oldest still-unseen entry owns the icon. Null is window-only attention;
-  // undefined means there is no attention at all.
+  // Unseen entries retain priority; otherwise the first paused session owns the icon.
+  // Null is window-only attention; undefined means there is no attention at all.
   type Target = string | null | undefined;
   let desired: Target;
   let badgeRevision = 0;
@@ -91,7 +92,7 @@ export function createDesktopTrayAttention(options: Options) {
   }
 
   function update(): void {
-    desired = unseen.values().next().value;
+    desired = unseen.size ? unseen.values().next().value : paused.values().next().value;
     void flush();
   }
 
@@ -106,6 +107,7 @@ export function createDesktopTrayAttention(options: Options) {
   function reset(): void {
     if (disposed) return;
     unseen.clear();
+    paused = new Set();
     update();
   }
 
@@ -126,9 +128,8 @@ export function createDesktopTrayAttention(options: Options) {
   }
 
   async function activate(sessionId: string): Promise<void> {
-    // Focus or workspace changes can acknowledge an entry before the native
-    // click arrives. Never navigate to an acknowledged or deleted session.
-    if (disposed || !unseen.has(sessionId)) return;
+    // Focus, resume or workspace changes may clear attention before the native click arrives.
+    if (disposed || (!unseen.has(sessionId) && !paused.has(sessionId))) return;
     try {
       await options.activateSession?.(sessionId);
     } catch (error) {
@@ -137,6 +138,11 @@ export function createDesktopTrayAttention(options: Options) {
   }
 
   return {
+    setPausedSessions(sessionIds: ReadonlySet<string>): void {
+      if (disposed) return;
+      paused = sessionIds;
+      update();
+    },
     mark(sessionId: string | null): void {
       if (disposed || options.isSessionVisible(sessionId)) return;
       unseen.add(sessionId);

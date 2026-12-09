@@ -614,7 +614,8 @@
     sessions: sessionServices,
     closeProjectSelector: () => workspaceSidebar?.closeProjectSwitcher(),
     resetModelDraft: modelConfig.resetDraft,
-    draftConfigAvailable: () => draftConfigOptions.length > 0 && modelConfig.draftSkills !== undefined,
+    draftConfigAvailable: () => draftConfigOptions.length > 0
+      && (modelConfig.draftSkills !== undefined || modelConfig.draftSkillsUnavailable),
     refreshDraftConfig,
     draftModelOverride: () => modelConfig.draftModelOverride,
     routeDraftModel: modelConfig.routeDraftModel,
@@ -1134,6 +1135,10 @@
   onDestroy(btw.reset);
   onMount(desktopNotifications.start);
   onMount(trayAttention.start);
+  $effect(() => {
+    const pausedSessionIds = presentationState.pausedSessionIds;
+    untrack(() => trayAttention.setPausedSessions(pausedSessionIds));
+  });
   $effect(() => {
     // Redraw an active project badge when the window's project identity changes.
     const path = workspace;

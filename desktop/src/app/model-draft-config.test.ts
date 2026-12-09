@@ -59,6 +59,19 @@ describe("immediate draft model display", () => {
     expect(config.skills).toBeUndefined();
   });
 
+  it("distinguishes an older backend's missing catalogue from an explicitly empty one", async () => {
+    const { options } = draftOptions([{ configOptions: [] }, { configOptions: [], skills: [] }]);
+    options.reportError = vi.fn();
+    const config = createModelDraftConfig(options);
+    await config.refresh();
+    expect(config.skills).toBeUndefined();
+    expect(config.skillsUnavailable).toBe(true);
+    expect(options.reportError).toHaveBeenCalledOnce();
+    await config.refresh();
+    expect(config.skills).toEqual([]);
+    expect(config.skillsUnavailable).toBe(false);
+  });
+
   it("shows the configured default before any draft config request, including after reset", () => {
     const { options, draftConfigCalls } = draftOptions([]);
     options.preferences = { defaultSelection: { kind: "model", modelRef: claudeModel, thinking: "high" } } as ModelConfigOptions["preferences"];
