@@ -231,8 +231,9 @@ JSONC/task overlay import or fallback.
     synchronization/conflict state shown independently.
     Stale provenance entries with neither a local nor a current
     remote copy do not masquerade as Available entries. Search and resource-
-    type filtering apply only within the active catalog section, while existing
-    install/update/push/uninstall/remove actions keep their current Registry
+    type filtering apply only within the active catalog section. Each section
+    lists skills (graduation-cap icon) before agents, including in search results.
+    Existing install/update/push/uninstall/remove actions keep their current Registry
     semantics. **Installed** shows project resources and remains available when no
     remote is configured; in that state the snapshot scans local skills/agents
     and exposes only local actions. **Available** is the uninstalled remote catalog and

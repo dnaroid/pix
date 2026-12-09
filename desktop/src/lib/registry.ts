@@ -359,9 +359,7 @@ export function compareRegistryItems(left: RegistryItem, right: RegistryItem): n
 
 export function searchRegistryItems(items: readonly RegistryItem[], query: string): RegistryItem[] {
   const ordered = [...items].sort(compareRegistryItems);
-  if (!query.trim()) return ordered;
-
-  return fuzzySearch(
+  const matches = !query.trim() ? ordered : fuzzySearch(
     ordered.map((item) => ({
       value: item,
       label: item.name,
@@ -373,6 +371,9 @@ export function searchRegistryItems(items: readonly RegistryItem[], query: strin
       minScorePerCharacter: 14,
     },
   ).map((match) => match.value);
+
+  // Keep the existing status/search order within each resource type.
+  return matches.sort((left, right) => Number(right.type === "skill") - Number(left.type === "skill"));
 }
 
 function registryStatusRank(status: RegistryStatus): number {

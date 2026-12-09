@@ -250,6 +250,12 @@ describe("registry session state", () => {
       "agent:local",
       "skill:remote",
     ]);
+    expect(searchRegistryItems(items, "").map((item) => item.id)).toEqual([
+      "skill:changed", "skill:remote", "agent:local",
+    ]);
+    const searchable = items.map((item) => ({ ...item, description: "catalog resource" }));
+    expect(searchRegistryItems(searchable, "local").map((item) => item.id)).toEqual(["agent:local"]);
+    expect(searchRegistryItems(searchable, "catalog").map((item) => item.type)).toEqual(["skill", "skill", "agent"]);
   });
 
   it("separates publication from installation and excludes project artifacts", () => {

@@ -6,11 +6,11 @@
   import Database from "@lucide/svelte/icons/database";
   import FolderGit2 from "@lucide/svelte/icons/folder-git-2";
   import Globe from "@lucide/svelte/icons/globe";
+  import GraduationCap from "@lucide/svelte/icons/graduation-cap";
   import HardDrive from "@lucide/svelte/icons/hard-drive";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Search from "@lucide/svelte/icons/search";
   import Settings from "@lucide/svelte/icons/settings";
-  import WandSparkles from "@lucide/svelte/icons/wand-sparkles";
   import X from "@lucide/svelte/icons/x";
   import {
     registryAttentionCount,
@@ -109,7 +109,7 @@
   }
 
   function typeIcon(type: RegistryResourceType): Component {
-    if (type === "skill") return WandSparkles;
+    if (type === "skill") return GraduationCap;
     if (type === "agent") return Bot;
     return HardDrive;
   }
