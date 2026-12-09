@@ -130,3 +130,16 @@ in those scratch directories; regression `.pi/artifacts/audio-live-fix-69BAFd/`.
 Real microphone recording and an actual package installation were not
 performed; dependency checks and simulated installation/decline tests
 remain the verified installation evidence.
+
+
+## Code / ChatGPT MCP
+
+The standalone [headless API](headless-tool-api.md) exports the same executor
+in writable mode. The MCP client discovers the audio tool through its tools
+inventory; it does not depend on the interactive Pi tool-search lifecycle.
+Local inspection is available without a provider grant; cloud file analysis
+and transcription require the user-owned environment grant. Microphone and
+interactive Homebrew installation are unavailable in this host. FFmpeg
+failure returns the existing NEEDS_USER blocker. No audio code is copied
+into local-gpt-agent. See that project's docs/pix-headless.md for the
+MCP bridge verification and activation lifecycle.

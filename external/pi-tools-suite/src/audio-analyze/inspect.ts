@@ -37,9 +37,9 @@ function inside(root: string, path: string): boolean {
 	return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
 }
 
-export async function resolveAudioFile(cwd: string, path: string): Promise<string> {
+export async function resolveAudioFile(cwd: string, path: string, workspaceRoot?: string): Promise<string> {
 	if (!path.trim() || path.includes("\0") || /^[a-z][a-z0-9+.-]*:\/\//i.test(path)) throw new Error("Provide a local audio file path.");
-	const root = await realpath(findProjectRoot(cwd));
+	const root = await realpath(workspaceRoot ?? findProjectRoot(cwd));
 	const source = await realpath(resolve(cwd, path));
 	if (!inside(root, source)) throw new Error("Audio file must be inside the current project.");
 	const info = await stat(source);
@@ -47,8 +47,8 @@ export async function resolveAudioFile(cwd: string, path: string): Promise<strin
 	return source;
 }
 
-export async function makeWork(cwd: string): Promise<string> {
-	const root = await realpath(findProjectRoot(cwd));
+export async function makeWork(cwd: string, workspaceRoot?: string): Promise<string> {
+	const root = await realpath(workspaceRoot ?? findProjectRoot(cwd));
 	const artifacts = join(root, PROJECT_ARTIFACTS_DIR);
 	// Refuse external symlinked artifact parents before creating any files.
 	await mkdir(join(root, ".pi"), { recursive: true, mode: 0o700 });
@@ -138,13 +138,14 @@ export function wavFromPcm(pcm: Buffer, sampleRate: number, channels: number): B
 export async function inspectAudio(
 	cwd: string, options: InspectOptions, signal: AbortSignal,
 	semantic?: (wav: Buffer, signal: AbortSignal, metrics: AudioMetrics) => Promise<{ model: string; description: string }>,
+	workspaceRoot?: string,
 ) {
 	signal.throwIfAborted();
-	const source = await resolveAudioFile(cwd, options.path);
+	const source = await resolveAudioFile(cwd, options.path, workspaceRoot);
 	const start = options.startSeconds ?? 0;
 	if (!Number.isFinite(start) || start < 0 || (options.durationSeconds !== undefined &&
 		(!Number.isFinite(options.durationSeconds) || options.durationSeconds <= 0 || options.durationSeconds > MAX_SECONDS))) throw new Error("Choose a positive range of at most 120 seconds.");
-	const work = await makeWork(cwd);
+	const work = await makeWork(cwd, workspaceRoot);
 	const snapshot = join(work, "source.media");
 	const rawPath = join(work, "decoded.pcm");
 	const wavPath = join(work, "decoded.wav");
@@ -195,7 +196,7 @@ export async function inspectAudio(
 		const result = {
 			metrics,
 			source: { codec: String(track.codec_name ?? "unknown"), sampleRate: originalRate, channels: originalChannels, track: options.audioTrack ?? 0, startSeconds: start },
-			spectrogramPath: relative(await realpath(findProjectRoot(cwd)), pngPath),
+			spectrogramPath: relative(await realpath(workspaceRoot ?? findProjectRoot(cwd)), pngPath),
 			semantic: heard ? { status: "analyzed", ...heard } : { status: "not_requested" },
 			notes: [
 				"Metrics describe decoded PCM16, max 48 kHz and two channels; full-scale samples do not prove source clipping.",

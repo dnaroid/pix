@@ -10,20 +10,9 @@ import { agentToolEnabled, disabledAgentToolResult, gateAgentToolActivation } fr
 import type { ProjectSearchSource } from "./engine.js";
 import { formatProjectSearch, INDEX_SEARCH_MODES, parseProjectSearchParams, PROJECT_SEARCH_SOURCES, searchProject } from "./engine.js";
 
-/**
- * Available in ordinary Pi, Pix Desktop and TUI without a separate indexing CLI.
- * The hosting agent synthesizes answers; this tool never invokes Jev or another LLM.
- */
-export default function projectSearch(pi: ExtensionAPI): void {
-  const refreshTasks = registerSavedTaskEmbeddingSync(pi);
-  registerSessionChunkSync(pi);
-  registerSemanticConsentCommand(pi, refreshTasks);
-  registerSearchIndexCommand(pi);
-  // Stays active even with the tool-search module: live evals showed models never load it on demand.
-  gateAgentToolActivation(pi, "project_search");
-  let unwatch: (() => void) | undefined;
-  let revision = 0;
-  const register = (available: ProjectSearchSource[]) => pi.registerTool({
+/** Register the original search tool without interactive session watchers. */
+export function registerProjectSearchTool(pi: ExtensionAPI, available: ProjectSearchSource[]): void {
+  pi.registerTool({
     name: "project_search",
     exposure: "deferred",
     label: "Project Search",
@@ -77,6 +66,22 @@ export default function projectSearch(pi: ExtensionAPI): void {
       }
     },
   });
+}
+
+/**
+ * Available in ordinary Pi, Pix Desktop and TUI without a separate indexing CLI.
+ * The hosting agent synthesizes answers; this tool never invokes Jev or another LLM.
+ */
+export default function projectSearch(pi: ExtensionAPI): void {
+  const refreshTasks = registerSavedTaskEmbeddingSync(pi);
+  registerSessionChunkSync(pi);
+  registerSemanticConsentCommand(pi, refreshTasks);
+  registerSearchIndexCommand(pi);
+  // Stays active even with the tool-search module: live evals showed models never load it on demand.
+  gateAgentToolActivation(pi, "project_search");
+  let unwatch: (() => void) | undefined;
+  let revision = 0;
+  const register = (available: ProjectSearchSource[]) => registerProjectSearchTool(pi, available);
   register([]);
   pi.on("session_start", async (_event, ctx) => {
     unwatch?.();

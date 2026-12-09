@@ -3,8 +3,7 @@
 The `src/headless/api.ts` entrypoint runs the actual `pi-tools-suite` tools
 without opening an interactive Pi parent session or ACP. It loads the
 original extension registration functions and calls their real `execute()`
-implementations. The ordinary tools do not call an extra LLM; the `subagents`
-tool **does** launch delegated Pi agents, which may invoke configured models.
+implementations. The ordinary tools do not call an extra LLM. The `subagents` tool can launch delegated Pi agents; the cloud operations of `audio_analyze` use the selected audio model only with the explicit user grant.
 
 ## Use as a TypeScript API
 
@@ -42,7 +41,7 @@ request per invocation, with `operation: "list"` or `"call"`, `cwd`,
 Windows drive-letter paths). The detached subagent broker passes the TypeScript
 loader as a file URL so Node can resolve it on Windows as well as Unix.
 For `todo`, the trusted MCP host also sends an opaque `todoSessionKey` that
-identifies the current ChatGPT conversation **and** selected project.
+identifies the current ChatGPT conversation **and** selected project. Catalog startup can send `catalogInventory: true` for `list` only. This publishes schemas for potential project opt-ins without granting them; execution still checks the selected project on each call. The catalog search schema offers all five project sources, but the per-call search registration and engine use only enabled sources. No project search watcher is started. The headless shell schema omits background job arguments, and search omits the cross-project override.
 
 ## Tool descriptions and MCP instructions
 
@@ -52,7 +51,7 @@ schemas. The MCP host publishes those descriptions in `tools/list`; it does
 into `initialize.instructions`. The MCP server uses that separate field only
 for its short project/workspace/transport contract.
 
-Most Pix descriptions are passed through unchanged. `project_tasks` already
+Most Pix descriptions are passed through unchanged. Catalog-mode search describes the selected-project policy instead of the startup root, and headless audio describes the supported local/cloud operations. `project_tasks` already
 has its headless-mode authorization description. The `subagents` adapter
 changes the two incompatible parent-session statements: `subagentType`
 must be explicitly chosen from `subagents_catalog` because there is no LLM
@@ -89,6 +88,22 @@ The standalone module set includes `project_search`, `project_tasks`, and the **
 discovers the effective built-in and project-local role names. Other
 Pi-session hooks still need audited adapters; this is not a generic mock
 of the entire `ExtensionAPI`.
+
+In writable mode the default-enabled [audio-analyze module](audio-analyze.md)
+registers its original `audio_analyze` executor. The standalone inventory
+publishes `status`, `inspect`, `semantic`, and `transcribe` (no microphone
+or interactive package installer). The trusted host supplies the exact selected
+workspace for source files and artifacts; a parent repository cannot extend
+that scope. Cloud modes require the daemon user's
+`PIX_AUDIO_ANALYZE_ALLOW_UPLOAD=1` environment grant and OpenRouter credentials;
+the selected model still comes from the global Model Wizard configuration.
+Read-only hosts omit the tool, since it can write artifacts and upload audio.
+The normal suite module switches still apply. PNG results use the existing
+MCP image transport; images over 2.5 MiB are returned as a saved path instead
+of exceeding the 4 MiB JSON response budget. Pi interactive exposure remains
+deferred; the standalone MCP inventory supplies the schema to the client,
+which owns tool discovery. A new inventory requires a daemon restart and
+client reconnect.
 
 ## Todo state and project agents
 

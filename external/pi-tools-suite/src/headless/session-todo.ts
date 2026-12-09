@@ -60,6 +60,7 @@ async function acquireLock(file: string, signal: AbortSignal): Promise<() => Pro
 export async function withHeadlessTodoSession<T>(
 	session: HeadlessTodoSession,
 	signal: AbortSignal,
+	scopeKey: string,
 	run: () => Promise<T>,
 ): Promise<T> {
 	const file = location(session);
@@ -75,7 +76,8 @@ export async function withHeadlessTodoSession<T>(
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 		}
-		activateStateScope(`id:${session.key}`);
+		// The todo executor reactivates the session-manager scope on every call.
+		activateStateScope(scopeKey);
 		replaceState(state);
 		const result = await run();
 		const committed = getState();

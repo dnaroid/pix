@@ -53,7 +53,7 @@ type RegisteredTool = {
 	) => Promise<HeadlessResult>;
 };
 
-const MUTATING_TOOLS = new Set(["shell", "apply_patch", "todo", "subagents"]);
+const MUTATING_TOOLS = new Set(["shell", "apply_patch", "todo", "subagents", "audio_analyze"]);
 type HostSession = HeadlessSessionManager;
 
 /**
@@ -112,13 +112,8 @@ export function assertHeadlessSubagentSpawn(args: unknown): void {
 	}
 }
 
-const MODULES = [
-	() => import("../project-search/index.js"),
-	() => import("../project-tasks/index.js"),
-] as const;
-
 /** Minimal Pi host, for registration only. No session, model, commands, hooks or UI. */
-async function loadTools(root: string, model: HeadlessModel, sessionKey?: string): Promise<{
+async function loadTools(root: string, model: HeadlessModel, sessionKey?: string, readOnly = true, catalogInventory = false): Promise<{
 	registered: Map<string, RegisteredTool>;
 	active: string[];
 	sessionManager: HostSession;
@@ -147,7 +142,25 @@ async function loadTools(root: string, model: HeadlessModel, sessionKey?: string
 			throw new Error(`Executable not allowed in headless mode: ${command}`);
 		},
 	};
-	for (const load of MODULES) (await load()).default(host as unknown as ExtensionAPI);
+	// Do not run Pix's session_start hook: it installs a persistent watcher.
+	const { registerProjectSearchTool } = await import("../project-search/index.js");
+	const { PROJECT_SEARCH_SOURCES } = await import("../project-search/engine.js");
+	const { readSourcePolicy } = await import("../project-search/source-policy.mjs");
+	const enabledSources = (await readSourcePolicy(root)).enabled;
+	registerProjectSearchTool(host as unknown as ExtensionAPI,
+		PROJECT_SEARCH_SOURCES.filter(source => catalogInventory || enabledSources[source]));
+	(await import("../project-tasks/index.js")).default(host as unknown as ExtensionAPI);
+	// Audio analysis writes scratch artifacts and may upload audio. Do not
+	// advertise it in read-only hosts; use original registration without Pi UI.
+	if (!readOnly) {
+		const { loadPiToolsSuiteConfig } = await import("../config.js");
+		const config = loadPiToolsSuiteConfig(["audio-analyze"], { cwd: root, ensureUserConfig: false });
+		if (config.enabled && !config.disabledModules.includes("audio-analyze")) {
+			const { registerAudioAnalyze } = await import("../audio-analyze/index.js");
+			registerAudioAnalyze(host as unknown as ExtensionAPI, true, root);
+		}
+	}
+
 	// Register the *original* Pix todo and async-subagents tools, without their
 	// Pi-session lifecycle hooks (which require an interactive parent agent).
 	const { registerTodoTool } = await import("../todo/todo.js");
@@ -199,6 +212,7 @@ async function constrainArgs(name: string, args: Record<string, unknown>, root: 
 		return;
 	}
 	if (name === "shell") {
+		if (args.run_in_background === true || args.max_runtime !== undefined) throw new Error("Background shell jobs are unavailable in headless mode");
 		if (typeof (args.cwd ?? args.workdir) === "string") await assertWorkspacePath(root, (args.cwd ?? args.workdir) as string);
 		return;
 	}
@@ -212,6 +226,8 @@ export interface HeadlessApiOptions {
 	model?: HeadlessModel;
 	/** Project task mutations require a separate explicit approval policy. */
 	projectTaskWrites?: boolean;
+	/** List potential project-gated tools before an MCP catalog project is selected. Never grants execution. */
+	catalogInventory?: boolean;
 	/** Required for todo calls; unique to the ChatGPT chat and selected project. */
 	todoSession?: HeadlessTodoSession;
 }
@@ -240,14 +256,25 @@ export async function createHeadlessToolApi(options: HeadlessApiOptions): Promis
 	const nativeTools = selectSuitableToolsForModel(model, PI_BUILTINS);
 	const readOnly = options.readOnly !== false;
 	const taskWrites = !readOnly && options.projectTaskWrites === true;
-	const { registered, active, sessionManager } = await loadTools(root, model, options.todoSession?.key);
+	const { registered, active, sessionManager } = await loadTools(root, model, options.todoSession?.key, readOnly, options.catalogInventory);
 	// Project-scoped tools follow the same workspace opt-in as interactive sessions.
 	const optedIn = await optedInAgentTools(root);
-	const visible = [...registered.values()].filter((tool) =>
-		active.includes(tool.name) && !(readOnly && MUTATING_TOOLS.has(tool.name) && tool.name !== "todo")
-		&& (!(OPT_IN_AGENT_TOOLS as readonly string[]).includes(tool.name) || optedIn.includes(tool.name)));
-	const listTools = (): HeadlessTool[] => visible.map((tool) => {
+	const registeredForMode = [...registered.values()].filter((tool) =>
+		active.includes(tool.name) && !(readOnly && MUTATING_TOOLS.has(tool.name) && tool.name !== "todo"));
+	const visible = registeredForMode.filter((tool) =>
+		!(OPT_IN_AGENT_TOOLS as readonly string[]).includes(tool.name) || optedIn.includes(tool.name));
+	// A catalog root is not the selected project. Publish only metadata for
+	// potential project opt-ins, while keeping execute() gated by visible.
+	const listTools = (): HeadlessTool[] => (options.catalogInventory ? registeredForMode : visible).map((tool) => {
 		const schema = structuredClone(tool.parameters);
+		if (tool.name === "project_search") {
+			delete (schema.properties as Record<string, unknown>).projectPath;
+		}
+		if (tool.name === "shell") {
+			// A one-request CLI has no background-shell session manager.
+			delete (schema.properties as Record<string, unknown>).run_in_background;
+			delete (schema.properties as Record<string, unknown>).max_runtime;
+		}
 		if (tool.name === "project_tasks") {
 			const op = (schema.properties as Record<string, any>).op;
 			op.enum = taskWrites ? ["list", "get", "update", "create"] : ["list", "get"];
@@ -269,7 +296,12 @@ export async function createHeadlessToolApi(options: HeadlessApiOptions): Promis
 				"Automatic LLM role routing is unavailable.";
 		}
 		return { name: tool.name, label: tool.label ?? tool.name,
-			description: !taskWrites && tool.name === "project_tasks"
+			description: tool.name === "project_search" && options.catalogInventory
+				? "Search enabled sources of the selected project: code, knowledge, sessions, tasks, commits. " +
+					"Returns ranked evidence pointers within 60 s. Project settings control available sources; " +
+					"hybrid/semantic may send chunks and queries to the configured provider; lexical does not. " +
+					"Read-only canonical data. Choose a project with projects; cross-project overrides are disabled."
+				: !taskWrites && tool.name === "project_tasks"
 				? "Read saved Pix project tasks. Only list/get are available until the host enables authorized task writes."
 				: tool.name === "subagents"
 					? headlessSubagentsDescription(tool.description)
@@ -313,7 +345,7 @@ export async function createHeadlessToolApi(options: HeadlessApiOptions): Promis
 			} as any);
 			if (name === "todo") {
 				if (!options.todoSession) throw new Error("Pix todo requires a stable ChatGPT session key");
-				return withHeadlessTodoSession(options.todoSession, signal, invoke);
+				return withHeadlessTodoSession(options.todoSession, signal, `id:${sessionManager.getSessionId()}`, invoke);
 			}
 			return invoke();
 		},

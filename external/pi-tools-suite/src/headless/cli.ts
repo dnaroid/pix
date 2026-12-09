@@ -9,6 +9,7 @@ type Request = {
 	tool?: string;
 	args?: unknown;
 	readOnly?: boolean;
+	catalogInventory?: boolean;
 	model?: HeadlessModel;
 	todoSessionKey?: string;
 	todoStateDirectory?: string;
@@ -30,6 +31,7 @@ async function main(): Promise<void> {
 		cwd: request.cwd,
 		readOnly: request.readOnly,
 		projectTaskWrites: request.readOnly === false,
+		catalogInventory: request.operation === "list" && request.catalogInventory === true,
 		model: request.model,
 		...(request.todoSessionKey ? {
 			todoSession: { key: request.todoSessionKey, directory: request.todoStateDirectory },

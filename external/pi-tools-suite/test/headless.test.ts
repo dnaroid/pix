@@ -121,7 +121,7 @@ describe("headless Pix tool API", () => {
 	test("executes Pix's actual GPT shell/apply_patch tools with the selected cwd", async () => workspace(async (root, outside) => {
 		const api = await createHeadlessToolApi({ cwd: root, readOnly: false });
 		expect(api.inventory().tools.map((tool) => tool.name)).toEqual([
-			"project_search", "project_tasks", "todo", "subagents", "subagents_catalog",
+			"project_search", "project_tasks", "audio_analyze", "todo", "subagents", "subagents_catalog",
 			"read", "shell", "apply_patch",
 		]);
 		const shell = await api.execute("shell", { command: 'node -p "require(\'node:fs\').readFileSync(\'test.ts\', \'utf8\')"' });
@@ -156,3 +156,56 @@ describe("headless Pix tool API", () => {
 		expect(tasks.content[0]?.text).toContain('"op":"list"');
 	}));
 });
+
+test("headless audio is original Pix tool, scoped to selected root, without microphone or implicit uploads", async () => workspace(async (root, outside) => {
+	const api = await createHeadlessToolApi({ cwd: root, readOnly: false });
+	const spec = api.listTools().find(tool => tool.name === "audio_analyze");
+	expect(spec?.readOnly).toBe(false);
+	expect(spec?.description).toContain("Headless Code");
+	expect(JSON.stringify(spec?.inputSchema)).not.toContain('"microphone"');
+	const status = await api.execute("audio_analyze", { operation: "status" });
+	expect(JSON.parse((status.content[0] as {text:string}).text).microphone).toBe(false);
+	await expect(api.execute("audio_analyze",{operation:"inspect",path:outside})).rejects.toThrow("inside the current project");
+	await expect(api.execute("audio_analyze",{operation:"inspect",path:"linked.ts"})).rejects.toThrow("inside the current project");
+	await expect(api.execute("audio_analyze",{operation:"microphone"})).rejects.toThrow("Invalid audio_analyze");
+	await expect((await createHeadlessToolApi({cwd:root})).execute("audio_analyze",{operation:"status"})).rejects.toThrow("not available");
+	// Real WAV, no provider call. Scratch root has no Git marker.
+	const { wavFromPcm } = await import("../src/audio-analyze/inspect.js");
+	const pcm = Buffer.alloc(16000*2);
+	for(let i=0;i<16000;i++) pcm.writeInt16LE(Math.round(16384*Math.sin(2*Math.PI*440*i/16000)),i*2);
+	await writeFile(path.join(root,"tone.wav"),wavFromPcm(pcm,16000,1));
+	const state=JSON.parse((status.content[0] as {text:string}).text);
+	if (state.ready) {
+		const result=await api.execute("audio_analyze",{operation:"inspect",path:"tone.wav"});
+		const report=JSON.parse((result.content[0] as {text:string}).text);
+		expect(report.metrics.durationSeconds).toBe(1);
+		expect(report.semantic.status).toBe("not_requested");
+		expect(result.content.some(part=>part.type==="image" && part.mimeType==="image/png")).toBe(true);
+		expect(report.spectrogramPath.startsWith(".pi/artifacts/")).toBe(true);
+	}
+	const previous=process.env.PIX_AUDIO_ANALYZE_ALLOW_UPLOAD;
+	delete process.env.PIX_AUDIO_ANALYZE_ALLOW_UPLOAD;
+	try { await expect(api.execute("audio_analyze",{operation:"semantic",path:"tone.wav"})).rejects.toThrow(/user consent|offline mode/); }
+	finally { if(previous!==undefined) process.env.PIX_AUDIO_ANALYZE_ALLOW_UPLOAD=previous; }
+}));
+
+test("catalog inventory lists potential opt-ins without granting their execution", async () => workspace(async (root) => {
+	await rm(path.join(root,".pi","workspace.jsonc"));
+	const api = await createHeadlessToolApi({cwd:root,readOnly:true,catalogInventory:true});
+	expect(api.listTools().map(tool=>tool.name)).toContain("project_search");
+	expect(api.listTools().map(tool=>tool.name)).toContain("project_tasks");
+	expect(api.listTools().map(tool=>tool.name)).not.toContain("audio_analyze");
+	await expect(api.execute("project_search",{query:"test",indexMode:"lexical"})).rejects.toThrow("not available");
+	await expect(api.execute("project_tasks",{op:"list"})).rejects.toThrow("not available");
+	const ordinary = await createHeadlessToolApi({cwd:root});
+	expect(ordinary.listTools().map(tool=>tool.name)).not.toContain("project_search");
+}));
+test("headless todo restores the exact session-manager scope on each call", async () => workspace(async (root) => {
+	const todoSession = {key:"a".repeat(64),directory:path.join(root,".pi","todo-fixture")};
+	const first = await createHeadlessToolApi({cwd:root,readOnly:false,todoSession});
+	await first.execute("todo",{action:"create",subject:"Persistent test task"});
+	const reopened = await createHeadlessToolApi({cwd:root,readOnly:false,todoSession});
+	expect((await reopened.execute("todo",{action:"list"})).content[0]).toMatchObject({text:expect.stringContaining("Persistent test task")});
+	const other = await createHeadlessToolApi({cwd:root,readOnly:false,todoSession:{...todoSession,key:"b".repeat(64)}});
+	expect((await other.execute("todo",{action:"list"})).content[0]).toMatchObject({text:"No tasks"});
+}));
