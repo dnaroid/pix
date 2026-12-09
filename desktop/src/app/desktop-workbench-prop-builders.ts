@@ -301,7 +301,7 @@ export function buildWorkbenchConversationProps(
       }),
       attachments: options.promptAttachments(),
       availableCommands: options.activeSlashCommands(),
-      selectedSkills: options.promptSkill?.current?.names,
+      selectedSkills: options.draft.materializing && options.draft.active ? undefined : options.promptSkill?.current?.names,
       onRemoveSkill: options.promptSkill ? (name: string) => options.promptSkill?.remove(name) : undefined,
       activeSessionId: sessionId,
       draftSession: options.draft.active,

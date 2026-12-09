@@ -188,7 +188,8 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
       return;
     }
 
-    if (!options.client()) return;
+    const submitClient = options.client();
+    if (!submitClient) return;
 
     const desktopCommand = parseDesktopSlashCommand(text, attachments.length > 0);
     // Runtime-dependent commands retain their readiness gates. Normal messages
@@ -299,18 +300,27 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
       return;
     }
 
-    if (selectedSkill && !sessionId) return;
+    const requestText = selectedSkill
+      ? skillCommandText(selectedSkill.names, text, attachments.length > 0)
+      : text;
+    function checkSelectedSkills(): boolean {
+      const missing = selectedSkill?.names.find((name) => !options.skill?.available(name));
+      if (!missing) return true;
+      options.reportError(new Error(`Skill '${missing}' is no longer available. Choose another skill or remove it.`));
+      return false;
+    }
     if (!sessionId) {
       if (!options.draftSessionTabActive()) return;
+      if (!checkSelectedSkills()) return;
       if (!terminalCommand) {
         try {
-          const payload = buildPromptPayload(text, attachments, options.imagePromptSupported());
+          const payload = buildPromptPayload(requestText, attachments, options.imagePromptSupported());
           if (!options.beginOptimisticDraftSubmit(text, attachments)) return;
           options.setErrorMessage(null);
           options.setPromptText("");
           options.invalidateAttachmentDraft();
           const transcriptMessageId = options.nextLocalMessageId();
-          const rollback = options.appendUserMessage(text, transcriptMessageId, attachments);
+          const rollback = options.appendUserMessage(requestText.trimEnd(), transcriptMessageId, attachments);
           void options.scrollToLatest();
           preparedPrompt = { ...payload, transcriptMessageId, rollback };
         } catch (error) {
@@ -322,7 +332,7 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
         terminalCommand?.kind === "chat" ? undefined : text,
         terminalCommand?.kind === "chat" ? 0 : attachments.length,
       );
-      if (!sessionId) {
+      if (!sessionId || submitClient !== options.client()) {
         preparedPrompt?.rollback?.();
         return;
       }
@@ -405,17 +415,15 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
       return;
     }
 
-    if (selectedSkill) {
+    // A prepared first prompt was accepted against the draft catalogue. The
+    // active catalogue can now be for a different tab or still be loading.
+    if (selectedSkill && !preparedPrompt) {
       if (options.promptRunning(sessionId) || options.prompts.hasPromptRun(sessionId)) {
         options.reportError(new Error("Send the selected skills after the agent finishes responding."));
         return;
       }
-      const missing = selectedSkill.names.find((name) => !options.skill?.available(name));
-      if (missing) {
-        options.reportError(new Error(`Skill '${missing}' is no longer available. Choose another skill or remove it.`));
-        return;
-      }
-    } else if (options.promptRunning(sessionId)) {
+      if (!checkSelectedSkills()) return;
+    } else if (!preparedPrompt && options.promptRunning(sessionId)) {
       if (text.startsWith("/")) {
         options.reportError(new Error(
           "Slash commands cannot run while the agent is responding. Use /queue to pause a message for later.",
@@ -430,9 +438,6 @@ export function createPromptSubmit(options: PromptSubmitOptions) {
     options.setErrorMessage(null);
     try {
       if (!preparedPrompt) {
-        const requestText = selectedSkill
-          ? skillCommandText(selectedSkill.names, text, attachments.length > 0)
-          : text;
         const payload = buildPromptPayload(requestText, attachments, options.imagePromptSupported());
         if (
           sessionId !== options.activeSessionId()

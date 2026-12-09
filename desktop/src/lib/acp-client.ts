@@ -179,8 +179,8 @@ export class AcpClient {
     return owner;
   }
 
-  draftConfig(cwd: string, selection?: DraftSessionConfig, refreshModelUsage = false, includeUsageCache = false) {
-    return this.pix.draftConfig(cwd, selection, refreshModelUsage, includeUsageCache);
+  draftConfig(cwd: string, selection?: DraftSessionConfig, refreshModelUsage = false, includeUsageCache = false, includeSkills = false) {
+    return this.pix.draftConfig(cwd, selection, refreshModelUsage, includeUsageCache, includeSkills);
   }
 
   routeModel(cwd: string, prompt: string, attachmentCount: number, signal?: AbortSignal) {

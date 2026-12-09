@@ -54,6 +54,7 @@ export function createDraftSession(options: DraftSessionOptions) {
   let open = $state(false);
   let active = $state(false);
   let touched = $state(false);
+  let instance = $state(0);
   let materializing = $state(false);
   let materializationGeneration = 0;
   let materializationController: AbortController | null = null;
@@ -98,6 +99,7 @@ export function createDraftSession(options: DraftSessionOptions) {
     options.closeProjectSelector();
     options.closeSessionSelector();
     if (config.resetComposer) {
+      instance += 1;
       clearOptimisticSubmit();
       invalidateMaterialization();
     }
@@ -249,6 +251,7 @@ export function createDraftSession(options: DraftSessionOptions) {
     get open() { return open; },
     get active() { return active; },
     get touched() { return touched; },
+    get instance() { return instance; },
     get materializing() { return materializing; },
     beginOptimisticSubmit,
     invalidateMaterialization,

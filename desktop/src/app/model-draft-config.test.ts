@@ -39,6 +39,26 @@ describe("immediate draft model display", () => {
     modelRoutingEnabled: true, modelRoutingDefault: false,
   };
 
+  it("requests the workspace skill catalogue only while a draft is open and drops it on reset", async () => {
+    const { options } = draftOptions([]);
+    let open = false;
+    const skills = [{ name: "demo", description: "Project skill" }];
+    const draftConfig = vi.fn().mockResolvedValue({ configOptions: [], skills });
+    const client = { draftConfig } as unknown as AcpClient;
+    options.client = () => client;
+    options.draftSessionTabOpen = () => open;
+    const config = createModelDraftConfig(options);
+    await config.refresh();
+    expect(draftConfig).toHaveBeenLastCalledWith("/workspace");
+    expect(config.skills).toBeUndefined();
+    open = true;
+    await config.refresh();
+    expect(draftConfig).toHaveBeenLastCalledWith("/workspace", undefined, false, false, true);
+    expect(config.skills).toEqual(skills);
+    config.reset();
+    expect(config.skills).toBeUndefined();
+  });
+
   it("shows the configured default before any draft config request, including after reset", () => {
     const { options, draftConfigCalls } = draftOptions([]);
     options.preferences = { defaultSelection: { kind: "model", modelRef: claudeModel, thinking: "high" } } as ModelConfigOptions["preferences"];
@@ -100,10 +120,12 @@ describe("immediate draft model display", () => {
       if (change === "reset") config.reset();
       if (change === "workspace") options.workspace = () => "/other";
       if (change === "client") options.client = () => null;
-      resolve(defaults);
+      const responseWithSkills = { ...defaults, skills: [{ name: "stale", description: "Old project" }] };
+      resolve(responseWithSkills);
       await pending;
       expect(config.configOptions).toEqual([]);
       expect(config.displayConfigOptions).toEqual([]);
+      expect(config.skills).toBeUndefined();
       config.reset();
     } finally { vi.unstubAllGlobals(); }
   });

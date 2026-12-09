@@ -2,13 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { Attachment } from "../lib/attachments";
 import { createPromptSubmit } from "./prompt-submit";
 
-function setup({ text = "Inspect this", attachments = [] as Attachment[], names = ["demo"] } = {}) {
-  const state = { text, sessionId: "a", running: false, available: true };
+function setup({ text = "Inspect this", attachments = [] as Attachment[], names = ["demo"], draft = false } = {}) {
+  const state = { text, sessionId: draft ? null : "a" as string | null, running: false, available: true };
   const client = {};
-  const pick = { owner: "a", names: names as readonly string[] };
+  const draftKey = () => state.sessionId ?? "draft";
+  const pick = { owner: draftKey(), names: names as readonly string[] };
   let selection: typeof pick | undefined = pick;
   const skill = {
-    get current() { return state.sessionId === "a" ? selection : undefined; },
+    get current() { return draftKey() === pick.owner ? selection : undefined; },
     available: () => state.available,
     clear: vi.fn(() => { selection = undefined; }),
   };
@@ -16,18 +17,29 @@ function setup({ text = "Inspect this", attachments = [] as Attachment[], names 
   const queueDraftForCurrentRun = vi.fn();
   const reportError = vi.fn();
   const waitForAttachmentDraftSettled = vi.fn(async () => {});
+  const rollback = vi.fn();
+  const appendUserMessage = vi.fn(() => rollback);
+  const beginOptimisticDraftSubmit = vi.fn(() => true);
+  const materializeDraftSession = vi.fn(async (): Promise<string | null> => {
+    state.sessionId = "new";
+    state.available = false; // The new tab's available-commands notification is not here yet.
+    return "new";
+  });
   const submit = createPromptSubmit({
     skill,
     client: () => client,
     sessionMutationRunning: () => false,
     sessionHistoryLoading: () => false,
     waitForAttachmentDraftSettled,
-    attachmentDraftKey: () => state.sessionId,
+    attachmentDraftKey: draftKey,
     attachmentGeneration: () => 1,
     promptText: () => state.text,
     promptAttachments: () => attachments,
     setPromptText: (value: string) => { state.text = value; },
     activeSessionId: () => state.sessionId,
+    draftSessionTabActive: () => draft && state.sessionId === null,
+    beginOptimisticDraftSubmit,
+    materializeDraftSession,
     sessionRuntimeReady: () => true,
     promptRunning: () => state.running,
     runtimeExtensionCommand: () => false,
@@ -35,7 +47,7 @@ function setup({ text = "Inspect this", attachments = [] as Attachment[], names 
     imagePromptSupported: () => false,
     invalidateAttachmentDraft: () => {},
     nextLocalMessageId: () => "m1",
-    appendUserMessage: () => {},
+    appendUserMessage,
     scrollToLatest: async () => {},
     prompts: { runPromptRequest, hasPromptRun: () => false },
     refreshAutocompleteSettings: async () => {},
@@ -43,7 +55,8 @@ function setup({ text = "Inspect this", attachments = [] as Attachment[], names 
     setErrorMessage: () => {},
     reportError,
   } as unknown as Parameters<typeof createPromptSubmit>[0]);
-  return { submit: submit.submit, client, state, skill, pick, runPromptRequest, queueDraftForCurrentRun, reportError, waitForAttachmentDraftSettled };
+  return { submit: submit.submit, client, state, skill, pick, runPromptRequest, queueDraftForCurrentRun,
+    reportError, waitForAttachmentDraftSettled, beginOptimisticDraftSubmit, materializeDraftSession, appendUserMessage, rollback };
 }
 
 describe("Send with a selected skill", () => {
@@ -111,5 +124,44 @@ describe("Send with a selected skill", () => {
     await submit;
     expect(test.runPromptRequest).not.toHaveBeenCalled();
     expect(test.skill.clear).not.toHaveBeenCalled();
+  });
+});
+
+describe("Send with skills from New Conversation", () => {
+  it("captures a skill-only prompt and sends it to the new session even after switching tabs", async () => {
+    const test = setup({ draft: true, text: "", names: ["demo", "other"] });
+    test.materializeDraftSession.mockImplementationOnce(async () => {
+      test.state.sessionId = "another-tab";
+      test.state.text = "Don't clear this draft";
+      test.state.available = false;
+      return "new";
+    });
+    await test.submit();
+    expect(test.beginOptimisticDraftSubmit).toHaveBeenCalledWith("", []);
+    expect(test.appendUserMessage).toHaveBeenCalledExactlyOnceWith("/skill:demo /skill:other", "m1", []);
+    expect(test.runPromptRequest).toHaveBeenCalledExactlyOnceWith(test.client, "new", [
+      { type: "text", text: "/skill:demo /skill:other" },
+    ], [], "m1");
+    expect(test.state.text).toBe("Don't clear this draft");
+    expect(test.skill.clear).not.toHaveBeenCalled();
+  });
+
+  it("does not materialize a draft when a selected skill is absent from its catalogue", async () => {
+    const test = setup({ draft: true });
+    test.state.available = false;
+    await test.submit();
+    expect(test.materializeDraftSession).not.toHaveBeenCalled();
+    expect(test.runPromptRequest).not.toHaveBeenCalled();
+    expect(test.skill.current).toBe(test.pick);
+    expect(test.state.text).toBe("Inspect this");
+  });
+
+  it("rolls back the optimistic row and keeps the selected skills when materialization fails", async () => {
+    const test = setup({ draft: true });
+    test.materializeDraftSession.mockResolvedValueOnce(null);
+    await test.submit();
+    expect(test.rollback).toHaveBeenCalledOnce();
+    expect(test.runPromptRequest).not.toHaveBeenCalled();
+    expect(test.skill.current).toBe(test.pick);
   });
 });

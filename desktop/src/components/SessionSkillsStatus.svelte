@@ -8,19 +8,22 @@
   import SettingsSwitch from "./settings/SettingsSwitch.svelte";
 
   let { sessionId, findSkills, picker }: {
-    sessionId: string;
-    findSkills: FindSessionSkills;
+    sessionId?: string;
+    findSkills?: FindSessionSkills;
     picker?: SessionSkillPicker;
   } = $props();
   let result = $state<SessionSkillsResult>();
   let loading = $state(false);
   let query = $state("");
+  const draft = $derived(!sessionId);
+  const busy = $derived(loading || (draft && !picker));
+  const label = $derived(draft ? "Skills for new conversation" : "Skills in context");
   const rows = $derived(sessionSkillRows(picker?.options ?? [], result?.names ?? [], query));
   const lifetime = new AbortController();
   onDestroy(() => { lifetime.abort(); });
 
   async function search() {
-    if (loading) return;
+    if (loading || !sessionId || !findSkills) return;
     loading = true;
     const next = await findSkills(sessionId, lifetime.signal);
     if (lifetime.signal.aborted) return;
@@ -29,7 +32,7 @@
   }
 </script>
 
-<StatusBarPopover label="Skills in context" onOpen={() => { query = ""; void search(); }}>
+<StatusBarPopover {label} onOpen={() => { query = ""; void search(); }}>
   {#snippet trigger({ open, toggle, id })}
     <button
       class={[
@@ -37,7 +40,7 @@
         open && "bg-chrome-hover",
       ]}
       type="button"
-      aria-label="Skills in context"
+      aria-label={label}
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-controls={id}
@@ -50,18 +53,18 @@
   {#snippet children()}
     <div class="rounded-md border border-border bg-popover text-popover-foreground shadow-md">
       <div class="space-y-1.5 border-b border-border px-2.5 py-2">
-        <h2 class="text-xs font-semibold">Skills in context</h2>
+        <h2 class="text-xs font-semibold">{label}</h2>
         <input type="search" aria-label="Search skills" placeholder="Search skills…" bind:value={query}
           class="w-full rounded-sm border border-input bg-panel-strong px-2 py-1 text-xs" />
       </div>
-      {#if loading}
+      {#if busy}
         <p class="flex items-center gap-1.5 px-2.5 py-1.5 text-muted-foreground" role="status">
           <LoaderCircle class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          Searching session…
+          {draft ? "Loading skills…" : "Searching session…"}
         </p>
       {/if}
       {#if rows.length}
-        <ul class="max-h-60 space-y-1 overflow-y-auto px-2.5 py-1.5" aria-busy={loading}>
+        <ul class="max-h-60 space-y-1 overflow-y-auto px-2.5 py-1.5" aria-busy={busy}>
           {#each rows as { name, loaded: isLoaded } (name)}
             {@const staged = !isLoaded && !!picker?.selected?.includes(name)}
             <li class="flex items-center justify-between gap-2">
@@ -69,13 +72,13 @@
                   <span class="font-sans text-muted-foreground"> · In draft</span>{/if}</span>
               <SettingsSwitch compact value={isLoaded || staged}
                 ariaLabel={`${name}: ${isLoaded ? "loaded" : staged ? "in draft; remove from draft" : "not loaded; add to draft"}`}
-                disabled={!result || loading || isLoaded || !picker?.toggle}
+                disabled={busy || (!draft && !result) || isLoaded || !picker?.toggle}
                 onChange={() => { picker?.toggle?.(name); }} />
             </li>
           {/each}
         </ul>
-      {:else if !loading && result}
-        <p class="px-2.5 py-1.5 text-muted-foreground">{query.trim() ? "No matching skills." : "No skills available in this session."}</p>
+      {:else if !busy && (draft || result)}
+        <p class="px-2.5 py-1.5 text-muted-foreground">{query.trim() ? "No matching skills." : draft ? "No skills available in this project." : "No skills available in this session."}</p>
       {/if}
       {#if !loading && result}
         <p class="border-t border-border px-2.5 py-1.5 text-muted-foreground">

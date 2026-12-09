@@ -7,19 +7,31 @@ export function createPromptSkillSelection(options: {
   draftKey: () => string;
   sessionId: () => string | null;
   commands: (sessionId: string) => readonly AvailableCommand[];
+  draftSkills?: () => readonly { name: string; description: string }[] | undefined;
+  openDraftOwner?: () => string | undefined;
 }) {
   const catalog = $derived.by(() => {
     const sessionId = options.sessionId();
-    return sessionId ? sessionSkillOptions(options.commands(sessionId)) : [];
+    if (sessionId) return sessionSkillOptions(options.commands(sessionId));
+    return sessionSkillOptions((options.draftSkills?.() ?? []).map(({ name, description }) => ({
+      name: `skill:${name}`, description, _meta: { "pix.commandSource": "skill" },
+    })));
   });
   let selection = $state.raw<PromptSkillSelection>();
-  const current = $derived(selection?.owner === options.draftKey() ? selection : undefined);
+  let draftSelection = $state.raw<PromptSkillSelection>();
+  const draftOwner = $derived(options.openDraftOwner?.());
+  const current = $derived.by(() => {
+    if (options.sessionId() !== null) return selection?.owner === options.draftKey() ? selection : undefined;
+    return draftSelection?.owner === draftOwner ? draftSelection : undefined;
+  });
   $effect.pre(() => {
-    if (selection && !current) selection = undefined;
+    if (selection && selection.owner !== options.draftKey()) selection = undefined;
+    if (draftSelection && draftSelection.owner !== draftOwner) draftSelection = undefined;
   });
 
   function set(names: readonly string[]) {
-    selection = names.length ? { owner: options.draftKey(), names } : undefined;
+    if (options.sessionId() !== null) selection = names.length ? { owner: options.draftKey(), names } : undefined;
+    else if (draftOwner) draftSelection = names.length ? { owner: draftOwner, names } : undefined;
   }
 
   return {
@@ -27,7 +39,7 @@ export function createPromptSkillSelection(options: {
     get current() { return current; },
     available: (name: string) => catalog.some((option) => option.value === name),
     /** Adds a skill to the draft, or removes it when already staged. */
-    toggle(sessionId: string, name: string) {
+    toggle(sessionId: string | null, name: string) {
       if (sessionId !== options.sessionId() || !catalog.some((option) => option.value === name)) return false;
       const names = current?.names ?? [];
       set(names.includes(name) ? names.filter((entry) => entry !== name) : [...names, name]);
@@ -37,7 +49,7 @@ export function createPromptSkillSelection(options: {
       if (current?.names.includes(name)) set(current.names.filter((entry) => entry !== name));
     },
     clear(expected = current) {
-      if (expected === current) selection = undefined;
+      if (expected === current) set([]);
     },
   };
 }

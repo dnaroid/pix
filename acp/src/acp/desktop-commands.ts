@@ -64,10 +64,12 @@ export interface DesktopDraftConfigRequest {
 	readonly thinkingLevel?: string;
 	readonly refreshModelUsage?: boolean;
 	readonly includeUsageCache?: boolean;
+	readonly includeSkills?: boolean;
 }
 
 export interface DesktopDraftConfigResponse {
 	readonly configOptions: SessionConfigOption[];
+	readonly skills?: readonly { name: string; description: string }[];
 	readonly modelUsageRefresh: DesktopModelUsageRefresh;
 	readonly modelUsage?: DesktopModelUsageStatus;
 	/** Account-verified, stale quota snapshots; never an instruction to fetch. */
@@ -688,10 +690,11 @@ export function parseDesktopDraftConfigRequest(value: unknown): DesktopDraftConf
 		|| (value.thinkingLevel !== undefined && (typeof value.thinkingLevel !== "string" || value.thinkingLevel.trim().length === 0))
 		|| (value.refreshModelUsage !== undefined && typeof value.refreshModelUsage !== "boolean")
 		|| (value.includeUsageCache !== undefined && typeof value.includeUsageCache !== "boolean")
+		|| (value.includeSkills !== undefined && typeof value.includeSkills !== "boolean")
 	) {
 		throw new RequestError(
 			ERROR_INVALID_PARAMS,
-			"pix/session/draft_config requires cwd and optional modelRef, thinkingLevel, refreshModelUsage, and includeUsageCache",
+			"pix/session/draft_config requires cwd and optional modelRef, thinkingLevel, refreshModelUsage, includeUsageCache, and includeSkills",
 		);
 	}
 	return {
@@ -700,6 +703,7 @@ export function parseDesktopDraftConfigRequest(value: unknown): DesktopDraftConf
 		...(value.thinkingLevel === undefined ? {} : { thinkingLevel: value.thinkingLevel }),
 		...(value.refreshModelUsage === undefined ? {} : { refreshModelUsage: value.refreshModelUsage }),
 		...(value.includeUsageCache === undefined ? {} : { includeUsageCache: value.includeUsageCache }),
+		...(value.includeSkills === undefined ? {} : { includeSkills: value.includeSkills }),
 	};
 }
 

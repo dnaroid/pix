@@ -10,10 +10,12 @@ export interface DesktopDraftModelRuntimeOptions {
 	readonly cwd: string;
 	readonly agentDir?: string;
 	readonly additionalExtensionPaths?: readonly string[];
+	readonly includeSkills?: boolean;
 }
 
 export interface DesktopDraftModelRuntimeHandle {
 	readonly modelRuntime: ModelRuntime;
+	readonly skills?: readonly { name: string; description: string }[];
 	dispose(): void;
 }
 
@@ -63,7 +65,7 @@ export async function createDesktopDraftModelRuntime(
 		modelRuntime,
 		resourceLoaderOptions: {
 			noContextFiles: true,
-			noSkills: true,
+			noSkills: !options.includeSkills,
 			noPromptTemplates: true,
 			noThemes: true,
 			...(additionalExtensionPaths.length === 0 ? {} : { additionalExtensionPaths }),
@@ -73,6 +75,9 @@ export async function createDesktopDraftModelRuntime(
 	let disposed = false;
 	return {
 		modelRuntime: services.modelRuntime,
+		...(options.includeSkills ? {
+			skills: services.resourceLoader.getSkills().skills.map(({ name, description }) => ({ name, description })),
+		} : {}),
 		dispose: () => {
 			if (disposed) return;
 			disposed = true;

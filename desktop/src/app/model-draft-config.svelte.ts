@@ -1,5 +1,5 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
-import type { RuntimeStatus } from "../lib/acp-client";
+import type { AcpClient, RuntimeStatus } from "../lib/acp-client";
 import {
   AUTO_MODEL_REF,
   applyLocalModelThinkingSelection,
@@ -23,6 +23,10 @@ const MODEL_USAGE_REFRESH_MS = 5 * 60_000;
 export function createModelDraftConfig(options: ModelConfigOptions) {
   const display = createDraftModelDisplay(() => options.preferences?.defaultSelection);
   let configOptions = $state<SessionConfigOption[]>([]);
+  type DraftSkills = NonNullable<Awaited<ReturnType<AcpClient["draftConfig"]>>["skills"]>;
+  let skillCatalog = $state.raw<{ client: AcpClient; workspace: string; skills: DraftSkills }>();
+  const skills = $derived(skillCatalog && skillCatalog.client === options.client()
+    && skillCatalog.workspace === options.workspace() ? skillCatalog.skills : undefined);
   let modelOverride = $state<{ modelRef: string; thinkingLevel: string } | null>(null);
   let runtimeStatus = $state<RuntimeStatus | undefined>(undefined);
   let modelUsageRefreshing = $state(false);
@@ -107,8 +111,11 @@ export function createModelDraftConfig(options: ModelConfigOptions) {
     const requestGeneration = ++generation;
     const preserveAutoSelection = autoRoutingSelected;
     const initializeSelection = !selectionInitialized;
+    const includeSkills = options.draftSessionTabOpen();
     try {
-      const response = await requestClient.draftConfig(requestWorkspace);
+      const response = includeSkills
+        ? await requestClient.draftConfig(requestWorkspace, undefined, false, false, true)
+        : await requestClient.draftConfig(requestWorkspace);
       if (
         requestGeneration !== generation
         || requestClient !== options.client()
@@ -119,6 +126,7 @@ export function createModelDraftConfig(options: ModelConfigOptions) {
       const defaultAuto = response.modelRoutingEnabled && response.modelRoutingDefault;
       display.remember(requestWorkspace, withAutoModelRoutingOption(response.configOptions, response.modelRoutingEnabled, defaultAuto));
       if (!options.draftSessionTabOpen()) return;
+      if (includeSkills) skillCatalog = { client: requestClient, workspace: requestWorkspace, skills: response.skills ?? [] };
       autoRoutingAvailable = response.modelRoutingEnabled;
       autoRoutingSelected = autoRoutingAvailable
         && (preserveAutoSelection || (initializeSelection && response.modelRoutingDefault));
@@ -134,8 +142,11 @@ export function createModelDraftConfig(options: ModelConfigOptions) {
         requestGeneration === generation
         && requestClient === options.client()
         && requestWorkspace === options.workspace()
-        && options.draftSessionTabActive()
-      ) options.reportError(error);
+        && options.draftSessionTabOpen()
+      ) {
+        if (includeSkills && !skills) skillCatalog = { client: requestClient, workspace: requestWorkspace, skills: [] };
+        if (options.draftSessionTabActive()) options.reportError(error);
+      }
     }
   }
 
@@ -163,6 +174,7 @@ export function createModelDraftConfig(options: ModelConfigOptions) {
 
   function reset(): void {
     configOptions = [];
+    skillCatalog = undefined;
     modelOverride = null;
     runtimeStatus = undefined;
     modelUsageRefreshing = false;
@@ -245,6 +257,7 @@ export function createModelDraftConfig(options: ModelConfigOptions) {
 
   return {
     get configOptions() { return configOptions; },
+    get skills() { return skills; },
     get displayConfigOptions() { return display.options(options.workspace()); },
     get modelOverride() { return modelOverride; },
     get runtimeStatus() { return runtimeStatus; },

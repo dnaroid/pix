@@ -4346,6 +4346,7 @@ export class PixAcpAgent {
 		try {
 			handle = await createDesktopDraftModelRuntime({
 				cwd: workspaceKey,
+				...(params.includeSkills ? { includeSkills: true } : {}),
 				...(this.options.agentDir ? { agentDir: this.options.agentDir } : {}),
 				...(toolsSuiteExtensionPath
 					? { additionalExtensionPaths: [toolsSuiteExtensionPath] }
@@ -4358,6 +4359,7 @@ export class PixAcpAgent {
 
 		const modelRuntime = handle.modelRuntime;
 		try {
+			const skillFields = handle.skills ? { skills: handle.skills } : {};
 			const models = [...modelRuntime.getAvailableSnapshot()] as PiModel[];
 			const configured = this.loadDefaultModel(params.cwd);
 			let current: PiModel | undefined;
@@ -4391,7 +4393,7 @@ export class PixAcpAgent {
 			}
 			current ??= models[0];
 			const usageCache = params.includeUsageCache && !params.refreshModelUsage ? await this.providerUsageCache.read(models) : undefined;
-			if (!current) return { configOptions: [], modelUsageRefresh: "unavailable", modelRoutingEnabled, modelRoutingDefault, ...(usageCache ? { usageCache } : {}) };
+			if (!current) return { configOptions: [], modelUsageRefresh: "unavailable", modelRoutingEnabled, modelRoutingDefault, ...skillFields, ...(usageCache ? { usageCache } : {}) };
 
 			const levels = supportedThinkingLevels(current);
 			if (params.thinkingLevel && !levels.includes(params.thinkingLevel)) {
@@ -4415,6 +4417,7 @@ export class PixAcpAgent {
 					modelOption(current, models),
 					thoughtLevelOption(thinkingLevel, levels),
 				],
+				...skillFields,
 				modelUsageRefresh: modelUsage.refresh,
 				...usageFields,
 				...(usageCache ? { usageCache } : {}),

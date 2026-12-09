@@ -158,8 +158,10 @@ export class AcpPixExtensions {
     selection?: DraftSessionConfig,
     refreshModelUsage = false,
     includeUsageCache = false,
+    includeSkills = false,
   ): Promise<{
     configOptions: SessionConfigOption[];
+    skills?: { name: string; description: string }[];
     modelUsageRefresh: RuntimeStatus["modelUsageRefresh"];
     modelUsage?: RuntimeStatus["modelUsage"];
     modelUsageCredentialPending?: true;
@@ -177,6 +179,7 @@ export class AcpPixExtensions {
       } : {}),
       ...(refreshModelUsage ? { refreshModelUsage: true } : {}),
       ...(includeUsageCache ? { includeUsageCache: true } : {}),
+      ...(includeSkills ? { includeSkills: true } : {}),
     });
     if (!isRecord(response) || !Array.isArray(response.configOptions)) {
       throw new Error("pix/session/draft_config returned an invalid response");
@@ -199,8 +202,13 @@ export class AcpPixExtensions {
     }
     if (response.usageCacheInvalidated !== undefined && response.usageCacheInvalidated !== true) throw new Error("invalid Pix usage cache invalidation");
     if (response.usageCacheScope !== undefined && (typeof response.usageCacheScope !== "string" || !/^[a-f0-9]{64}$/.test(response.usageCacheScope))) throw new Error("invalid Pix usage cache scope");
+    if (response.skills !== undefined && (!Array.isArray(response.skills) || !response.skills.every((skill) =>
+      isRecord(skill) && typeof skill.name === "string" && typeof skill.description === "string"))) {
+      throw new Error("invalid Pix draft skill catalogue");
+    }
     return {
       configOptions: response.configOptions as SessionConfigOption[],
+      ...(Array.isArray(response.skills) ? { skills: response.skills as { name: string; description: string }[] } : {}),
       modelUsageRefresh: runtime.modelUsageRefresh,
       ...(runtime.modelUsage ? { modelUsage: runtime.modelUsage } : {}),
       ...(runtime.modelUsageCredentialPending ? { modelUsageCredentialPending: true } : {}),

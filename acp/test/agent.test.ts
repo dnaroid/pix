@@ -1156,6 +1156,16 @@ test("Desktop draft config includes bundled and workspace extension models witho
 		assert.match(JSON.stringify(withoutExtension.configOptions), /bundled-provider\/bundled-model/u);
 		assert.match(JSON.stringify(withExtension.configOptions), /workspace-provider\/workspace-model/u);
 		assert.doesNotMatch(JSON.stringify(withoutExtension.configOptions), /workspace-provider\/workspace-model/u);
+		const skillDir = join(workspaceWithExtension, ".pi", "skills", "draft-demo");
+		await mkdir(skillDir, { recursive: true });
+		await writeFile(join(skillDir, "SKILL.md"), "---\nname: draft-demo\ndescription: A workspace skill\n---\nSkill body\n");
+		const withSkills = await connect(harness.adapter, (cx) =>
+			cx.request(PIX_DRAFT_CONFIG_METHOD, { cwd: workspaceWithExtension, includeSkills: true })) as DesktopDraftConfigResponse;
+		const otherSkills = await connect(harness.adapter, (cx) =>
+			cx.request(PIX_DRAFT_CONFIG_METHOD, { cwd: workspaceWithoutExtension, includeSkills: true })) as DesktopDraftConfigResponse;
+		assert.equal(withExtension.skills, undefined);
+		assert.deepEqual(withSkills.skills?.find(({ name }) => name === "draft-demo"), { name: "draft-demo", description: "A workspace skill" });
+		assert.equal(otherSkills.skills?.some(({ name }) => name === "draft-demo"), false);
 
 		const addedExtensionDir = join(workspaceWithExtension, ".pi", "extensions", "added-provider");
 		await mkdir(addedExtensionDir, { recursive: true });

@@ -23,3 +23,12 @@ it("renders the current runtime's skills as searchable switches without marking 
   expect(choose).not.toHaveBeenCalled();
   expect(findSkills).not.toHaveBeenCalled();
 });
+
+it("renders selectable project skills in a new draft without a session-history scan", () => {
+  const html = render(SessionSkillsStatus, { props: {
+    picker: { options: [{ value: "demo", label: "demo", description: "Demo skill" }], toggle: vi.fn() },
+  } }).body;
+  expect(html).toContain('aria-label="Skills for new conversation"');
+  expect(html).toMatch(/role="switch" aria-label="demo: not loaded; add to draft" aria-checked="false"\s*>/);
+  expect(html).not.toContain("Searching session");
+});

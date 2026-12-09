@@ -28,6 +28,7 @@ function setup() {
     activeSessionRuntimeReady: () => ready, activeSessionId: () => sessionId,
     sessionActivity: () => ({}), sessionSubagentSnapshot: () => undefined, sessionTodoSnapshot: () => parentTodo,
     sessionNeedsInput: () => false, canClearTodos: () => true,
+    draftSkillPicker: () => ({ options: [{ value: "demo", label: "demo", description: "Project skill" }] }),
     subagentViewerState: () => viewer, clearSessionTodos,
     runtime: { statuses: new Map(), sessionUsageBySession: new Map(), sessionUsageRefreshing: new Set(),
       sessionUsageFailed: new Set(), claudeLimitsRefreshing: new Set(), claudeLimitsFailed: new Set() },
@@ -93,6 +94,19 @@ describe("last-known status-bar model", () => {
     state.setConfig(sessionTabModelDisplayOptions({ ...model, modelName: "Fresh", thinking: "low" }));
     expect(modelThinkingConfigState(state.view.props.configOptions).currentModel?.name).toBe("Fresh");
     expect(state.view.props.canConfigure).toBe(true);
+  });
+
+  it("exposes the draft skill picker without a real session id", () => {
+    const state = setup();
+    state.setDraft(true);
+    expect(state.view.props.draftSkillKey).toBe("/project");
+    expect(state.view.props.draftSkillPicker?.options[0]?.value).toBe("demo");
+    expect(state.view.props.skillsSessionId).toBeUndefined();
+    state.setDraft(false);
+    state.setSession("saved");
+    expect(state.view.props.draftSkillKey).toBeUndefined();
+    expect(state.view.props.draftSkillPicker).toBeUndefined();
+    expect(state.view.props.skillsSessionId).toBe("saved");
   });
 
   it("shows the saved active tab before activation, disabled and without contaminating runtime/route options", () => {

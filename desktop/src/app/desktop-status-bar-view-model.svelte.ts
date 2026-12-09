@@ -38,6 +38,7 @@ export function createDesktopStatusBarViewModel(options: {
   sessionTodoSnapshot: () => StatusBarProps["sessionTodoSnapshot"];
   findSessionSkills?: StatusBarProps["findSessionSkills"];
   sessionSkillPicker?: (sessionId: string) => StatusBarProps["sessionSkillPicker"];
+  draftSkillPicker?: () => StatusBarProps["draftSkillPicker"];
   sessionNeedsInput: () => boolean;
   canClearTodos: () => boolean;
   clearSessionTodos: (sessionId: string) => Promise<boolean>;
@@ -131,6 +132,8 @@ export function createDesktopStatusBarViewModel(options: {
       findSessionSkills: options.findSessionSkills,
       sessionSkillPicker: skillsSessionId ? options.sessionSkillPicker?.(skillsSessionId) : undefined,
       skillsSessionId,
+      draftSkillKey: draft ? workspace : undefined,
+      draftSkillPicker: draft ? options.draftSkillPicker?.() : undefined,
       configOptions: displayConfigOptions,
       changingConfig,
       promptRunning,

@@ -65,6 +65,7 @@ type DesktopPromptActionServicesOptions = {
   applyThinkingSlashCommand: (level: string) => void | Promise<void>;
   setCommandPicker: (picker: CommandPickerState | null) => void;
   displayedConfigOptions: () => readonly SessionConfigOption[];
+  draftSkills?: () => readonly { name: string; description: string }[] | undefined;
   nextLocalMessageId: () => string;
   scrollToLatest: () => Promise<void>;
   setErrorMessage: (message: string | null) => void;
@@ -76,6 +77,9 @@ export function createDesktopPromptActionServices(options: DesktopPromptActionSe
     draftKey: options.attachmentDraftKey,
     sessionId: () => options.state.sessionId,
     commands: (sessionId) => options.sessions.metadata.slashCommandsBySession.get(sessionId) ?? [],
+    draftSkills: () => options.transitions.draft.active ? options.draftSkills?.() : undefined,
+    openDraftOwner: () => options.transitions.draft.open
+      ? `${options.workspace()}\0${options.transitions.draft.instance}` : undefined,
   });
   const queue = createPromptQueueActions({
     waitForAttachmentDraftSettled: options.attachments.waitForSettled,
