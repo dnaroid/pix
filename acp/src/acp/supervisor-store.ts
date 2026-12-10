@@ -175,6 +175,7 @@ export interface SupervisorStoreOptions {
 
 export interface SupervisorStore {
 	readMandate(cwd: string): Promise<SupervisorMandate>;
+	initializeMandate(cwd: string): Promise<void>;
 	readBudgetHold(cwd: string): Promise<string | undefined>;
 	writeBudgetHold(cwd: string, supervisorId: string | undefined): Promise<void>;
 	/** Merge a patch into the saved mandate; returns the normalized result. */
@@ -214,7 +215,7 @@ export function createSupervisorStore(options: SupervisorStoreOptions = {}): Sup
 		try {
 			return JSON.parse(raw);
 		} catch {
-			return undefined;
+			return null; // Present but invalid: never initialize it as a new mandate.
 		}
 	}
 
@@ -233,6 +234,11 @@ export function createSupervisorStore(options: SupervisorStoreOptions = {}): Sup
 
 	return {
 		readMandate: (cwd) => serialized(cwd, async () => parseMandate(await readJson(cwd, MANDATE_FILE))),
+		initializeMandate: (cwd) => serialized(cwd, async () => {
+			if (await readJson(cwd, MANDATE_FILE) === undefined) {
+				await writeJson(cwd, MANDATE_FILE, { ...DEFAULT_MANDATE, enabled: true, updatedAt: now() });
+			}
+		}),
 		readBudgetHold: (cwd) => serialized(cwd, async () => text(await readJson(cwd, BUDGET_HOLD_FILE), MAX_ID)),
 		writeBudgetHold: (cwd, id) => serialized(cwd, () => id === undefined
 			? rm(join(cwd, SUPERVISOR_DIR, BUDGET_HOLD_FILE), { force: true })

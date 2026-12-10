@@ -60,7 +60,7 @@ export function supervisorWorkerModelGuidance(models: WorkerModels): string | un
 	const assignments = TIERS.flatMap((tier) => models[tier] ? [`- ${tier}: ${models[tier]}`] : []);
 	if (!assignments.length) return undefined;
 	return [
-		"Choose a worker model yourself before each supervisor start. Pass the exact configured modelRef (including thinking) for the task's complexity:",
+		"For supervisor start, prefer the cheapest capable tier; pass its exact modelRef (including thinking):",
 		...assignments,
 		"Simple: clear, small or mechanical work. Standard: typical features and localized debugging. Complex: architecture, hard diagnosis or risky cross-module work.",
 		"If the matching tier is not configured, omit modelRef; Desktop uses standard if configured, otherwise its normal default. A saved task's own model always takes precedence.",

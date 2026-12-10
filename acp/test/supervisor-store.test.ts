@@ -24,6 +24,21 @@ test("missing state reads as defaults and creates nothing", async () => {
 	assert.deepEqual(readdirSync(cwd), []);
 });
 
+test("first open enables an absent mandate but never resets saved or malformed state", async () => {
+	const cwd = project();
+	const store = createSupervisorStore();
+	await store.initializeMandate(cwd);
+	assert.equal((await store.readMandate(cwd)).enabled, true);
+	for (const enabled of [false, true]) {
+		const saved = await store.updateMandate(cwd, { enabled, paused: enabled });
+		await store.initializeMandate(cwd);
+		assert.deepEqual(await store.readMandate(cwd), saved);
+	}
+	writeFileSync(join(cwd, SUPERVISOR_DIR, "mandate.json"), "{");
+	await store.initializeMandate(cwd);
+	assert.equal((await store.readMandate(cwd)).enabled, false);
+});
+
 test("mandate patches are clamped, persisted and leave no temp files", async () => {
 	const cwd = project();
 	const store = createSupervisorStore({ now: () => 42 });

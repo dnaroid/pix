@@ -3166,6 +3166,7 @@ export class PixAcpAgent {
 					await this.persistDesktopQueues(session);
 				}
 				if (this.disposed || this.sessions.get(sessionId) !== session) throw new RequestError(ERROR_SERVER, "The new supervisor runtime closed during startup");
+				if (!existing) await this.supervisorStore.initializeMandate(cwd);
 				await this.supervisorStore.updateRegistry(cwd, (current) => {
 					if (current.supervisorSessionId !== existing) throw new RequestError(ERROR_SERVER, "The project supervisor changed; try again");
 					return { ...current, supervisorSessionId: sessionId,

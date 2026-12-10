@@ -67,7 +67,13 @@ decision outside its mandate.
 
 ## Mandate and authorization
 
-- The user enables the supervisor and saves a mandate. The saved mandate is
+- The user enables the supervisor and saves a mandate. The first explicit
+  creation of the supervisor (**Open Project Supervisor** while no supervisor is
+  registered) enables an absent mandate only: it writes `enabled: true` with
+  default limits when `.pi/supervisor/mandate.json` does not exist. An existing
+  mandate is preserved as saved, including a disabled, paused or malformed one.
+  Opening or starting a new conversation while a supervisor is already
+  registered does not initialize the mandate. The saved mandate is
   the user's explicit standing authorization, inside the supervisor session
   only, to:
   - run saved tasks and plans, and start prompt sessions;
@@ -178,6 +184,14 @@ decision outside its mandate.
   reported to the diagnostic logger and ignored.
 - In the Desktop model setup wizard, simple/standard/complex default to
   `fast`/`main`/`strong`. Edit them under Models → Routing & desktop → Desktop.
+- Choose the least expensive capable tier. Small tasks are handled in the
+  supervisor chat. For long work, an optional worker started with `start` keeps
+  the supervisor context lean, especially on a cheaper capable tier. Saved plans
+  are not delegated by default; start one only when its length justifies a
+  worker. Judge the hardest necessary decision and the cost of a wrong result,
+  not the plan's length. Use `simple` for clear, small or mechanical work, `standard` for
+  typical features and localized debugging, and `complex` only for architecture,
+  hard diagnosis or risky cross-module work.
 - There is no separate router. Every supervisor run injects the current tiers
   into its system prompt; the supervisor chooses a tier per start and suggests
   the exact `modelRef` (with thinking). A missing tier means omitting `modelRef`.
@@ -402,7 +416,9 @@ rationale.
   keeps `.pi/supervisor/mandate.json`, `registry.json` (atomic temp+rename,
   serialized per project, bounded to 200 sessions) and append-only
   `ledger.jsonl` (torn lines skipped). Invalid mandate fields fall back to
-  defaults, never to wider limits; a malformed pause flag reads as paused.
+  defaults, never to wider limits; a malformed pause flag reads as paused. A
+  present but unparsable `mandate.json` is never treated as absent, so first
+  creation does not overwrite it.
   Desktop cleanup treats `.pi/supervisor/` as canonical.
 - The supervisor session and read-only tool exist (phase 1, done).
   Desktop's command palette entry **Open Project Supervisor** calls ACP
@@ -435,7 +451,7 @@ rationale.
   runs `send`, `answer`, `cancel`, `close` and `escalate` under the per-project
   supervisor lock that takeover, handover and mandate changes share, and
   re-checks inside it that the caller is still the registered supervisor.
-  Everything except `escalate` needs the mandate enabled (default off) and not
+  Everything except `escalate` needs the mandate enabled (default off; first creation enables an absent one, see [Mandate and authorization](#mandate-and-authorization)) and not
   paused, a registry entry in `managed` mode and an open session. `send`
   (`rework`/`note`) steers a streaming session or queues a turn in its
   Desktop auto queue as `[Supervisor <kind>] text`; `rework` counts against
