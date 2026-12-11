@@ -9,7 +9,7 @@ try {
 	const { sessionPath, leafId, cwd, unflushedEntries } = workerData;
 	const manager = leafId === null || unflushedEntries
 		? SessionManager.create(cwd, dirname(sessionPath))
-		: SessionManager.open(sessionPath);
+		: SessionManager.open(sessionPath, dirname(sessionPath));
 	let capturedEntries;
 	if (unflushedEntries && leafId !== null) {
 		const snapshot = SessionManager.inMemory(cwd, undefined, [manager.getHeader(), ...unflushedEntries]);

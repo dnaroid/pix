@@ -32,7 +32,7 @@ function probe(env: Record<string, string>): Record<string, unknown> {
 		// A native .js importer, like a compiled Pix bundled extension.
 		writeFileSync(join(dir, "consumer.js"), [
 			'export { AgentSession } from "@earendil-works/pi-coding-agent";',
-			'export { Agent } from "@earendil-works/pi-agent-core";',
+			'export { Agent, runToolCall } from "@earendil-works/pi-agent-core";',
 			'export { Type } from "typebox";',
 			'export const sdkUrl = import.meta.resolve("@earendil-works/pi-coding-agent");',
 		].join("\n"));
@@ -41,6 +41,15 @@ function probe(env: Record<string, string>): Record<string, unknown> {
 			"const { sdk, mode } = await loadPixSdk({ onFallback: (e) => { throw e; } });",
 			`const consumer = await import(${JSON.stringify(pathToFileURL(join(dir, "consumer.js")).href)});`,
 			'const modules = globalThis[Symbol.for("pix.sdk.bundle-modules")];',
+			// Private lifecycle hooks used by pix-rpc-entry and question/recovery.ts.
+			'const { strict: assert } = await import("node:assert");',
+			'for (const name of ["_emit", "_handlePostAgentRun", "_runBeforeSettleBoundary", "_finishCancelledRetry",',
+			'  "_flushPendingBashMessages", "_flushPendingCustomMessages", "_emitAgentSettled"])',
+			'  assert.equal(typeof sdk.AgentSession.prototype[name], "function", `Missing AgentSession.${name}`);',
+			'const core = modules?.["@earendil-works/pi-agent-core"] ?? consumer;',
+			'for (const name of ["runWithLifecycle", "processEvents"])',
+			'  assert.equal(typeof core.Agent.prototype[name], "function", `Missing Agent.${name}`);',
+			'assert.equal(typeof core.runToolCall, "function", "Missing runToolCall");',
 			"console.log(JSON.stringify({ mode, agentSession: consumer.AgentSession === sdk.AgentSession,",
 			'  sdkUrl: consumer.sdkUrl.replace(/^.*\\/dist\\//, "dist/"),',
 			'  core: modules ? consumer.Agent === modules["@earendil-works/pi-agent-core"].Agent : null,',

@@ -6637,8 +6637,9 @@ test("project supervisor: Desktop mandate gates sends, and user takeover wins a 
 			const send = { op: "send", sessionId: worker.sessionId, text: "please add tests", kind: "rework" };
 
 			const initial = await cx.request("pix/supervisor/mandate", { cwd }) as Record<string, unknown>;
-			assert.equal(initial["enabled"], false);
+			assert.equal(initial["enabled"], true, "first supervisor creation enables the default mandate");
 			assert.equal(initial["managed"], 1);
+			await cx.request("pix/supervisor/mandate", { cwd, patch: { enabled: false } });
 			assert.match((await ask(send)).error ?? "", /not enabled/);
 
 			await assert.rejects(cx.request("pix/supervisor/mandate", { cwd, patch: { maxConcurrent: "3" } }), /Invalid supervisor mandate maxConcurrent/);

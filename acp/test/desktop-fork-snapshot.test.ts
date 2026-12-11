@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -29,6 +29,18 @@ async function fixture() {
 	await writeFile(path, entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 	return { dir, path };
 }
+
+test("persisted forks stay in the custom session directory even when cwd differs", async (t) => {
+	const { dir, path } = await fixture();
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const custom = join(dir, "custom-sessions");
+	await mkdir(custom);
+	const sessionPath = join(custom, "source.jsonl");
+	await writeFile(sessionPath, await readFile(path));
+	const child = await createDesktopForkSnapshot({ sessionPath, leafId: "tool", cwd: dir });
+	assert.equal(dirname(child.sessionPath), custom);
+	assert.equal(SessionManager.open(child.sessionPath).getHeader()?.parentSession, sessionPath);
+});
 
 test("native SDK worker branches THROUGH the captured tool result, independent of the advanced source", async () => {
 	const { dir, path } = await fixture();

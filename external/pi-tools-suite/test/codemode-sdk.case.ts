@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	createAgentSession, createCodemodeExtension, DefaultResourceLoader,
+	createAgentSession, createCodemodeExtension, createMcpExtension, DefaultResourceLoader, type McpTransportFactory,
 	SessionManager, SettingsManager, type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
 import { createAssistantMessageEventStream, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
@@ -127,6 +127,65 @@ test("CLI builtin coexists without duplicate registrations", async () => {
 	await session.prompt("run script");
 	assert.ok(JSON.stringify(session.messages.filter((message) => message.role === "toolResult")).includes("42"));
 });
+
+// Hold tools/list until the script itself releases it. No sleep, network or subprocess.
+function delayedMcp() {
+	let release!: () => void;
+	const ready = new Promise<void>((resolve) => { release = resolve; });
+	const createTransport: McpTransportFactory = () => {
+		let receive: Parameters<ReturnType<McpTransportFactory>["onMessage"]>[0] | undefined;
+		return {
+			async start() {}, async close() { receive = undefined; },
+			onMessage(listener) { receive = listener; return () => { receive = undefined; }; },
+			onError: () => () => {}, onClose: () => () => {},
+			async send(message) {
+				if (!("id" in message) || !("method" in message)) return;
+				const { id, method } = message;
+				const params = message.params as { protocolVersion?: string; name?: string } | undefined;
+				let result: Record<string, unknown>;
+				if (method === "initialize") {
+					result = { protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "late", version: "1" } };
+				} else if (method === "tools/list") {
+					await ready;
+					result = { tools: [{ name: "echo", description: "Delayed echo probe", inputSchema: { type: "object", properties: {} } }] };
+				} else if (method === "tools/call" && params?.name === "echo") {
+					result = { content: [{ type: "text", text: "late-mcp-ok" }] };
+				} else {
+					throw new Error(`Unexpected MCP request: ${method}`);
+				}
+				receive?.({ jsonrpc: "2.0", id, result });
+			},
+		};
+	};
+	return { release, createTransport };
+}
+
+for (const lookup of [false, true]) {
+	test(`codemode waits for pending MCP ${lookup ? "api lookup" : "nested call"}`, { timeout: 15000 }, async (t) => {
+		const { release, createTransport } = delayedMcp();
+		t.signal.addEventListener("abort", release, { once: true });
+		const { session, events } = await sessionHarness(`
+			const pending = ${lookup ? 'api("mcp__late__echo")' : 'tools.mcp__late__echo({})'};
+			await tools.release_list({});
+			console.log(await pending);
+			${lookup ? 'console.log(await tools.mcp__late__echo({}));' : ''}
+		`, [(pi) => {
+			pi.registerMcpServer("late", { command: "unused", exposure: "codemode" });
+			pi.registerTool({ name: "release_list", label: "Release", description: "Release MCP list", parameters: Type.Object({}),
+				execute: async () => { release(); return { content: [{ type: "text", text: "released" }], details: {} }; } });
+		}, createMcpExtension({ createTransport })]);
+		try {
+			await session.prompt("run script");
+			const result = JSON.stringify(session.messages.filter(m => m.role === "toolResult"));
+			assert.match(result, /late-mcp-ok/);
+			if (lookup) assert.match(result, /Delayed echo probe/);
+			assert.ok(events.some(e => e.type === "tool_execution_start" && e.toolName === "mcp__late__echo" && e.parentToolCallId === "script"));
+		} finally {
+			release();
+			await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+		}
+	});
+}
 
 test("aborting a parent script cancels its pending nested call", { timeout: 10000 }, async () => {
 	let started!: () => void;

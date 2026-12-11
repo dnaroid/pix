@@ -37,6 +37,8 @@ status: active
 - Failed edit/cancel or child auto-queue consumption writes retain the payload
   for retry. Reopening a source waits for its retiring fork work to restore the
   durable queue before hydrating it; stale owners cannot overwrite a new owner.
+- ACP saves the child beside the source session file, including when a custom
+  session directory differs from the workspace's default session directory.
 - Closing/replacing the source invalidates pending creation. Client/workspace
   replacement and history reset invalidate background adoption. A late load
   cannot resurrect a closed fork or steal the active conversation.

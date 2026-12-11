@@ -43,7 +43,8 @@ describe("draft-session concurrency guards", () => {
   });
 
   it("loads and applies model selection on the UI-only draft before materializing a session", () => {
-    expect(modelDraftConfigSource).toContain("const response = await requestClient.draftConfig(requestWorkspace)");
+    // Both the lightweight and skills-enabled requests are exercised in model-draft-config.test.ts.
+    expect(modelDraftConfigSource).toContain("await requestClient.draftConfig(requestWorkspace)");
     expect(modelDraftConfigSource).toContain("withAutoModelRoutingOption(response.configOptions");
     expect(modelDraftConfigSource).toContain("configOptions = applyLocalModelThinkingSelection(configOptions, modelRef, thinkingLevel)");
     expect(draftSource).toContain("await options.routeDraftModel(prompt, attachmentCount, controller.signal)");

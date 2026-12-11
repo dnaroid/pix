@@ -39,6 +39,7 @@ transcript tool-result messages. The SDK owns VM limits and script-state storage
 - QuickJS is not a security boundary against tool permissions: tools still run
   with their host permissions. Inactive direct tools are not callable from scripts;
   SDK `codemode`/`deferred` exposure retains its upstream semantics.
+- A script's nested MCP call or `api(...)` lookup waits for pending MCP tool discovery (`tools/list`) to finish; it does not wait on a timer.
 - No new model routing policy, custom renderer, MCP setup or live config watcher.
 
 ## Regression coverage
