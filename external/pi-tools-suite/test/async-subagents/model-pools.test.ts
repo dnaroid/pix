@@ -86,7 +86,7 @@ describe("role-owned model candidates", () => {
 		expect(fromLuna.fallbackModels).toEqual([]);
 
 		const fromTurbo = resolveAgentTaskConfig(task("oracle"), config, { parentModel: "zai/glm-5-turbo" });
-		expect(fromTurbo.task.model).toBe("openai-codex/gpt-6.2-astra");
+		expect(fromTurbo.task.model).toBe("openai-codex/gpt-6.3-astra");
 		expect(fromTurbo.fallbackModels).toEqual(["anthropic/claude-opus-5-5"]);
 		expect(() => resolveAgentTaskConfig(task("oracle"), config)).toThrow(/parent model/i);
 	});

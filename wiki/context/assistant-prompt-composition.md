@@ -14,7 +14,7 @@ documentation headers. Removal covers tagged `<docs>` sections, the legacy flat
 block, initial requests,
 subsequent tool-loop requests and new turns. The suite registers sanitization
 after its other prompt hooks. Structured prompts remain structured: the request
-transform removes only the upstream `docs` section. Existing forced/opaque prompt
+transform removes only the upstream `docs` section; other upstream sections, including the model section, are preserved. Existing forced/opaque prompt
 overrides are sanitized before the SDK's later forced-prompt projection.
 
 Project instructions, skill metadata/content, custom documentation sections,

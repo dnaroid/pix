@@ -254,7 +254,7 @@ in memory; it exposes tool + slash-command interfaces. `[confirmed by code]`
    Other retained role candidate policies are unchanged. Project-local profiles
    with retired names remain valid; there are no aliases.
    Shipped defaults use `openai-codex/gpt-6.2-sol` and
-   `openai-codex/gpt-6.2-astra`. Earlier Sol releases are not aliases for
+   `openai-codex/gpt-6.3-astra`. Earlier Sol releases are not aliases for
    GPT-6.2 Sol; the Astra entry's `*gpt*astra*` alias still recognizes earlier
    Astra refs as the same frontier entry. Existing user/project model
    lists still override defaults and are not rewritten by this rollover.

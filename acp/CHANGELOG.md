@@ -23,6 +23,7 @@ constraints in [`README.md`](../wiki/architecture/acp.md).
   (was 2180/2581 ms unbundled); RSS 142–144 MB (was 151–162 MB).
   Measured on a dev machine: RPC ready ~2.4 s (was ~3.2 s), SDK import
   615–872 ms (was 1369–1664 ms), footprint 175–192 MB (was 202–206 MB).
+- The pinned `@earendil-works/pi-coding-agent` dependency moved from 1.8.0 to 1.10.0.
 
 ## 0.1.0 — 2026-09-02
 
