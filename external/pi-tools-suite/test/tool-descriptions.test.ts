@@ -13,7 +13,7 @@ import {
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import projectSearch from "../src/project-search/index.js";
+import projectSearch, { registerProjectSearchTool } from "../src/project-search/index.js";
 import { enableSearchSources } from "./support/search-sources.js";
 import { COMPRESS_RANGE_DESCRIPTION } from "../src/dcp/prompts.js";
 import { TodoParamsSchema } from "../src/todo/tool/types.js";
@@ -102,6 +102,11 @@ describe("tool descriptions", () => {
 		expect(registered.promptSnippet).toContain("Start focused lookup with project_search using only enabled sources");
 		// Code is off by default: the initial schema offers no source choices.
 		expect(registered.parameters.properties.sources).toBeUndefined();
+		expect(registered.description).toStartWith("Semantic project search (no sources enabled");
+		let scoped: any;
+		registerProjectSearchTool({ registerTool: (tool: any) => { scoped = tool; } } as never, ["code", "knowledge", "sessions"]);
+		expect(scoped.description).toStartWith("Semantic search over project code, docs and past sessions:");
+		expect(scoped.description).not.toMatch(/commits|tasks/);
 		const guidance = registered.promptGuidelines.join("\n");
 		expect(guidance).toContain("Global embedding configuration authorizes uploads but does not override the project selection");
 		expect(guidance).toContain("Never configure providers on the user’s behalf");

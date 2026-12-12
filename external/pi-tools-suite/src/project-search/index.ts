@@ -10,13 +10,25 @@ import { agentToolEnabled, disabledAgentToolResult, gateAgentToolActivation } fr
 import type { ProjectSearchSource } from "./engine.js";
 import { formatProjectSearch, INDEX_SEARCH_MODES, parseProjectSearchParams, PROJECT_SEARCH_SOURCES, searchProject } from "./engine.js";
 
+const SOURCE_LABELS: Record<ProjectSearchSource, string> = {
+  code: "code", knowledge: "docs", sessions: "past sessions", tasks: "tasks", commits: "commits",
+};
+
+/** Names only the project's enabled sources so the model knows what the tool covers. */
+function searchScope(available: ProjectSearchSource[]): string {
+  if (!available.length) return "Semantic project search (no sources enabled; do not call)";
+  const labels = available.map(source => SOURCE_LABELS[source]);
+  const list = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}` : labels[0];
+  return `Semantic search over project ${list}`;
+}
+
 /** Register the original search tool without interactive session watchers. */
 export function registerProjectSearchTool(pi: ExtensionAPI, available: ProjectSearchSource[]): void {
   pi.registerTool({
     name: "project_search",
     exposure: "deferred",
     label: "Project Search",
-    description: `Ranked evidence pointers from enabled sources: ${available.join(", ") || "none"}; within 60 s. hybrid/semantic may send chunks and queries to the global embedding provider; lexical does not. Read-only.`,
+    description: `${searchScope(available)}: ranked pointers within 60 s. hybrid/semantic may send chunks and queries to the global embedding provider; lexical does not. Read-only.`,
     promptSnippet: "Start focused lookup with project_search using only enabled sources. First pass maxFiles=3, no includeContent; then read returned ranges. No second LLM.",
     promptGuidelines: [
       "Global embedding configuration authorizes uploads but does not override the project selection. Never configure providers on the user’s behalf.",
