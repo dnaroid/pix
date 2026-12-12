@@ -181,7 +181,7 @@ test("headless and declined upload never start decoding; late dialog cannot revi
 	expect((await rejection)?.message).toContain("cancelled");
 	approve(true);
 	await new Promise(resolve=>setImmediate(resolve));
-	expect(await readdir(cwd)).toEqual([".git","audio.wav"]);
+	expect((await readdir(cwd)).sort()).toEqual([".git", "audio.wav"]);
 });
 
 test("dependency preflight checks both executables and escalates without installing", async () => {
