@@ -54,6 +54,7 @@ import { basename, dirname, join, parse, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setText as copyTextToClipboard } from "@mariozechner/clipboard";
 import { PIX_PLAN_LAUNCHES_METHOD, parsePlanLaunchesRequest, type PlanLaunchesRequest } from "./plan-launches-contract.js";
+import { PIX_REGISTRY_PROPAGATE_METHOD, parseRegistryPropagateRequest, type RegistryPropagateRequest, type RegistryPropagationReport } from "./registry-propagation-contract.js";
 import { createPlanLaunchesStore, type PlanLaunchesStore } from "./plan-launches-store.js";
 import {
 	PIX_SUPERVISOR_HANDOVER_METHOD,
@@ -624,7 +625,7 @@ export interface PixAcpAgentOptions {
 	readonly documentTranslator?: DocumentTranslator;
 	readonly fileAnnotator?: FileAnnotator;
 	/** Direct workspace Registry backend (overridable for transport tests). */
-	readonly registryService?: Pick<DesktopRegistryService, "action" | "diff"> & Partial<Pick<DesktopRegistryService, "dispose" | "confirmedResource">>;
+	readonly registryService?: Pick<DesktopRegistryService, "action" | "diff"> & Partial<Pick<DesktopRegistryService, "dispose" | "confirmedResource" | "propagate">>;
 	/** ACP-owned plan-launch records (overridable for hermetic tests). */
 	readonly planLaunches?: PlanLaunchesStore;
 	/** Session lifecycle event monitor (overridable for deterministic timer tests). */
@@ -1199,6 +1200,8 @@ export class PixAcpAgent {
 			)
 			.onRequest(PIX_REGISTRY_DIFF_METHOD, parseDesktopRegistryDiffRequest, (ctx) => this.withRequestLogging(PIX_REGISTRY_DIFF_METHOD, ctx.params, ctx.signal, () => this.desktopRegistryDiff(ctx.params, ctx.signal)),
 			)
+			.onRequest(PIX_REGISTRY_PROPAGATE_METHOD, parseRegistryPropagateParams, (ctx) => this.withRequestLogging(PIX_REGISTRY_PROPAGATE_METHOD, ctx.params, ctx.signal, () => this.desktopRegistryPropagate(ctx.params, ctx.signal)),
+			)
 			.onRequest(PIX_PLAN_LAUNCHES_METHOD, parsePlanLaunchesParams, (ctx) => this.withRequestLogging(PIX_PLAN_LAUNCHES_METHOD, ctx.params, ctx.signal, () => this.planLaunches.handle(ctx.params)),
 			)
 			.onRequest(PIX_SUPERVISOR_OPEN_METHOD, parseSupervisorOpenParams, (ctx) => this.withRequestLogging(PIX_SUPERVISOR_OPEN_METHOD, ctx.params, ctx.signal, () => this.openSupervisor(ctx.params, ctx.client)),
@@ -1489,6 +1492,12 @@ export class PixAcpAgent {
 		// $/cancel_request (e.g. a Desktop RPC timeout) aborts lock waits and Git.
 		const snapshot = await this.registryService.action(params, this.registryContext(params.cwd, client), signal);
 		return { snapshot };
+	}
+
+	/** Applies clean registry updates in other known projects; never touches diverged copies. */
+	private async desktopRegistryPropagate(params: RegistryPropagateRequest, signal: AbortSignal): Promise<RegistryPropagationReport> {
+		if (!this.registryService.propagate) throw new RequestError(ERROR_SERVER, "registry propagation is unavailable");
+		return this.registryService.propagate(params, signal);
 	}
 
 	/** Read-only diff between one resource's registry and project-local copies. */
@@ -6012,6 +6021,12 @@ function parseSupervisorOpenParams(value: unknown): SupervisorOpenRequest {
 	} catch (error) {
 		throw new RequestError(ERROR_INVALID_PARAMS, error instanceof Error ? error.message : String(error));
 	}
+}
+
+function parseRegistryPropagateParams(value: unknown): RegistryPropagateRequest {
+	const request = parseRegistryPropagateRequest(value);
+	if (!request) throw new RequestError(ERROR_INVALID_PARAMS, "registry propagate request requires cwd, bounded absolute project paths and optional skill/agent resources");
+	return request;
 }
 
 function parsePlanLaunchesParams(value: unknown): PlanLaunchesRequest {

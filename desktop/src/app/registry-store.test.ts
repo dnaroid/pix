@@ -360,6 +360,45 @@ describe("automatic project sync recovery", () => {
     fixture.store.reset();
   });
 
+  it("propagates clean updates found by refresh to the open and known projects", async () => {
+    const item = {
+      id: "skill:pdf", type: "skill", name: "pdf", status: "update-available", statusLabel: "UPDATE",
+      icon: "↓", local: true, remote: true, publicationScope: "global", actions: ["update"],
+    };
+    const withUpdate = { version: 1, configured: true, branch: "main", items: [item], checkedAt: "now" };
+    const current = { ...withUpdate, items: [{ ...item, status: "up-to-date" }] };
+    const registryAction = vi.fn()
+      .mockResolvedValueOnce(withUpdate)
+      .mockResolvedValue(current);
+    const registryPropagate = vi.fn(async () => ({
+      updated: [{ project: "/project", type: "skill", name: "pdf" }], conflicts: [], failures: [], unavailable: [],
+    }));
+    const client = { registryAction, registryPropagate } as unknown as AcpClient;
+    const store = createRegistryStore({
+      client: () => client,
+      operationRunning: () => false,
+      workspace: () => "/project",
+      sessionWorkspace: () => "/project",
+      setErrorMessage: vi.fn(),
+      loadProjectTasks: vi.fn(),
+      loadProjectDocuments: vi.fn(),
+      reportError: vi.fn(),
+      knownProjects: () => ["/other", "/project"],
+    });
+
+    await store.runAction({ action: "refresh" }, "refresh", { background: true });
+
+    await vi.waitFor(() => expect(registryPropagate).toHaveBeenCalledExactlyOnceWith({
+      cwd: "/project", projects: ["/project", "/other"], resources: [{ type: "skill", name: "pdf" }],
+    }));
+    // The open project changed on disk: its catalog is re-read, and the fresh
+    // snapshot has nothing clean left, so propagation does not loop.
+    await vi.waitFor(() => expect(registryAction).toHaveBeenCalledTimes(2));
+    expect(store.snapshot?.items[0]?.status).toBe("up-to-date");
+    expect(registryPropagate).toHaveBeenCalledOnce();
+    store.reset();
+  });
+
   it("does not auto-push a global-scope skill with local changes", async () => {
     vi.useFakeTimers();
     const registryAction = vi.fn(async () => fixture.snapshot);

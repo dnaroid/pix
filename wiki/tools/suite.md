@@ -522,7 +522,7 @@ Minimal shared config shape:
     "servers": [
       {
         "id": "typescript",
-        "include": ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs"],
+        "include": ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs"],
         "rootMarkers": ["tsconfig.json", "package.json"],
         "bin": "typescript-language-server",
         "args": ["--stdio"],
@@ -531,7 +531,8 @@ Minimal shared config shape:
           ".tsx": "typescriptreact",
           ".js": "javascript",
           ".jsx": "javascriptreact",
-          ".mjs": "javascript"
+          ".mjs": "javascript",
+          ".cjs": "javascript"
         }
       }
     ]

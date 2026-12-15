@@ -110,6 +110,7 @@ Fixed-path documents and fixture/upstream exclusions are accounted for in the [m
 | [0078 — Remove AST agent tools](../decisions/0078-remove-ast-tools.md) | `decisions` | accepted |
 | [0079 — Opt-in tool search with project_search kept active](../decisions/0079-opt-in-tool-search.md) | `decisions` | accepted |
 | [0080 — Code health as a reusable whole-project suite scanner](../decisions/0080-code-health-suite-scanner.md) | `decisions` | accepted |
+| [0081 — Automatic propagation of clean Registry updates to known projects](../decisions/0081-registry-clean-update-propagation.md) | `decisions` | accepted |
 | [0062 — Accessibility-gated macOS dictation-key interception](../decisions/0062-macos-dictation-key.md) | `decisions` | accepted |
 | [0063 — Kernel-owned cross-process task-file exclusion](../decisions/0063-task-file-kernel-lock.md) | `decisions` | superseded (historical; not implemented by the current task store) |
 | [0064 — SQLite-only project tasks with restricted mutations](../decisions/0064-sqlite-project-tasks.md) | `decisions` | accepted |

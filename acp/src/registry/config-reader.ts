@@ -7,6 +7,8 @@ export interface ResourceRegistryConfig {
 	remote?: string;
 	branch: string;
 	projectKey?: string;
+	/** `false` opts this project (or user) out of automatic clean-update propagation. */
+	autoApplyUpdates?: boolean;
 }
 
 export function getPiToolsSuiteUserConfigPath(): string {
@@ -28,6 +30,7 @@ export function loadRegistryConfig(cwd: string): ResourceRegistryConfig {
 			else delete config.remote;
 		}
 		config.branch = nonempty(raw.branch) ?? config.branch;
+		if (typeof raw.autoApplyUpdates === "boolean") config.autoApplyUpdates = raw.autoApplyUpdates;
 		if (Object.hasOwn(raw, "projectKey")) {
 			const key = nonempty(raw.projectKey);
 			if (key) config.projectKey = key;

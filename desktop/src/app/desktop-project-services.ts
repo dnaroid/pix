@@ -151,6 +151,7 @@ export function createDesktopProjectServices(options: DesktopProjectServicesOpti
       if (options.workspace() === workspace) projectWorkspace.refreshColors([workspace]);
     },
     reportError: options.reportError,
+    knownProjects: () => projectWorkspace.recentProjects,
   });
   const gitCi = createGitCiStore({
     workspace: options.workspace,

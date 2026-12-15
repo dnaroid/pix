@@ -11,6 +11,12 @@ import {
   type RegistryResourceType,
   type RegistrySnapshot,
 } from "./registry";
+import {
+  PIX_REGISTRY_PROPAGATE_METHOD,
+  parseRegistryPropagationReport,
+  type RegistryPropagateRequest,
+  type RegistryPropagationReport,
+} from "../../../acp/src/acp/registry-propagation-contract";
 import { PIX_USAGE_STATS_METHOD, type UsageSourceId, type UsageStatsResponse } from "../../../acp/src/acp/usage-stats-contract";
 import { parseUsageStatsResponse } from "./usage-stats-parser";
 import {
@@ -556,6 +562,14 @@ export class AcpPixExtensions {
     const snapshot = parseRegistrySnapshot(response.snapshot);
     if (!snapshot) throw new Error("pix/registry/action returned an invalid registry snapshot");
     return snapshot;
+  }
+
+  /** Applies clean registry updates in other known projects (decision 0081). */
+  async registryPropagate(request: RegistryPropagateRequest, signal?: AbortSignal): Promise<RegistryPropagationReport> {
+    const report = parseRegistryPropagationReport(
+      await this.request<unknown>(PIX_REGISTRY_PROPAGATE_METHOD, request, REGISTRY_MUTATION_TIMEOUT_MS, signal));
+    if (!report) throw new Error(`${PIX_REGISTRY_PROPAGATE_METHOD} returned an invalid report`);
+    return report;
   }
 
   /**

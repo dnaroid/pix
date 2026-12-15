@@ -82,6 +82,22 @@ status: active
   checkout lock with existing revision/provenance guards and no overwrite dialog.
   Failure stops the batch, reports the error and retains prior successful pushes;
   retry selects only remaining eligible edits. It does not open a sidebar panel.
+- After a successful push (single push, Push all, Sync project changes) Desktop
+  calls `pix/registry/propagate` with the open project plus its recent projects
+  (at most `MAX_PROPAGATION_PROJECTS`, 100) and the pushed resources. After a
+  successful refresh (project open, background refresh; refresh fetches the
+  registry) it does the same for the resources the snapshot shows as clean
+  `update-available`. When the open project was updated, its catalog is
+  re-read; the fresh snapshot has nothing clean left, so this does not loop
+  ([decision 0081](../../decisions/0081-registry-clean-update-propagation.md)).
+  Under the checkout lock ACP applies only `update-available` copies, rechecking
+  the local hash right before the write; a concurrent user edit wins and is
+  reported as a race. `diverged` copies are reported, never touched. Missing
+  roots are reported unavailable; projects on another remote/branch or with
+  `resourceRegistry.autoApplyUpdates: false` are skipped; per-project failures
+  are logged without stopping the batch. Runs are serialized and coalesced;
+  one summary toast appears only when something was updated or skipped.
+  Running sessions in target projects see the new version after reload.
 - Published resources have a **Make project** / **Make global** visibility
   toggle. Global definitions live in `skills/<name>` or `agents/<name>.md`;
   Project definitions live in `projects/<projectKey>/skills/<name>` or
@@ -211,7 +227,12 @@ status: active
 ## Verification
 
 `acp/test/registry.test.ts` covers content-neutral scope moves in another
-project (not registry changes) and convergence of matching copies. Run targeted
+project (not registry changes) and convergence of matching copies.
+`acp/test/registry-propagation.test.ts` covers clean-update propagation, skipped
+diverged/opted-out/missing projects and the pre-write local-edit race;
+`desktop/src/lib/registry-update-propagation.test.ts` covers coalescing,
+teardown and the summary notification; `desktop/src/app/registry-store.test.ts`
+covers the refresh trigger. Run targeted
 registry/metadata, ACP command-validation and Desktop unit tests,
 tools-suite typecheck and Desktop/ACP typechecks. Real UI QA checks both tabs,
 tag editing/search and both conversion directions with retained evidence.

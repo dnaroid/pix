@@ -14,6 +14,20 @@ export interface RegistryExecutor {
 	exec(command: string, args: string[], options: { cwd: string; timeout: number; signal?: AbortSignal }): Promise<{ stdout: string; stderr: string; code: number }>;
 }
 
+/** No dialogs: confirmations refuse, notices are dropped. */
+export function headlessRegistryContext(cwd: string): RegistryContext {
+	return {
+		cwd,
+		hasUI: false,
+		ui: {
+			confirm: async () => false,
+			input: async () => undefined,
+			editor: async () => undefined,
+			notify: () => undefined,
+		},
+	};
+}
+
 export function notify(ctx: RegistryContext, message: string, type: "info" | "warning" | "error" = "info"): void {
 	ctx.ui.notify(message, type);
 }

@@ -3,7 +3,9 @@ import type { DesktopRegistryActionRequest, DesktopRegistryDiffRequest } from ".
 import { loadRegistryConfig } from "./config-reader.js";
 import { loadRuntimeConfig, saveProjectKeyConfig, saveRegistryConfig } from "./config.js";
 import { withRegistryCache } from "./cache-lock.js";
-import type { RegistryContext, RegistryExecutor } from "./context.js";
+import { headlessRegistryContext, type RegistryContext, type RegistryExecutor } from "./context.js";
+import { propagateCleanUpdates, type PropagationHooks, type PropagationReport } from "./update-propagation.js";
+import type { RegistryPropagateRequest } from "../acp/registry-propagation-contract.js";
 import { collectRegistryDiff } from "./diff-service.js";
 import { registryExecutor } from "./executor.js";
 import { ensureRegistryCache, resourceRevision } from "./git.js";
@@ -24,22 +26,9 @@ import { markResourceMerged, mergeResource, previewResourceMerge } from "./resou
 import { compareProjectArtifact, markProjectArtifactMerged, mergeProjectArtifact, previewProjectMerge } from "./project-merge.js";
 import type { RegistryDiffPayload } from "./diff.js";
 
-/** Read-only diff requests have no dialogs; merge previews only need the project cwd. */
-function headlessContext(cwd: string): RegistryContext {
-	return {
-		cwd,
-		hasUI: false,
-		ui: {
-			confirm: async () => false,
-			input: async () => undefined,
-			editor: async () => undefined,
-			notify: () => undefined,
-		},
-	};
-}
-
 async function registryDiffPayload(executor: RegistryExecutor, request: DesktopRegistryDiffRequest): Promise<RegistryDiffPayload> {
-	const ctx = headlessContext(request.cwd);
+	// Read-only diff requests have no dialogs; merge previews only need the project cwd.
+	const ctx = headlessRegistryContext(request.cwd);
 	if (request.type === "project") {
 		const files = request.mode === "merge"
 			? await previewProjectMerge(executor, ctx, request.artifact)
@@ -150,6 +139,12 @@ export class DesktopRegistryService {
 
 	confirmedResource(request: ConfirmedResourceRequest, ctx: RegistryContext, signal: AbortSignal, beforeCommit: () => Promise<void>, exclusive: <T>(operation: () => Promise<T>) => Promise<T>) {
 		return this.track(signal, (operationSignal, executor) => confirmRegistryResource(executor, ctx, request, operationSignal, beforeCommit, exclusive));
+	}
+
+	/** Applies clean updates in other known projects under the checkout lock (decision 0081). */
+	propagate(request: RegistryPropagateRequest, signal?: AbortSignal, hooks?: PropagationHooks): Promise<PropagationReport> {
+		return this.track(signal, (operationSignal, executor) => withRegistryCache(
+			() => propagateCleanUpdates(executor, request, hooks), operationSignal));
 	}
 
 	diff(request: DesktopRegistryDiffRequest, signal?: AbortSignal) {

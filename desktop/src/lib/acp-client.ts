@@ -22,6 +22,7 @@ import {
 } from "./session-state";
 import type { RegistryActionRequest, RegistryDiff, RegistryDiffTarget, RegistryResourceType, RegistrySnapshot } from "./registry";
 import type { PlanLaunches, PlanLaunchesRequest } from "../../../acp/src/acp/plan-launches-contract";
+import type { RegistryPropagateRequest, RegistryPropagationReport } from "../../../acp/src/acp/registry-propagation-contract";
 import {
   PIX_SUPERVISOR_START_METHOD,
   PIX_SUPERVISOR_START_CANCEL_METHOD,
@@ -348,6 +349,10 @@ export class AcpClient {
 
   registryAction(cwd: string, action: RegistryActionRequest, signal?: AbortSignal): Promise<RegistrySnapshot> {
     return this.pix.registryAction(cwd, action, signal);
+  }
+
+  registryPropagate(request: RegistryPropagateRequest, signal?: AbortSignal): Promise<RegistryPropagationReport> {
+    return this.pix.registryPropagate(request, signal);
   }
 
   registryDiff(cwd: string, target: RegistryDiffTarget): Promise<RegistryDiff> {
