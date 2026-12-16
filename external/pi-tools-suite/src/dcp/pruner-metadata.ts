@@ -2,6 +2,7 @@ import { matchingModelEntries, type DcpConfig } from "./config.js";
 import type { DcpState } from "./state.js";
 import type { NudgeThresholds } from "./pruner-types.js";
 import { createRequire } from "node:module";
+import { rawBashExecutionText } from "./bash-execution-projection.js";
 
 // Roles that get message IDs injected
 export const ID_ELIGIBLE_ROLES = new Set(["user", "assistant", "toolResult", "bashExecution"]);
@@ -67,7 +68,17 @@ export function estimateTokens(text: string): number {
  */
 export function estimateMessageTokens(msg: any): number {
   if (!msg) return 0;
-  const content = msg.content;
+  if (msg.role === "bashExecution") {
+    // Provider-visible body: SDK command/output text (absent for `!!` and for
+    // block-replaced bodies) plus DCP-added content (carriers, summaries).
+    if (msg.excludeFromContext) return 0;
+    const raw = rawBashExecutionText(msg);
+    return (raw ? estimateTokens(raw) : 0) + estimateContentTokens(msg.content);
+  }
+  return estimateContentTokens(msg.content);
+}
+
+function estimateContentTokens(content: any): number {
   if (!content) return 0;
   if (typeof content === "string") return estimateTokens(content);
   if (Array.isArray(content)) {
@@ -96,9 +107,15 @@ export function estimateMessageTokens(msg: any): number {
 
 export function messageText(msg: any): string {
   if (!msg) return "";
-  if (typeof msg.content === "string") return msg.content;
-  if (!Array.isArray(msg.content)) return "";
-  return msg.content
+  const raw = rawBashExecutionText(msg);
+  const text = contentText(msg.content);
+  return raw ? [raw, text].filter(Boolean).join("\n") : text;
+}
+
+function contentText(content: any): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
     .map((part: any) => {
       if (!part || typeof part !== "object") return "";
       if (typeof part.text === "string") return part.text;

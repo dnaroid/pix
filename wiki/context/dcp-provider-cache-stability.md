@@ -59,7 +59,8 @@ be a byte-stable prefix on ordinary continuations.
    bash-result carriers. A carrier publishes its own address and any immediately
    preceding assistant addresses that cannot safely be written into those
    assistant items. Rendering the same committed carrier again produces the same
-   bytes.
+   bytes. Bash-result carriers reach the provider through the final
+   `bashExecution` → `user` projection (`bash-execution-projection.ts`).
 3. Assistant messages preserve original text, reasoning/signatures, content
    block order, tool-call IDs, and provider item shape.
 4. `before_provider_request` records tool results actually present in the

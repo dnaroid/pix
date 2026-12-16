@@ -53,6 +53,7 @@ import {
 	estimateTokens,
 } from "./pruner.js"
 import { estimateMessageTokens, stripStaleDcpMetadataFromMessage } from "./pruner-metadata.js"
+import { projectBashExecutionsForProvider } from "./bash-execution-projection.js"
 import { summarizeDcpState, writeDcpDebugLog } from "./debug-log.js"
 import { diagnosticDcpReason, diagnosticErrorType, suiteDiagnostics } from "../lib/suite-diagnostics.js"
 import type { DcpNudgeType } from "./pruner-types.js"
@@ -598,7 +599,9 @@ export default async function dcpModule(pi: ExtensionAPI, dependencies: { config
 					: undefined
 			}
 			updateDcpNativeWidget(ctx, state.tokensSaved, contextMap)
-			return { messages }
+			// Last step: bashExecution becomes provider-shaped user text so its
+			// DCP carrier/summary content is not discarded by the SDK conversion.
+			return { messages: projectBashExecutionsForProvider(messages) }
 		}
 
 		writeDcpDebugLog(effectiveConfig, "context.start", {

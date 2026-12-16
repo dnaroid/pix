@@ -19,6 +19,7 @@ import type { DcpState } from "./state.js"
 import { summarizerModelRefs, type DcpConfig } from "./config.js"
 import type { CompressionCandidate } from "./pruner-types.js"
 import { estimateMessageTokens, estimateTokens, stripStaleDcpMetadataLines } from "./pruner-metadata.js"
+import { rawBashExecutionText } from "./bash-execution-projection.js"
 import {
 	createRangeCompressionBlock,
 	compressionBlockCoreSummary,
@@ -198,7 +199,13 @@ function parseToolArguments(value: unknown): unknown {
 }
 
 function messageVisibleText(message: any): string {
-	const content = message?.content
+	// bashExecution carries its provider-visible command/output outside `content`.
+	const bash = rawBashExecutionText(message)
+	const text = contentVisibleText(message?.content)
+	return bash ? [bash, text].filter(Boolean).join("\n").trim() : text
+}
+
+function contentVisibleText(content: any): string {
 	if (typeof content === "string") return content
 	if (!Array.isArray(content)) return ""
 	return content

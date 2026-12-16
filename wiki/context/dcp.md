@@ -172,6 +172,16 @@ DCP treats prefix stability as a correctness constraint:
 - an ID assignment for a message of at least ~1k estimated tokens carries a
   coarse `~Nk` size hint (for example `m013=t~4k`), derived only from that raw
   message so it is as stable as the ID; block aliases carry none;
+- `bashExecution` keeps its role inside DCP, so turn counting, hashes, IDs and
+  nudges are unchanged. Its provider text is the SDK `convertToLlm` text of
+  command/output. `!!` (`excludeFromContext`) executions are dropped by
+  `isReplayableContextMessage` before addressing, so their pending assistant IDs
+  move to the next carrier, and they estimate to 0 tokens. As the last step of
+  `finishContext`, `projectBashExecutionsForProvider`
+  (`src/dcp/bash-execution-projection.ts`) renders each remaining bash execution
+  as role `user`: SDK text plus DCP `content` (carrier/summary). A block-replaced
+  bash sends only its summary. Later context extensions therefore see `user`;
+  the internal role is not changed;
 - a reminder is introduced on a fresh trailing user carrier or a positively
   fresh trailing tool result produced by a new local call in this epoch. A tool
   result loses freshness at the first provider **attempt**, even on failure;
@@ -387,7 +397,10 @@ markers or narrating their removal; actionable errors and continuity details
 remain preserved.
 
 Auto summary preparation uses a bounded source manifest containing visible
-continuation-relevant text and non-secret tool metadata. Credential/header-like
+continuation-relevant text and non-secret tool metadata. Bash executions
+contribute their provider-visible command/output text plus any DCP content;
+`!!` executions and block-replaced bodies contribute only what the provider
+sees. Credential/header-like
 fields and provider signatures are excluded/redacted. Tool groups are not split
 merely to fit the summarizer input budget.
 

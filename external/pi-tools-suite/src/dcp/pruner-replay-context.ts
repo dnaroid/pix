@@ -1,8 +1,12 @@
 import type { DcpState } from "./state.js";
 import { stableMessageKeys } from "./pruner-message-ids.js";
 
-/** Match the SDK provider transform, not UI visibility or tool-result errors. */
+/**
+ * Match the SDK provider transform, not UI visibility or tool-result errors:
+ * failed assistant attempts and `!!` bash executions never reach the provider.
+ */
 export function isReplayableContextMessage(message: any): boolean {
+  if (message?.role === "bashExecution") return !message.excludeFromContext;
   return !(message?.role === "assistant" &&
     (message.stopReason === "error" || message.stopReason === "aborted"));
 }
