@@ -239,7 +239,7 @@ test("tool metadata refresh advertises enabled sources only; all-off schema has 
   await writeSourcePolicy(root, "sessions", false);
   await writeSourcePolicy(root, "code", false);
   await metadataStart({}, { cwd: root });
-  expect(tools.at(-1).description).toContain("none");
+  expect(tools.at(-1).description).toContain("no sources enabled");
   expect(tools.at(-1).parameters.properties.sources).toBeUndefined();
   await events.get("session_shutdown")!.at(-1)!({}, {});
 });

@@ -59,7 +59,7 @@ describe("Status bar click surfaces", () => {
     expect(observerStatus.slice(observerStatus.indexOf('function openPopup()'), observerStatus.indexOf('function closePopup('))).toContain('showDiagnostics = false;');
   });
   it("layers opaque runtime popovers above positioned composer content", () => {
-    expect(source("StatusBar")).toMatch(/<footer class="relative z-20 /);
+    expect(source("StatusBar")).toMatch(/<footer data-status-bar class="relative z-20 /);
     expect(source("RuntimeStatusBarItems").match(/\bbg-popover\b/g)).toHaveLength(2);
     expect(source("RuntimeStatusBarItems")).not.toContain("bg-popover/");
   });

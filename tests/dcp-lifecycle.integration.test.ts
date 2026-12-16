@@ -83,7 +83,8 @@ test("model switch resets transient evidence and replaces stale SDK capacity bef
   await f.send(await f.project());
   const report = collectDcpStatistics({ branch: manager.getBranch(), model: f.ctx.model });
   assert.equal(report.snapshot.contextWindow, 32_000);
-  assert.equal(report.snapshot.inputCapacityTokens, 32_000 - 4_096);
+  // Reserve mirrors the SDK clamp: min(maxTokens, 32_768) plus a 4_096 safety margin.
+  assert.equal(report.snapshot.inputCapacityTokens, 32_000 - (4_096 + 4_096));
   assert.equal(report.snapshot.model, "fixture/small");
 });
 

@@ -68,9 +68,10 @@ test("completed grammar-tool output enables DCP capacity recovery in one long tu
 
   // Only proven observations are prunable without a replacement fact; unknown
   // grammar tools such as codemode keep continuity (see tool-retention-policy).
-  // Same capacity numbers as the incident; recovery must prune only eligible
-  // completed output, not abort or erase the active task/newest pairs.
-  usage = 144_294;
+  // Usage just over the SDK-clamped input capacity (272_000 - (32_768 + 4_096));
+  // recovery must prune only eligible completed output, not abort or erase the
+  // active task/newest pairs.
+  usage = 240_000;
   const recovered = await f.project();
   assert.ok(f.state.prunedToolIds.size > 0);
   assert.ok(JSON.stringify(recovered.messages).includes("ACTIVE_REQUEST"));

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import * as piAiCompat from "@earendil-works/pi-ai/compat";
 import { createPiAiMock } from "./support/pi-ai-mock.js";
 
 // Controllable summarizer result. Each test sets `nextResult` / `nextError`
@@ -15,7 +16,8 @@ const completeMock = mock(async (_model: unknown, _input: unknown, _options?: un
 // suite resolves `complete` against the mock.
 const piAiMock = createPiAiMock({ complete: completeMock });
 mock.module("@earendil-works/pi-ai", () => piAiMock);
-mock.module("@earendil-works/pi-ai/compat", () => piAiMock);
+// The compat entry has extra registry exports (getApiProvider) that the SDK imports.
+mock.module("@earendil-works/pi-ai/compat", () => ({ ...piAiCompat, ...piAiMock }));
 
 function textMessage(role: string, text: string, timestamp: number) {
   return { role, content: [{ type: "text", text }], timestamp,
