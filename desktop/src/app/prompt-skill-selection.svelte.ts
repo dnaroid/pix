@@ -1,5 +1,5 @@
 import type { AvailableCommand } from "@agentclientprotocol/sdk";
-import { sessionSkillOptions } from "../lib/session-skills";
+import { draftSkillCommands, sessionSkillOptions } from "../lib/session-skills";
 
 export type PromptSkillSelection = { readonly owner: string; readonly names: readonly string[] };
 
@@ -13,9 +13,7 @@ export function createPromptSkillSelection(options: {
   const catalog = $derived.by(() => {
     const sessionId = options.sessionId();
     if (sessionId) return sessionSkillOptions(options.commands(sessionId));
-    return sessionSkillOptions((options.draftSkills?.() ?? []).map(({ name, description }) => ({
-      name: `skill:${name}`, description, _meta: { "pix.commandSource": "skill" },
-    })));
+    return sessionSkillOptions(draftSkillCommands(options.draftSkills?.()));
   });
   let selection = $state.raw<PromptSkillSelection>();
   let draftSelection = $state.raw<PromptSkillSelection>();

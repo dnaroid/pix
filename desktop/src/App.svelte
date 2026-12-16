@@ -863,6 +863,7 @@
     project: projectServices,
     interactions: interactionServices,
     draft: draftSession,
+    draftSkills: () => modelConfig.draftSkills,
     tabAttention: sessionTabAttention,
     lspOnboarding,
     workbenchTerminal,

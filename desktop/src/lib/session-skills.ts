@@ -10,6 +10,15 @@ export type SessionSkillPicker = {
   toggle?: (name: string) => boolean;
 };
 
+/** Maps the sessionless draft skill catalogue to ACP slash-command entries. */
+export function draftSkillCommands(
+  skills: readonly { name: string; description: string }[] | undefined,
+): AvailableCommand[] {
+  return (skills ?? []).map(({ name, description }) => ({
+    name: `skill:${name}`, description, _meta: { "pix.commandSource": "skill" },
+  }));
+}
+
 export function sessionSkillOptions(commands: readonly AvailableCommand[]) {
   const skills = new Map<string, { value: string; label: string; description: string }>();
   for (const command of commands) {

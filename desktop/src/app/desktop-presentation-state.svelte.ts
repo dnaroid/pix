@@ -7,6 +7,7 @@ import {
   mergeSlashCommands,
 } from "../lib/slash-commands";
 import { EMPTY_SESSION_ACTIVITY } from "../lib/session-activity";
+import { draftSkillCommands } from "../lib/session-skills";
 import { buildTabSessions } from "../lib/session-tabs";
 import {
   workbenchSessionTabId,
@@ -41,6 +42,8 @@ type DesktopPresentationStateOptions = {
   project: DesktopProjectServices;
   interactions: DesktopInteractionServices;
   draft: DraftSession;
+  /** Sessionless skill catalogue offered as `/skill:` commands in the draft tab. */
+  draftSkills?: () => readonly { name: string; description: string }[] | undefined;
   tabAttention: SessionTabAttentionStore;
   lspOnboarding: LspOnboardingStore;
   workbenchTerminal: WorkbenchTerminalState;
@@ -179,9 +182,11 @@ export function createDesktopPresentationState(options: DesktopPresentationState
   const activeSlashCommands = $derived(
     mergeSlashCommands(
       DESKTOP_SLASH_COMMANDS,
-      options.state.sessionId
-        ? (options.sessions.metadata.slashCommandsBySession.get(options.state.sessionId) ?? [])
-        : [],
+      options.draft.active
+        ? draftSkillCommands(options.draftSkills?.())
+        : options.state.sessionId
+          ? (options.sessions.metadata.slashCommandsBySession.get(options.state.sessionId) ?? [])
+          : [],
     ),
   );
   const dcpCompressionAvailable = $derived(
