@@ -2,7 +2,7 @@ import type { DcpConfig } from "./config.js";
 import { modelKeysFromContext } from "./config.js";
 import type { DcpState } from "./state.js";
 import { estimateMessageTokens, getActiveSummaryTokenEstimate, resolveContextThresholds } from "./pruner-metadata.js";
-import { planDcpBudget } from "./progress-controller.js";
+import { planDcpBudget, reservedOutputTokensForModel } from "./progress-controller.js";
 import type { ProviderEvidenceCompletion } from "./provider-tool-results.js";
 
 function observedCount(value: unknown): number | null {
@@ -45,7 +45,7 @@ export function dcpRequestSnapshot(config: DcpConfig, state: DcpState, model: an
   const thresholds = resolveContextThresholds(config, modelKeysFromContext({ model } as any), contextWindow);
   const budget = contextWindow ? planDcpBudget({
     providerUsageTokens: usage?.tokens, repoProjectedTokens: projectedTokens, contextWindow,
-    reservedOutputTokens: model?.maxTokens ?? 0, reservedToolTokens: 0,
+    reservedOutputTokens: reservedOutputTokensForModel(model), reservedToolTokens: 0,
     maxContextPercent: thresholds.maxContextPercent,
     hardContextPercent: config.strategies.emergencyCurrentTurnPruning.hardContextPercent,
     targetContextPercent: Math.min(config.strategies.emergencyCurrentTurnPruning.targetContextPercent, thresholds.maxContextPercent * 0.9),

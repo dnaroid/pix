@@ -203,7 +203,7 @@ describe("DCP post-compression provider usage", () => {
     f.config.compress.autoCompress.summarizerFallbackModels = [];
     f.ctx.model.maxTokens = 95_000;
     await f.emit("model_select");
-    f.append({ role: "user", content: "Required current task detail.\n".repeat(4_000) });
+    f.append({ role: "user", content: "Required current task detail.\n".repeat(12_000) });
     await f.project();
     expect(f.aborts).toBeGreaterThan(0);
   });

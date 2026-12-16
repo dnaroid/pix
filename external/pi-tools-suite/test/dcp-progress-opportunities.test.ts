@@ -219,7 +219,7 @@ describe("DCP bounded actionable opportunities", () => {
       }, undefined, undefined, f.ctx);
       expect(f.state.compressionBlocks).toHaveLength(1);
       expect(f.state.compressionProgress!.remainingTokens).toBeGreaterThan(0);
-      f.setUsage({ routine: 57_513, emergency: 135_000, capacity: 145_000 }[pressure]);
+      f.setUsage({ routine: 57_513, emergency: 135_000, capacity: 240_000 }[pressure]);
 
       // First all eight pairs are recent; then one pinned result ages out of
       // the recent window. Neither situation is a routine recovery failure.

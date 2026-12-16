@@ -24,9 +24,10 @@ describe("ProjectSwitcher project opening actions", () => {
   });
 
   it("fits eight 44px project rows plus padding while respecting available window height", () => {
-    expect(switcherSource).toContain("max-h-[358px]");
+    expect(switcherSource).not.toContain("max-h-[358px]");
     expect(switcherSource).toContain("group grid h-11");
-    expect(switcherSource).toContain("window.innerHeight - menu.getBoundingClientRect().top - 8");
+    expect(switcherSource).toContain("[data-status-bar]");
+    expect(switcherSource).toContain("bottom - menu.getBoundingClientRect().top");
     expect(switcherSource).toContain("onresize={updateMenuHeight}");
     expect(switcherSource).not.toContain("46vh");
   });

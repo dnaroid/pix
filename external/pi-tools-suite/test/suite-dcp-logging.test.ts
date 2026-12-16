@@ -38,7 +38,7 @@ test("DCP reports auto-compression failures, blocked provider sends and manual e
     const ctx = {
       cwd: "/__dcp_logging_test__", model: { provider: "fixture", id: "main", contextWindow: 272_000, maxTokens: 128_000 },
       sessionManager: { getBranch: () => [], getSessionId: () => "dcp-log-fixture" },
-      getContextUsage: () => ({ tokens: 145_000, contextWindow: 272_000, percent: 145_000 / 2720 }),
+      getContextUsage: () => ({ tokens: 240_000, contextWindow: 272_000, percent: 240_000 / 2720 }),
       ui: { notify(text: string) { calls.push(text); } },
       abort() {},
     };
@@ -47,7 +47,7 @@ test("DCP reports auto-compression failures, blocked provider sends and manual e
       message("old-request", "user", 3, "Continue."),
       message("requirement", "user", 4, `PRIVATE_CONTEXT_${"requirements ".repeat(220)}`),
       message("ack", "assistant", 5, "ack"),
-      message("live-user", "user", 6, "ACTIVE_REQUEST ".repeat(50_000)),
+      message("live-user", "user", 6, "ACTIVE_REQUEST ".repeat(120_000)),
     ];
     for (let attempt = 0; attempt < 3; attempt++) {
       state.consecutiveIgnoredNudges = 1;

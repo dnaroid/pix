@@ -133,6 +133,11 @@ export function canonicalMessageHash(message: any): string {
       const value = key === "content"
         ? canonicalContentForMessageHash(message)
         : canonicalHashValue(message[key])
+      // Carrier roles without a schema `content` field (bashExecution) gain a
+      // DCP-only content array when IDs are injected. Once that carrier text is
+      // stripped, an empty non-assistant content is equivalent to no content;
+      // hashing `[]` would never match the raw message on the next pass.
+      if (key === "content" && message.role !== "assistant" && Array.isArray(value) && value.length === 0) continue
       if (value !== OMIT_JSON_OBJECT_VALUE) canonical[key] = value
     }
   } else {

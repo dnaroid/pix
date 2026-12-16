@@ -86,7 +86,10 @@
   });
 
   function updateMenuHeight(): void {
-    if (menu) menuAvailableHeight = Math.max(0, window.innerHeight - menu.getBoundingClientRect().top - 8);
+    if (!menu) return;
+    // The menu grows until it touches the status bar (or the window edge when absent).
+    const bottom = document.querySelector("[data-status-bar]")?.getBoundingClientRect().top ?? window.innerHeight - 8;
+    menuAvailableHeight = Math.max(0, bottom - menu.getBoundingClientRect().top);
   }
 
   $effect(() => {
@@ -369,7 +372,7 @@
       </div>
 
       <ProjectSwitcherContextMenu onRemove={onRemoveProject} onOpenInFinder={onOpenProjectInFinder}>
-      <div class="max-h-[358px] min-h-0 overflow-y-auto px-1.5 pb-1.5">
+      <div class="min-h-0 overflow-y-auto px-1.5 pb-1.5">
         {#each filteredProjects as project (project)}
           {@const selected = project === workspace}
           <div data-project-path={project} class={["group grid h-11 grid-cols-[minmax(0,1fr)_28px] rounded-md", selected && "bg-panel-selected"]}>

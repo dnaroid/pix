@@ -80,7 +80,7 @@ import {
 	ProviderEvidenceTracker,
 } from "./provider-tool-results.js"
 import { rehydrateToolRecordsFromMessages } from "./recovery.js"
-import { inferDcpBlockedReason, planDcpBudget, type DcpBlockedReason } from "./progress-controller.js"
+import { inferDcpBlockedReason, planDcpBudget, reservedOutputTokensForModel, type DcpBlockedReason } from "./progress-controller.js"
 import { createBudgetedAutoCompressionBlock } from "./auto-compress-budget.js"
 import { compressionPlanningTokens, outstandingCompressionTokens, resetCompressionProgress, routineRecoveryTokens, trackCompressionProgress } from "./compression-progress.js"
 import { captureDcpTransactionGuard, cloneDcpTransactionState, runDcpStateTransaction, invalidateDcpStateOwner } from "./state-transaction.js"
@@ -700,7 +700,7 @@ export default async function dcpModule(pi: ExtensionAPI, dependencies: { config
 				providerUsageTokens: nativeUsage?.tokens,
 				repoProjectedTokens,
 				contextWindow: usage.contextWindow,
-				reservedOutputTokens: typeof ctxModel?.maxTokens === "number" ? ctxModel.maxTokens : 0,
+				reservedOutputTokens: reservedOutputTokensForModel(ctxModel),
 				reservedToolTokens: 0,
 				maxContextPercent: thresholds.maxContextPercent,
 				hardContextPercent: emergencySettings.hardContextPercent,

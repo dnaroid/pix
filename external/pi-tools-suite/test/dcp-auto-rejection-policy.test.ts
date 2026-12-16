@@ -77,9 +77,9 @@ describe("DCP automatic rejection warning policy", () => {
         messages.push(
           text("requirement", "user", 4, `Constraint: ${"preserve this requirement ".repeat(220)}`),
           text("ack", "assistant", 5, "ack"),
-          text("live-user", "user", 6, pressure === "capacity" ? "ACTIVE_REQUEST ".repeat(50_000) : "ACTIVE_REQUEST"),
+          text("live-user", "user", 6, pressure === "capacity" ? "ACTIVE_REQUEST ".repeat(120_000) : "ACTIVE_REQUEST"),
         );
-        tokens = { routine: 73_900, emergency: 135_000, capacity: 145_000 }[pressure];
+        tokens = { routine: 73_900, emergency: 135_000, capacity: 240_000 }[pressure];
         const blocksBefore = JSON.stringify(state.compressionBlocks);
         const lookupsBefore = modelLookups;
         for (let retry = 0; retry < 3; retry++) {

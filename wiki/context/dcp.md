@@ -457,7 +457,9 @@ value semantics before publication. In-memory-only `undefined` fields (notably
 inside tool-result details), non-finite numbers, unsupported array/object values,
 and `toJSON()` objects therefore hash as the representation that can actually
 survive session serialization. Restart/reopen alone must not turn an unchanged
-block into `exact-membership-mismatch`.
+block into `exact-membership-mismatch`. A non-assistant message whose `content`
+is an empty array after DCP carrier text is stripped (e.g. `bashExecution`, which
+has no schema `content`) omits that key, so its hash matches the raw message.
 
 The archive is a safety net, not permission to write weak summaries: active
 requirements, decisions, constraints, verification failures, and unresolved

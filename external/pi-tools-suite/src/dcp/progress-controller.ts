@@ -120,6 +120,20 @@ export function decideDcpProgress(input: DcpProgressInput): DcpProgressDecision 
   return { phase: "preparing", shouldPrepare: true, reason: "ignored-opportunities" };
 }
 
+// Mirrors pi-ai `clampMaxTokensToContext`: the SDK shrinks max_output_tokens to
+// the room left by the input, keeping at least 32_768 output tokens plus a
+// fixed 4_096 safety margin. Reserving the full model.maxTokens (e.g. 128k of a
+// 272k window) would cut usable input far below what the provider accepts.
+const SDK_MIN_CLAMPED_OUTPUT_TOKENS = 32_768;
+const SDK_CONTEXT_SAFETY_TOKENS = 4_096;
+
+/** Output reserve DCP must keep free so the SDK-clamped request still fits. */
+export function reservedOutputTokensForModel(model: { maxTokens?: unknown } | undefined | null): number {
+  const maxTokens = finiteNonNegative(model?.maxTokens);
+  if (maxTokens === undefined || maxTokens === 0) return 0;
+  return Math.min(Math.floor(maxTokens), SDK_MIN_CLAMPED_OUTPUT_TOKENS) + SDK_CONTEXT_SAFETY_TOKENS;
+}
+
 export type DcpBudgetProjectionOrigin = "repo-fallback" | "provider-native" | "repo-over-provider";
 
 export interface DcpBudgetInput {
