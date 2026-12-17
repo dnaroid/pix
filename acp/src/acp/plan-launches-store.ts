@@ -12,8 +12,7 @@ import {
 
 /**
  * Durable plan-launch records in `<project>/.pi/plan-launches.json`
- * (decision 0077, phase 0). ACP owns the file so agents (the project
- * supervisor) and Desktop see the same launches. Mutations of one project are
+ * owned by ACP across Desktop restarts. Mutations of one project are
  * serialized in arrival order; writes are atomic (temp file + rename). The
  * store never creates `.pi/`: a launch always targets an existing saved plan.
  */

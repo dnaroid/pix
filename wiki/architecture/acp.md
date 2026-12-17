@@ -79,38 +79,37 @@ Zed (Agent Panel)  <--ACP JSON-RPC over stdio-->  pix-acp  <--JSONL RPC over std
   missed; the private SDK fields and startup ordering are a compatibility seam
   to recheck on SDK upgrades. The reader handles UTF-8 chunk boundaries, CRLF,
   final unterminated records, and stream disposal/close.
-- In-process per-session lifecycle event monitor (`src/acp/session-events.ts`,
-  decision [0077](../decisions/0077-project-supervisor-session.md) phase 0):
-  `settled`, `file_changed`, `question`, `error`, `stalled` and `checklist` events for
-  `PixAcpAgent.subscribeSessionEvents`. These events are not sent over the ACP
-  protocol. Observers are disposed on teardown and forgotten on session delete.
-- Project supervisor, implemented (decision [0077](../decisions/0077-project-supervisor-session.md)):
-  private `pix/supervisor/open` (`src/acp/supervisor-contract.ts`,
-  `src/acp/supervisor-service.ts`) opens or reuses one registered supervisor
-  session per project, recorded in `.pi/supervisor/registry.json`. `fresh: true`
-  replaces it with a new blank conversation (old ID kept in `previousSupervisors`). Only that
-  session of a Pix Desktop client loads the `supervisor` extension
-  (`PIX_SUPERVISOR_BRIDGE=1`, `src/extensions/supervisor.ts`); its read-only
-  `status` and `read` ops answer over the correlated bridge in
-  `src/pi/supervisor-host.js` (60 s timeout). Worker events wake it through debounced
-  digests queued in its auto queue (`src/acp/supervisor-wake.ts`). Mutating
-  ops `start`/`send`/`cancel`/`close`/`reopen`/`escalate` run in `src/acp/supervisor-actions.ts`
-  under a per-project lock shared with user takeover, handover and the
-  Desktop-only `pix/supervisor/mandate` RPC. `start` asks Desktop to launch
-  through the ACP→client request `pix/supervisor/start` (50 s timeout, then
-  `pix/supervisor/start_cancel` with the same request id) and registers the returned
-  session as managed. See [project supervisor](../work-management/project-supervisor.md).
-- Manual handover (decision [0077](../decisions/0077-project-supervisor-session.md)):
-  Desktop-only `pix/supervisor/handover` with `{cwd, sessionId, supervised}`
-  (`src/acp/supervisor-contract.ts`, `src/acp/pix-acp-agent.ts`). It refuses
-  non-Desktop clients, sub-agent sessions, the supervisor itself, and handover
-  when no supervisor is open. A handover registers the session with
-  `mode: "managed"`; take-back removes it. Each real change appends a ledger entry
-  (`handed_over` or `released`); repeats are no-ops. `session/list` exposes the
-  registry mode as `_meta["pix.supervisorManaged"]`.
 - Env config and stderr-only logging.
 
 **stdout is reserved for the protocol stream**; all diagnostics go to stderr.
+
+## Upgrade recovery: retired project supervisor
+
+The project supervisor was removed; see [ADR 0082](../decisions/0082-retire-project-supervisor.md).
+ACP no longer registers, wakes or dispatches a supervisor, and no `pix/supervisor/*` method exists.
+Old chats open as ordinary sessions.
+
+- Stop every old Pix client (Desktop and TUI) before upgrading. Old clients do not honor
+  the new migration lock or the hold, so they may still dispatch queued work.
+- Desktop and TUI check tab snapshots (versions 1–4) before restoring runnable queues.
+  A `supervisor-digest:<uuid>` ID or a prompt starting with `[Supervisor]`,
+  `[Supervisor worker rules]`, `[Supervisor rework]`, `[Supervisor digest]` or
+  `\0pix:supervisor-response:` holds that entire automatic or fork queue.
+  `pauseLegacyDeliveries` in `src/app/session/tab-snapshot.ts` appends held queues
+  to the tab's existing `deferredUserMessages` (automatic first, then fork).
+  Order, IDs, text, display text and attachments are kept. Missing IDs are assigned
+  after detection. Obsolete RPC replies cannot be sent as prompts.
+  Nothing in the batch is sent automatically, including on retry, Resume, fork, reopen or a settings change.
+  Matching text does not prove authorship, so review the held messages manually. Ordinary
+  messages inside a held batch may need manual review too.
+- Snapshot writes are serialized across processes. A queue changed by another client
+  cannot be overwritten by a stale writer. Stop competing clients and reopen to reload
+  the current queues. Unreadable or unsupported snapshots are refused rather than overwritten.
+- A downgrade to an older build may reactivate stored supervisor authority. Before opening
+  a project in an older build, confirm that automatic dispatch is blocked.
+- Never swap an old backup over live chats or SQLite. Restore a snapshot only on an isolated
+  copy with all writers stopped.
+- `.pi/supervisor/` is an inert archive, protected from cleanup and never written by this build.
 
 ## Environment
 

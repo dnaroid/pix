@@ -51,6 +51,35 @@ describe("AppQueuedMessageController", () => {
 		waiting = false; await controller.flushAutoUserMessages();
 		assert.equal(controller.autoUserMessages.length, 0); assert.deepEqual(calls, ["prompt:later"]);
 	});
+	for (const outcome of ["success", "conflict", "switch"]) it(`waits for durable auto take: ${outcome}`, async () => {
+		const calls: string[] = [];
+		let session = fakeSession({ steering: [], followUp: [] }, { calls });
+		const original = session;
+		let release!: (result: boolean) => void;
+		const gate = new Promise<boolean>(resolve => { release = resolve; });
+		const restored: string[] = [];
+		const controller = new AppQueuedMessageController({
+			...createHostFromRuntime(() => session, createHostState("")),
+			onDeferredUserMessagesChanged: () => gate,
+			requeueAutoUserMessageForSession: (target, message) => {
+				assert.equal(target, original);
+				restored.push(message.id);
+			},
+		});
+		controller.autoUserMessages.push({ id: "auto", promptText: "once", displayText: "once", images: [] });
+		controller.deferredUserMessages.push({ id: "held", promptText: "[Supervisor] manual", displayText: "manual", images: [] });
+		const pending = controller.flushAutoUserMessages();
+		await controller.flushAutoUserMessages();
+		assert.deepEqual(calls, []);
+		if (outcome === "switch") session = fakeSession({ steering: [], followUp: [] }, { calls });
+		release(outcome !== "conflict");
+		await pending;
+		assert.deepEqual(calls, outcome === "success" ? ["prompt:once"] : []);
+		assert.deepEqual(restored, outcome === "switch" ? ["auto"] : []);
+		assert.equal(controller.autoUserMessages.length, outcome === "conflict" ? 1 : 0);
+		assert.equal(controller.deferredUserMessages[0]?.id, "held");
+	});
+
 	it("captures deferred messages as deep clones", () => {
 		const controller = new AppQueuedMessageController(createHost(fakeSession({ steering: [], followUp: [] }), createHostState("")));
 		controller.deferredUserMessages.push({
@@ -180,6 +209,19 @@ describe("AppQueuedMessageController", () => {
 		assert.equal(controller.deferredUserMessages.length, 1);
 		assert.equal(controller.deferredUserMessages[0]?.promptText, "send second");
 		assert.equal(state.deferredChangeCount, 1);
+	});
+
+	it("refuses an obsolete service response even on send now", async () => {
+		const calls: string[] = [];
+		const session = fakeSession({ steering: [], followUp: [] }, { calls });
+		const state = createHostState("");
+		state.visibleEntries = [{ id: "old", kind: "queued", mode: "steering", text: "display", queueSource: "deferred", queueIndex: 0 }];
+		const controller = new AppQueuedMessageController(createHost(session, state));
+		const item = controller.createSubmittedUserMessage("\0pix:supervisor-response:{}", "display", []);
+		controller.deferredUserMessages.push(item);
+		await assert.rejects(controller.sendQueuedMessageImmediately("old"), /Obsolete service response/);
+		assert.deepEqual(controller.deferredUserMessages, [item]);
+		assert.deepEqual(calls, []);
 	});
 
 	it("finds deferred queued entries from controller state", () => {

@@ -134,7 +134,7 @@ export type RegistryStatus = {
 export type RegistryRuntime = {
 	remote: string;
 	branch: string;
-	cacheDir: string;
+	libraryDir: string;
 	projectKey?: string;
 	publicationScope?: PublicationScope;
 };

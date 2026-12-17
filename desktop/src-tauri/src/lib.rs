@@ -100,7 +100,6 @@ mod search_index_status;
 mod sidebar_registry_resource_hash;
 mod startup_theme;
 mod subagent_retention;
-mod supervisor_menu;
 mod window_geometry;
 mod window_restore;
 mod window_tiling;
@@ -158,8 +157,6 @@ const PROJECT_PI_CANONICAL_DIRECTORIES: &[&str] = &[
     // Preview translation and Explain caches; ACP applies their retention (30 days unused, 4,000 entries).
     "translations",
     "explanations",
-    // ACP-owned supervisor mandate, registry and ledger (decision 0077).
-    "supervisor",
 ];
 const PROJECT_PI_CANONICAL_FILES: &[&str] = &[
     "AGENTS.md",
@@ -7451,9 +7448,13 @@ fn inspect_project_pi_storage(
                 let child_cleanup_subtree = if current == project_directory {
                     let name = entry.file_name();
                     let name = name.to_string_lossy();
+                    // Durable Registry library data is neither cleanable nor walked.
+                    if project_pi_directory_is_registry_library(&name) {
+                        continue;
+                    }
                     if project_pi_directory_is_ephemeral(&name) {
                         true
-                    } else if !project_pi_directory_is_canonical(&name) {
+                    } else if !project_pi_directory_is_protected(&name) {
                         cleanup_available = true;
                         true
                     } else {
@@ -7658,6 +7659,7 @@ fn project_pi_cleanup_targets(project_directory: &Path) -> Result<Vec<PathBuf>, 
                 // Never recurse into this durable subtree during Manual/TTL Clean.
                 if name.eq_ignore_ascii_case("file-history")
                     || name.eq_ignore_ascii_case("workspace.jsonc.lock")
+                    || project_pi_directory_is_registry_library(&name)
                 {
                     continue;
                 }
@@ -7674,7 +7676,7 @@ fn project_pi_cleanup_targets(project_directory: &Path) -> Result<Vec<PathBuf>, 
                         }
                         continue;
                     }
-                    if !project_pi_directory_is_canonical(&name) {
+                    if !project_pi_directory_is_protected(&name) {
                         candidates.push(path);
                         continue;
                     }
@@ -7708,8 +7710,20 @@ fn project_pi_cleanup_targets(project_directory: &Path) -> Result<Vec<PathBuf>, 
     Ok(candidates)
 }
 
-fn project_pi_directory_is_canonical(name: &str) -> bool {
-    PROJECT_PI_CANONICAL_DIRECTORIES.contains(&name)
+fn project_pi_directory_is_protected(name: &str) -> bool {
+    // Keep the retired project supervisor archive out of scratch cleanup.
+    name == "supervisor" || PROJECT_PI_CANONICAL_DIRECTORIES.contains(&name)
+}
+
+/// When the workspace is `$HOME`, `.pi` is `~/.pi`: the Registry library
+/// (`~/.pi/registry`) and migration backups (`~/.pi/registry-backups`) are
+/// durable user data and must never be traversed or removed by Clean. The
+/// cross-process library lock (`~/.pi/registry.lock`, a proper-lockfile
+/// directory) belongs to a live ACP owner and is reclaimed only by it.
+fn project_pi_directory_is_registry_library(name: &str) -> bool {
+    ["registry", "registry-backups", "registry.lock"]
+        .iter()
+        .any(|protected| name.eq_ignore_ascii_case(protected))
 }
 
 fn project_pi_file_is_canonical(name: &str) -> bool {
@@ -8647,7 +8661,6 @@ pub fn run() {
             let restored_windows = window_restore::setup(app)?;
             desktop_tray::setup(app.handle());
             window_tiling::setup(app)?;
-            supervisor_menu::setup(app)?;
             app.manage(AttachmentPathState::new(app.handle()));
             #[cfg(feature = "bundled-runtime")]
             release_smoke::start_if_requested(app).map_err(std::io::Error::other)?;
@@ -12030,6 +12043,43 @@ mod tests {
                 .cleanup_available
         );
 
+        fs::remove_dir_all(workspace).expect("remove temporary workspace");
+    }
+
+    #[test]
+    fn project_pi_cleanup_preserves_registry_library_and_backups() {
+        let workspace = temporary_workspace("project-pi-registry-library");
+        initialize_project_pi_from(&workspace).expect("initialize project .pi");
+        let library = workspace.join(".pi/registry");
+        let backups = workspace.join(".pi/registry-backups/key/1");
+        fs::create_dir_all(library.join("skills/demo")).expect("create library");
+        fs::create_dir_all(&backups).expect("create backups");
+        fs::write(library.join("skills/demo/SKILL.md"), "skill").expect("write skill");
+        fs::write(library.join("skills/demo/draft.tmp"), "temp-looking").expect("write tmp");
+        fs::write(backups.join("SKILL.md.bak"), "backup").expect("write backup");
+        // proper-lockfile lock of a live ACP owner: a directory next to the library.
+        let library_lock = workspace.join(".pi/registry.lock");
+        fs::create_dir_all(&library_lock).expect("create library lock");
+        let old = SystemTime::now()
+            .checked_sub(PROJECT_PI_AUTO_CLEAN_TTL + Duration::from_secs(60))
+            .expect("old lock timestamp");
+        fs::File::open(&library_lock)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(old))
+            .unwrap();
+        assert!(!project_pi_cleanup_targets(&workspace.join(".pi"))
+            .expect("cleanup targets")
+            .contains(&library_lock));
+        let storage = project_pi_storage_from(&workspace).expect("inspect .pi storage");
+        assert_eq!(storage.cleanup_bytes, 0);
+
+        clean_project_pi_from(&workspace).expect("manual clean");
+        auto_clean_project_pi_with_agent_dir(&workspace, None).expect("auto clean");
+
+        assert!(library.join("skills/demo/SKILL.md").exists());
+        assert!(library.join("skills/demo/draft.tmp").exists());
+        assert!(backups.join("SKILL.md.bak").exists());
+        assert!(library_lock.is_dir());
         fs::remove_dir_all(workspace).expect("remove temporary workspace");
     }
 

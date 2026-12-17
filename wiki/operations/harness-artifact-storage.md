@@ -82,9 +82,14 @@ Decision: [0015 — Canonical disposable harness output](../decisions/0015-harne
   and Explain caches with their own retention (30 days unused, 4,000 entries),
   not scratch output; both Desktop cleanup paths preserve them. See
   [Desktop selection assistant](../desktop/conversations/desktop-selection-assist.md).
-- `.pi/supervisor/` holds ACP-owned durable supervisor state (mandate, registry
-  and ledger; see [project supervisor](../work-management/project-supervisor.md)).
-  Desktop `.pi` cleanup preserves it; it is not scratch output.
+- When the workspace is `$HOME`, `.pi` is `~/.pi`. There, the Registry library
+  `registry/`, its backups `registry-backups/` and its lock `registry.lock/` are
+  durable user data, not scratch output. Desktop Manual and TTL Clean and
+  storage inspection never traverse or remove them. See
+  [Registry storage contract](../work-management/registry/resource-registry-project-state.md).
+- `.pi/supervisor/` is a retired, inert archive of the removed project supervisor
+  (see [ADR 0082](../decisions/0082-retire-project-supervisor.md)). The current build
+  neither creates nor cleans it; Desktop `.pi` cleanup preserves it and it is not scratch output.
 - Project logo files `.pi/project-icon.{png,jpg,webp,gif,svg}` are canonical
   project state and are preserved by `.pi` cleanup; see the
   [project identity contract](../desktop/workbench/desktop-project-titlebar.md).

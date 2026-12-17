@@ -29,7 +29,7 @@ export async function readLocalTaskBundle(cwd: string): Promise<TaskBundle> {
 }
 
 export async function readRemoteTaskBundle(runtime: RegistryRuntime, projectKey: string): Promise<TaskBundle> {
-	return readBundle(projectArtifactRegistryPath(runtime.cacheDir, projectKey, "tasks"), projectTaskAttachmentsRegistryPath(runtime.cacheDir, projectKey));
+	return readBundle(projectArtifactRegistryPath(runtime.libraryDir, projectKey, "tasks"), projectTaskAttachmentsRegistryPath(runtime.libraryDir, projectKey));
 }
 
 function canonical(value: unknown): unknown {
@@ -67,7 +67,7 @@ export async function hashProjectArtifactLocal(cwd: string, artifact: ProjectArt
 }
 
 export async function hashProjectArtifactRemote(runtime: RegistryRuntime, projectKey: string, artifact: ProjectArtifact): Promise<string> {
-	return artifact === "tasks" ? hashTaskBundle(await readRemoteTaskBundle(runtime, projectKey)) : hashPath(projectArtifactRegistryPath(runtime.cacheDir, projectKey, artifact), artifact === "plans" ? "plans" : "resource");
+	return artifact === "tasks" ? hashTaskBundle(await readRemoteTaskBundle(runtime, projectKey)) : hashPath(projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact), artifact === "plans" ? "plans" : "resource");
 }
 
 /** Immutable content-addressed installs. Never remove local bytes on pull/rollback. */
@@ -94,13 +94,16 @@ async function copyBlobs(bundle: TaskBundle, destination: string): Promise<void>
 
 /** SQLite online backup captures committed WAL state; never copy a live DB file. */
 export async function replaceRemoteTaskBundle(cwd: string, runtime: RegistryRuntime, projectKey: string, expectedHash?: string): Promise<void> {
-	const target = projectArtifactRegistryPath(runtime.cacheDir, projectKey, "tasks");
+	const target = projectArtifactRegistryPath(runtime.libraryDir, projectKey, "tasks");
 	await fs.mkdir(dirname(target), { recursive: true });
 	await assertTaskDirectory(dirname(dirname(target)));
 	await assertTaskDirectory(dirname(target));
 	await assertTaskFile(target, true);
+	// Git tracks only tasks.sqlite. Sidecars in the persistent library are
+	// leftovers of read-only readers of a WAL-mode snapshot (the disposable
+	// checkout used to `clean` them); the writer lock excludes live writers.
 	for (const suffix of ["-wal", "-shm", "-journal"]) {
-		if (await assertTaskFile(`${target}${suffix}`, true, true)) throw new Error("Registry task snapshot has live SQLite sidecars");
+		if (await assertTaskFile(`${target}${suffix}`, true, true)) await fs.rm(`${target}${suffix}`, { force: true });
 	}
 	const staged = join(dirname(target), `.tasks-${randomUUID()}.sqlite`);
 	const source = await openTaskDatabase(projectArtifactLocalPath(cwd, "tasks"));
@@ -112,12 +115,13 @@ export async function replaceRemoteTaskBundle(cwd: string, runtime: RegistryRunt
 		const bundle = { ...readTaskRows(snapshot), attachmentsRoot: projectTaskAttachmentsLocalPath(cwd) };
 		const actual = await hashTaskBundle(bundle);
 		if (expectedHash !== undefined && actual !== expectedHash) throw new Error("Project tasks changed during registry push; retry");
-		const attachmentsRoot = projectTaskAttachmentsRegistryPath(runtime.cacheDir, projectKey);
+		const attachmentsRoot = projectTaskAttachmentsRegistryPath(runtime.libraryDir, projectKey);
 		await copyBlobs(bundle, attachmentsRoot);
-		snapshot.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+		// A rollback-journal snapshot lets read-only readers open it without sidecars.
+		snapshot.exec("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;");
 		snapshot.close(); snapshot = undefined;
 		await fs.rename(staged, target);
-		// The remote checkout is serialized by the registry cache lock.
+		// The library is serialized by the library writer lock.
 		try {
 			await assertTaskDirectory(attachmentsRoot);
 			const referenced = new Set(bundle.attachments.map((row) => row.hash));

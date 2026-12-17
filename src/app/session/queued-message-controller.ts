@@ -27,7 +27,7 @@ export type AppQueuedMessageControllerHost = {
 	insertInput(value: string): void;
 	attachImage(data: string, mimeType: string): void;
 	requeueAutoUserMessageForSession?(session: AgentSession, message: SubmittedUserMessage): void;
-	onDeferredUserMessagesChanged?(): void;
+	onDeferredUserMessagesChanged?(): void | Promise<boolean>;
 };
 
 export class AppQueuedMessageController {
@@ -97,6 +97,7 @@ export class AppQueuedMessageController {
 
 	async submitUserMessage(message: SubmittedUserMessage, session?: AgentSession): Promise<void> {
 		const targetSession = session ?? this.host.requireRuntime().session;
+		if (message.promptText.startsWith("\0pix:supervisor-response:")) throw new Error("Obsolete service response, not a prompt");
 		if (this.messageEditReservations.has(targetSession)) throw new Error("A message edit is in progress.");
 		if (targetSession.isStreaming) {
 			await this.sendUserMessageToSession(message, { streamingBehavior: "steer" }, targetSession);
@@ -118,6 +119,7 @@ export class AppQueuedMessageController {
 	): Promise<void> {
 		const targetSession = session ?? this.host.requireRuntime().session;
 		const markInFlight = !targetSession.isStreaming;
+		if (message.promptText.startsWith("\0pix:supervisor-response:")) throw new Error("Obsolete service response, not a prompt");
 		const runtime = this.host.runtime();
 		const logContext = { project: runtime?.session === targetSession ? runtime.cwd : null,
 			sessionId: targetSession.sessionId, module: "session.prompts" };
@@ -156,11 +158,22 @@ export class AppQueuedMessageController {
 
 		const message = this.autoUserMessages.shift();
 		if (!message) return;
-		this.notifyAutoUserMessagesChanged();
+		const saved = this.host.onDeferredUserMessagesChanged?.();
 		this.updateQueuedMessageStatus();
 		if (this.host.isRunning()) this.host.render();
 
 		try {
+			if (saved) {
+				this.promptSubmissionsInFlight.add(session);
+				try {
+					if (!await saved) throw new Error("Queue could not be saved. Reopen before sending.");
+				} finally {
+					this.promptSubmissionsInFlight.delete(session);
+				}
+				if (this.host.runtime()?.session !== session || session.isStreaming || session.isCompacting || this.host.isWaitingForQuota?.(session)) {
+					throw new Error("Session changed while saving the queue");
+				}
+			}
 			await this.sendUserMessageToSession(message, {}, session);
 		} catch (error) {
 			if (this.host.runtime()?.session !== session) {

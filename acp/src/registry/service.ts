@@ -1,14 +1,16 @@
+import { openRegistryLibrary } from "./library/open.js";
 import { join } from "node:path";
 import type { DesktopRegistryActionRequest, DesktopRegistryDiffRequest } from "../acp/desktop-commands.js";
 import { loadRegistryConfig } from "./config-reader.js";
 import { loadRuntimeConfig, saveProjectKeyConfig, saveRegistryConfig } from "./config.js";
-import { withRegistryCache } from "./cache-lock.js";
+import { withRegistryLibrary } from "./library/lock.js";
+import { LibrarySync } from "./library/sync.js";
 import { headlessRegistryContext, type RegistryContext, type RegistryExecutor } from "./context.js";
 import { propagateCleanUpdates, type PropagationHooks, type PropagationReport } from "./update-propagation.js";
 import type { RegistryPropagateRequest } from "../acp/registry-propagation-contract.js";
 import { collectRegistryDiff } from "./diff-service.js";
 import { registryExecutor } from "./executor.js";
-import { ensureRegistryCache, resourceRevision } from "./git.js";
+import { resourceRevision } from "./git.js";
 import { editResourceTags } from "./metadata.js";
 import { SKILL_FILE, type RegistryUiSnapshot } from "./model.js";
 import { pathExists, projectResourcePath, registryResourcePath, validateName } from "./paths.js";
@@ -19,9 +21,8 @@ import { collectRegistryUiSnapshot } from "./status.js";
 import { publishResourceTags } from "./tag-publication.js";
 import { selectPublicationRuntime } from "./publication-location.js";
 import { togglePublicationScope } from "./publication-scope.js";
-import { pushProjectResourceChanges, syncInstalledResources, syncProjectResources } from "./project-resource-sync.js";
+import { pushProjectResourceChanges, syncInstalledResources } from "./project-resource-sync.js";
 import { setAgentModelOverride } from "./agent-models.js";
-import { confirmRegistryResource, type ConfirmedResourceRequest } from "./confirmed-resource.js";
 import { markResourceMerged, mergeResource, previewResourceMerge } from "./resource-merge.js";
 import { compareProjectArtifact, markProjectArtifactMerged, mergeProjectArtifact, previewProjectMerge } from "./project-merge.js";
 import type { RegistryDiffPayload } from "./diff.js";
@@ -62,12 +63,12 @@ async function projectKey(ctx: RegistryContext): Promise<void> {
 async function tags(request: Extract<DesktopRegistryActionRequest, { type: unknown }>, ctx: RegistryContext, executor: RegistryExecutor, signal: AbortSignal): Promise<void> {
 	validateName(request.name);
 	let publicationError: unknown;
-	const published = await withRegistryCache(async () => {
+	const published = await withRegistryLibrary(async () => {
 		if (!loadRegistryConfig(ctx.cwd).remote) return undefined;
 		let runtime = loadRuntimeConfig(ctx.cwd);
-		await ensureRegistryCache(executor, runtime);
+		await openRegistryLibrary(executor, runtime, { fetch: true });
 		runtime = await selectPublicationRuntime(executor, ctx, runtime, request.type, request.name);
-		if (!await pathExists(registryResourcePath(runtime.cacheDir, request.type, request.name, runtime))) return undefined;
+		if (!await pathExists(registryResourcePath(runtime.libraryDir, request.type, request.name, runtime))) return undefined;
 		return { runtime, revision: await resourceRevision(executor, runtime, request.type, request.name) };
 	}, signal).catch((cause: unknown) => { publicationError = cause; return undefined; });
 	const resource = projectResourcePath(ctx, request.type, request.name);
@@ -78,18 +79,18 @@ async function tags(request: Extract<DesktopRegistryActionRequest, { type: unkno
 		throw new Error(`Tags saved locally; could not verify publication: ${publicationError instanceof Error ? publicationError.message : String(publicationError)}`);
 	}
 	if (!published) return;
-	await withRegistryCache(async () => {
+	await withRegistryLibrary(async () => {
 		let runtime = loadRuntimeConfig(ctx.cwd);
 		if (runtime.remote !== published.runtime.remote || runtime.branch !== published.runtime.branch) {
 			throw new Error("Tags saved locally; registry configuration changed while editing. Sync explicitly.");
 		}
-		await ensureRegistryCache(executor, runtime);
+		await openRegistryLibrary(executor, runtime, { fetch: true });
 		runtime = await selectPublicationRuntime(executor, ctx, runtime, request.type, request.name);
 		if (runtime.publicationScope !== published.runtime.publicationScope || (runtime.publicationScope === "project" && runtime.projectKey !== published.runtime.projectKey)) {
 			throw new Error("Tags saved locally; publication scope changed while editing. Sync explicitly.");
 		}
 		const revision = await resourceRevision(executor, runtime, request.type, request.name);
-		if (!await pathExists(registryResourcePath(runtime.cacheDir, request.type, request.name, runtime)) || revision !== published.revision) {
+		if (!await pathExists(registryResourcePath(runtime.libraryDir, request.type, request.name, runtime)) || revision !== published.revision) {
 			throw new Error("Tags saved locally; publication changed while editing. Resolve the conflict before syncing.");
 		}
 		await publishResourceTags(executor, ctx, runtime, request.type, request.name, savedTags);
@@ -101,7 +102,13 @@ export class DesktopRegistryService {
 	private readonly shutdown = new AbortController();
 	private readonly inFlight = new Set<Promise<unknown>>();
 
-	constructor(private readonly baseExecutor: RegistryExecutor = registryExecutor) {}
+	/** Durable writer for direct library edits; independent of UI request cancellation. */
+	private readonly librarySync: LibrarySync | undefined;
+
+	/** `librarySync` is enabled by the ACP process; tests opt in explicitly. */
+	constructor(private readonly baseExecutor: RegistryExecutor = registryExecutor, options: { librarySync?: boolean } = {}) {
+		this.librarySync = options.librarySync ? new LibrarySync(baseExecutor) : undefined;
+	}
 
 	/**
 	 * Abort and settle every operation so the cross-process checkout lock is
@@ -110,7 +117,7 @@ export class DesktopRegistryService {
 	 */
 	async dispose(): Promise<void> {
 		this.shutdown.abort(new Error("Registry service is shutting down."));
-		await Promise.allSettled([...this.inFlight]);
+		await Promise.allSettled([...this.inFlight, this.librarySync?.dispose()]);
 	}
 
 	/**
@@ -134,21 +141,21 @@ export class DesktopRegistryService {
 	}
 
 	action(request: DesktopRegistryActionRequest, ctx: RegistryContext, signal?: AbortSignal): Promise<RegistryUiSnapshot> {
-		return this.track(signal, (operationSignal, executor) => this.runAction(request, ctx, operationSignal, executor));
-	}
-
-	confirmedResource(request: ConfirmedResourceRequest, ctx: RegistryContext, signal: AbortSignal, beforeCommit: () => Promise<void>, exclusive: <T>(operation: () => Promise<T>) => Promise<T>) {
-		return this.track(signal, (operationSignal, executor) => confirmRegistryResource(executor, ctx, request, operationSignal, beforeCommit, exclusive));
+		const result = this.track(signal, (operationSignal, executor) => this.runAction(request, ctx, operationSignal, executor));
+		// The first action creates/opens the library; the sync then follows direct edits.
+		const sync = this.librarySync;
+		if (sync) void result.finally(() => sync.start()).catch(() => undefined);
+		return result;
 	}
 
 	/** Applies clean updates in other known projects under the checkout lock (decision 0081). */
 	propagate(request: RegistryPropagateRequest, signal?: AbortSignal, hooks?: PropagationHooks): Promise<PropagationReport> {
-		return this.track(signal, (operationSignal, executor) => withRegistryCache(
+		return this.track(signal, (operationSignal, executor) => withRegistryLibrary(
 			() => propagateCleanUpdates(executor, request, hooks), operationSignal));
 	}
 
 	diff(request: DesktopRegistryDiffRequest, signal?: AbortSignal) {
-		return this.track(signal, (operationSignal, executor) => withRegistryCache(
+		return this.track(signal, (operationSignal, executor) => withRegistryLibrary(
 			() => registryDiffPayload(executor, request), operationSignal));
 	}
 
@@ -165,7 +172,7 @@ export class DesktopRegistryService {
 			else if (request.action === "project-key") await projectKey(ctx);
 			else if (request.action === "tags") await tags(request, ctx, executor, signal);
 		} catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
-		return withRegistryCache(async () => {
+		return withRegistryLibrary(async () => {
 			try {
 				switch (request.action) {
 					case "set-agent-model": await setAgentModelOverride(ctx.cwd, request.name, request.model); break;
@@ -190,14 +197,14 @@ export class DesktopRegistryService {
 					case "push-project": await pushProjectState(executor, ctx, request.scope); break;
 					case "pull-project": await pullProjectState(executor, ctx, request.scope); break;
 					case "sync-project":
-						await syncProjectResources(executor, ctx);
+						// Library migration (plan phase 1): background sync never publishes skills/agents.
 						await pushProjectState(executor, ctx, request.scope, true);
 						break;
 				}
 			} catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
 			// A cancelled request gets no snapshot; rejecting releases the lock now.
 			signal.throwIfAborted();
-			try { return await collectRegistryUiSnapshot(executor, ctx.cwd, error); }
+			try { return await collectRegistryUiSnapshot(executor, ctx.cwd, error, { fetch: request.action === "refresh" }); }
 			catch (cause) {
 				// Cancellation/shutdown rejects instead of returning a fallback snapshot.
 				signal.throwIfAborted();

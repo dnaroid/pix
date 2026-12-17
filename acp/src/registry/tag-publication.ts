@@ -1,3 +1,4 @@
+import { commitLibraryPaths } from "./library/writer.js";
 import { join } from "node:path";
 import type { RegistryContext, RegistryExecutor } from "./context.js";
 import { resourceRevision, runGit } from "./git.js";
@@ -12,14 +13,13 @@ export async function publishResourceTags(
 	executor: RegistryExecutor, ctx: RegistryContext, runtime: RegistryRuntime,
 	type: ResourceType, name: string, tags: readonly string[],
 ): Promise<void> {
-	const resource = registryResourcePath(runtime.cacheDir, type, name, runtime);
+	const resource = registryResourcePath(runtime.libraryDir, type, name, runtime);
 	const file = type === "skill" ? join(resource, SKILL_FILE) : resource;
-	if (await saveResourceTags(runtime.cacheDir, file, tags)) {
+	if (await saveResourceTags(runtime.libraryDir, file, tags)) {
 		const relative = registryResourceRelativePath(type, name, runtime);
 		const metadataPath = type === "skill" ? `${relative}/${SKILL_FILE}` : relative;
-		await runGit(executor, runtime.cacheDir, ["add", "--", metadataPath]);
-		await runGit(executor, runtime.cacheDir, ["commit", "-m", `Update ${type} ${name} tags`, "--", metadataPath]);
-		await runGit(executor, runtime.cacheDir, ["push", "-u", "origin", runtime.branch], { timeout: 180_000 });
+		await runGit(executor, runtime.libraryDir, ["add", "--", metadataPath]);
+		await commitLibraryPaths(executor, runtime, [metadataPath], `Update ${type} ${name} tags`);
 	}
 	const revision = await resourceRevision(executor, runtime, type, name);
 	// Baseline published bytes, not unsynced local changes that may still exist.

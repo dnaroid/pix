@@ -76,24 +76,6 @@ describe("elicitation notification ownership", () => {
     await expect(response).resolves.toEqual({ action: "cancel" });
   });
 
-  it("dismisses only the questionnaire claimed by the supervisor", async () => {
-    const cancelImages = vi.fn();
-    const store = createElicitationStore({ cancelQuestionImageOperation: cancelImages, activeSessionId: () => "session-1" });
-    const first = store.request(questionRequest());
-    const firstRequest = store.pendingBySession.get("session-1");
-    if (firstRequest?.kind !== "question") throw new Error("Expected questionnaire");
-    store.resolveSupervisorQuestion("another-session", "question-1");
-    expect(store.pendingBySession.get("session-1")).toBe(firstRequest);
-    store.resolveSupervisorQuestion("session-1", "question-1");
-    await expect(first).resolves.toEqual({ action: "cancel" });
-    expect(cancelImages).toHaveBeenCalledWith(firstRequest.requestId);
-    const next = store.request(questionRequest("question-2"));
-    store.resolveSupervisorQuestion("session-1", "question-1");
-    expect(store.pendingBySession.get("session-1")?.kind).toBe("question");
-    store.resolveSupervisorQuestion("session-1", "question-2");
-    await expect(next).resolves.toEqual({ action: "cancel" });
-  });
-
   it("announces accepted agent elicitations but not Desktop-local text input", async () => {
     const onPendingCreated = vi.fn();
     const store = createElicitationStore({

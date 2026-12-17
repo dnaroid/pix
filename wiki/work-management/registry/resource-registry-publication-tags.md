@@ -52,17 +52,15 @@ status: active
 - Registry is Desktop-only. ACP handles filesystem/Git operations directly,
   without loading tools-suite, starting a Pi runtime, or creating a session.
   There is no `/registry` command or TUI Registry UI.
-- Newly discovered Local-only project skills and agents are saved automatically
-  to the Project registry namespace through background `sync-project`. This
-  requires a configured registry and project key. Full skill trees and agent
-  companions are retained; globally/context-loaded skills without project copies
-  are never published automatically. Existing published edits and unsafe states
-  (untracked collisions, diverged, registry-changed or removed-remote) are not
-  targets of this new-resource saving operation. Separately, Desktop debounces
-  automatic pushes of installed Project publications with `local-changes`,
-  including later body/asset edits. Global publications remain manual; unsafe
-  states are skipped. Background work is serialized with foreground Registry
-  actions, and obsolete workspace completions cannot update current state.
+- Skills and agents are never published by background work. Newly discovered
+  Local-only project skills and agents stay local until explicitly published with
+  **Save to project registry**, or with the bulk push actions below. Background
+  `sync-project` (see [project state](resource-registry-project-state.md)) syncs
+  only tasks, plans and workspace. Desktop does not auto-push installed Project
+  publications with `local-changes`, including later body/asset edits; they are
+  pushed only by explicit Push, Push all, or Sync project changes. Global
+  publications remain manual. Background work is serialized with foreground
+  Registry actions, and obsolete workspace completions cannot update current state.
 - **Save to project registry** explicitly publishes an unpublished project copy
   in the Project namespace. Pushes to existing publications retain their scope.
   Existing collision/conflict protection applies.
@@ -130,7 +128,7 @@ status: active
 - **Merge** is a three-way merge per file. The base is the registry content at
   the tracked provenance revision, materialized with `git restore --source` into
   a temporary directory (outside the checkout); ours is the project copy and
-  theirs is the current registry cache. One-sided edits, additions and deletions
+  theirs is the current registry library checkout. One-sided edits, additions and deletions
   apply automatically. Two-sided text edits use `git merge-file`. Overlapping
   hunks, binary or oversized files (`MAX_FILE_BYTES`, 1,000,000 bytes) and
   edit/delete collisions are conflicts. A clean merge writes the files and records
@@ -170,28 +168,56 @@ status: active
 - Installed resources offer a prefilled tag editor. Comma-separated entries
   are trimmed and deduplicated; blank explicitly saves an empty array. Cancel
   changes nothing. Tag editing itself does not publish **Local** resources;
-  never-published copies remain eligible for normal Project background saving.
+  never-published copies stay local until explicitly saved.
   Explicitly unpublished copies stay local. For an
   already **Published** resource, tag saves automatically synchronize with the
   configured registry using the existing collision/provenance safeguards.
   A failed sync leaves the saved local edit intact and reports the error;
   automatic tag sync modifies remote tags only: unrelated local body, companion,
   or asset changes remain local changes after that operation (eligible Project
-  edits may subsequently be pushed by Desktop background sync).
+  edits are published only by an explicit Push, Push all, or Sync project changes).
   A changed remote revision or configuration during editing is never overwritten.
   Desktop displays tags and includes them in resource search.
 
 ## Constraints and failure cases
 
-- Desktop reuses one disposable checkout at
-  `${XDG_CACHE_HOME:-~/.cache}/pi/resource-registry-desktop`, not a new clone
+- Desktop uses one persistent Git working tree, the shared Registry library at
+  `~/.pi/registry` (source of truth; the remote is a backup), not a new clone
   per ACP process or restart. This is separate from project `.pi`: local
-  resource copies and provenance are project data, not a remote Registry
-  checkout, and must never be subjected to cache reset/clean.
+  resource copies and provenance are project data, and the library is never
+  reset or cleaned as cache. The legacy disposable cache
+  `${XDG_CACHE_HOME:-~/.cache}/pi/resource-registry-desktop` is adopted (renamed)
+  on first open when its origin matches and no Git operation is in progress;
+  otherwise the library is cloned. A library bound to another remote/branch, or
+  a non-Git directory, is moved to `~/.pi/registry-backups/<ts>-<id>`, never deleted.
+- Remote changes are accepted only by fast-forward. ACP fetches on explicit
+  Refresh, on the first library open in a process, and before publishing. It
+  fast-forwards only a clean library without unpushed commits. Ordinary
+  snapshots stay offline. On divergence, sync stops without touching the tree
+  and publishing is refused (`registry:library-diverged`). A failed fetch leaves
+  the library usable offline (`registry:library-fetch-failed`). Publishing
+  commits exact pathspecs. A failed push keeps the commit, and the next fetching
+  open pushes it (`registry:library-push-failed`). Revision lookups use an
+  in-process index built from one `git log` walk and updated incrementally.
+- Direct edits of the library tree are committed by `LibrarySync`
+  (`acp/src/registry/library/sync.ts`). The ACP process starts it after the
+  first Registry action. It watches the tree, ignoring `.git` and generated
+  names, and debounces for 1 s. Under the library lock it commits the dirty
+  canonical paths. Each project's state (`projects/<key>/{tasks.sqlite,
+  task-attachments,plans,workspace.jsonc}`) gets its own `Sync project state
+  <key>` commit; other paths are committed as `Edit …`. Each commit contains
+  exactly its staged snapshot. LibrarySync then fetches (fast-forward only) and
+  pushes. Edits made during a pass or after staging start one more pass. An
+  offline or failed backup retries with exponential backoff from 30 s to
+  10 min. A diverged library stops until it is resolved explicitly. UI request
+  cancellation does not stop this writer. On ACP dispose it closes the watcher
+  and timers and kills only fetch/push/clone. It then waits for local commit
+  steps to finish before releasing the lock. Failures are logged as
+  `registry:library-sync-failed` / `registry:library-watch-failed`.
 - Every Desktop Registry action, diff and post-action snapshot is serialized
-  across ACP processes with a heartbeat filesystem lock beside the checkout,
-  as well as a process-local queue. Remote/branch changes reuse or replace the
-  same checkout under that lock. Configuration and tag editors do not hold it. Failure releases
+  across ACP processes by a `proper-lockfile` lock at `~/.pi/registry.lock`,
+  as well as a process-local queue. Remote/branch changes retire the library
+  under that lock, as described above. Configuration and tag editors do not hold it. Failure releases
   the lock and queue; crashed owners expire after two minutes. Lock acquisition
   retries for up to ten minutes and never falls back to unlocked access.
   Cancelling one `pix/registry/action` or diff request aborts only that

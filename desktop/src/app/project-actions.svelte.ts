@@ -14,11 +14,6 @@ import { createProjectPlanActions } from "./project-plan-actions.svelte";
 import { buildProjectPlanPrompt } from "./project-plan-prompt";
 import { buildTaskPlanAuthoringPrompt, linkedTaskPlan, taskPlanPath, taskPlanRunContext, withTaskPlanLink } from "../lib/project-task-plans";
 import type { PlanLaunchOutcome } from "../lib/plan-launches";
-/** Receipt of an agent-initiated task launch, resolved on prompt dispatch. */
-export interface TaskRunResult {
-  sessionId: string;
-  outcome: "started" | "opened";
-}
 
 export type ProjectActionsOptions = {
   client: () => AcpClient | null;
@@ -131,15 +126,11 @@ export function createProjectActions(options: ProjectActionsOptions) {
     }
   }
 
-  async function runTask(task: ProjectTask, launch?: { signal: AbortSignal; modelRef?: string; prefix?: string; started: (result: TaskRunResult) => void }): Promise<void> {
-    launch?.signal.throwIfAborted();
+  async function runTask(task: ProjectTask): Promise<void> {
     // A caller may still hold the pre-launch row after its session was saved.
     task = options.taskDocument().tasks.find((candidate) => candidate.id === task.id) ?? task;
     if (task.sessionId) {
-      if (launch && (actionId || plans.actionId || options.sessionMutationRunning())) throw new Error("Task launch is busy");
       await openTaskSession(task);
-      launch?.signal.throwIfAborted();
-      if (options.activeSessionId() === task.sessionId) launch?.started({ sessionId: task.sessionId, outcome: "opened" });
       return;
     }
     const requestClient = options.client();
@@ -147,12 +138,8 @@ export function createProjectActions(options: ProjectActionsOptions) {
     if (!requestClient || !requestWorkspace || !options.canUseSession() || options.tasksSaving()
       || options.taskLoadFailed() || options.workspaceOpening?.() || actionId || plans.actionId) return;
     const requestGeneration = generation;
-    const ownsRuntime = () => requestGeneration === generation
+    const current = () => requestGeneration === generation
       && requestClient === options.client() && requestWorkspace === options.workspace();
-    // Once linking begins it may already have committed in SQLite, even before
-    // its promise resolves. Cancellation must not strand a linked, unsent task.
-    let committing = false;
-    const current = () => ownsRuntime() && (committing || !launch?.signal.aborted);
     let preparing = true;
     let unsentPlanSession: string | null = null;
     let unsentPlanOutcome: PlanLaunchOutcome = "cancelled";
@@ -160,7 +147,7 @@ export function createProjectActions(options: ProjectActionsOptions) {
       if (!preparing) return;
       preparing = false;
       if (requestGeneration !== generation) return;
-      if (ownsRuntime()) options.setOperationRunning(false);
+      if (current()) options.setOperationRunning(false);
       actionId = null;
     };
     options.closeProjectSelector();
@@ -182,7 +169,6 @@ export function createProjectActions(options: ProjectActionsOptions) {
       if (!current()) return;
       const taskPrompt = {
         ...basePrompt,
-        text: `${launch?.prefix ?? ""}${basePrompt.text}`,
         attachments: [
           ...basePrompt.attachments,
           ...taskFiles.map((file, index) => attachmentFromFile(file, `task:${task.id}:sqlite:${index}`)),
@@ -191,7 +177,7 @@ export function createProjectActions(options: ProjectActionsOptions) {
       await Promise.all(taskPrompt.attachments.map((attachment) => options.prepareTranscriptAttachment(attachment)));
       const payload = buildPromptPayload(taskPrompt.text, taskPrompt.attachments, options.imagePromptSupported());
       if (!current()) return;
-      const modelRef = launch?.modelRef ?? task.modelRef;
+      const modelRef = task.modelRef;
       const chosenModel = modelRef ? parseDesktopModelRef(modelRef) : undefined;
       if (modelRef && !chosenModel) throw new Error("Assigned task model must use provider/model[:thinking] format.");
       const response = chosenModel
@@ -221,7 +207,6 @@ export function createProjectActions(options: ProjectActionsOptions) {
 
       const timestamp = new Date().toISOString();
       const document = options.taskDocument();
-      committing = true;
       const saved = await options.saveProjectTasks({
         ...document,
         tasks: document.tasks.map((candidate) => candidate.id === task.id
@@ -253,27 +238,15 @@ export function createProjectActions(options: ProjectActionsOptions) {
       // Only session preparation is exclusive. The per-session prompt lifecycle
       // now owns the run; its completion must not unlock a later task launch.
       finishPreparation();
-      launch?.started({ sessionId: response.sessionId, outcome: "started" });
       await promptRun;
       if (current()) void options.refreshSessions();
     } catch (error) {
       unsentPlanOutcome = "failed";
       if (current()) options.reportError(error);
-      if (launch) throw error;
     } finally {
       if (unsentPlanSession) options.settlePlanLaunch?.(unsentPlanSession, unsentPlanOutcome, requestWorkspace);
       finishPreparation();
     }
-  }
-
-  /** Resolve on prompt dispatch, never on the child agent's eventual completion. */
-  function runTaskFromAgent(task: ProjectTask, signal: AbortSignal, modelRef?: string, prefix?: string): Promise<TaskRunResult> {
-    return new Promise((resolve, reject) => {
-      let started = false;
-      void runTask(task, { signal, modelRef, ...(prefix ? { prefix } : {}), started: (result) => { started = true; resolve(result); } }).then(() => {
-        if (!started) reject(new Error("Task launch did not start; inspect the task sessionId and Desktop diagnostics before retrying"));
-      }, reject);
-    });
   }
 
   /** Start a planning session whose output path is linked to the task up front. */
@@ -348,11 +321,9 @@ export function createProjectActions(options: ProjectActionsOptions) {
   return {
     get actionId() { return actionId ?? plans.actionId; },
     runPlan: plans.runPlan,
-    startFromAgent: plans.startFromAgent,
     resumePlan: plans.resumePlan,
     createTaskFromComposer,
     runTask,
-    runTaskFromAgent,
     createTaskPlan,
     openTaskSession,
     reset,

@@ -77,8 +77,8 @@ export function registryResourceRelativePath(type: ResourceType, name: string, r
 	return namespace ? `${namespace}/${resource}` : resource;
 }
 
-export function registryResourcePath(cacheDir: string, type: ResourceType, name: string, runtime?: RegistryRuntime): string {
-	return join(cacheDir, ...registryResourceRelativePath(type, name, runtime).split("/"));
+export function registryResourcePath(libraryDir: string, type: ResourceType, name: string, runtime?: RegistryRuntime): string {
+	return join(libraryDir, ...registryResourceRelativePath(type, name, runtime).split("/"));
 }
 
 export function projectArtifactLocalPath(cwd: string, artifact: ProjectArtifact): string {
@@ -122,12 +122,12 @@ export function projectArtifactDisplayName(artifact: ProjectArtifact): string {
 	}
 }
 
-export function projectArtifactRegistryPath(cacheDir: string, projectKey: string, artifact: ProjectArtifact): string {
-	return join(cacheDir, ...projectArtifactRelativePath(projectKey, artifact).split("/"));
+export function projectArtifactRegistryPath(libraryDir: string, projectKey: string, artifact: ProjectArtifact): string {
+	return join(libraryDir, ...projectArtifactRelativePath(projectKey, artifact).split("/"));
 }
 
-export function projectTaskAttachmentsRegistryPath(cacheDir: string, projectKey: string): string {
-	return join(cacheDir, ...projectTaskAttachmentsRelativePath(projectKey).split("/"));
+export function projectTaskAttachmentsRegistryPath(libraryDir: string, projectKey: string): string {
+	return join(libraryDir, ...projectTaskAttachmentsRelativePath(projectKey).split("/"));
 }
 
 export function canonicalGitRemote(remote: string): string | undefined {

@@ -70,6 +70,7 @@ Why consequential choices were made. Status and replacement metadata govern each
 - [0079 — Opt-in tool search with project_search kept active](0079-opt-in-tool-search.md) — accepted
 - [0080 — Code health as a reusable whole-project suite scanner](0080-code-health-suite-scanner.md) — accepted
 - [0081 — Automatic propagation of clean Registry updates to known projects](0081-registry-clean-update-propagation.md) — accepted
+- [0082 — Retire project supervision without replaying queued work](0082-retire-project-supervisor.md) — accepted
 - [0062 — Accessibility-gated macOS dictation-key interception](0062-macos-dictation-key.md) — accepted
 - [0063 — Kernel-owned cross-process task-file exclusion](0063-task-file-kernel-lock.md) — superseded (historical; not implemented by the current task store)
 - [0064 — SQLite-only project tasks with restricted mutations](0064-sqlite-project-tasks.md) — accepted
@@ -85,7 +86,7 @@ Why consequential choices were made. Status and replacement metadata govern each
 - [0074 — Retain Markdown image DOM during streaming](0074-streaming-image-dom-retention.md) — accepted
 - [0075 — Pause-ready adopted continuations](0075-pause-ready-adopted-continuations.md) — accepted
 - [0076 — Scoped file-operation reservations](0076-scoped-file-operation-reservations.md) — accepted
-- [0077 — Project supervisor session on autopilot](0077-project-supervisor-session.md) — accepted (design direction; implemented: all plan phases 0–3; manual Desktop acceptance pending)
+- [0077 — Project supervisor session on autopilot](0077-project-supervisor-session.md) — superseded by [0082](0082-retire-project-supervisor.md)
 - [Decision log](README.md)
 - [NNNN — Decision title](TEMPLATE.md) — template, not a decision
 

@@ -49,14 +49,14 @@ describe("session tabs state persistence", () => {
   it("keeps three worker tabs when a catalog response predates two launches", async () => {
     const workspace = "/project";
     const info = (sessionId: string) => ({ sessionId, cwd: workspace });
-    const first = [info("supervisor"), info("worker-1")];
+    const first = [info("first"), info("worker-1")];
     const tabs = createSessionTabsState();
-    tabs.setSessionTabIds(new Map([[workspace, ["supervisor"]]]));
+    tabs.setSessionTabIds(new Map([[workspace, ["first"]]]));
     let resolveAuthoritative!: (response: { sessions: ReturnType<typeof info>[] }) => void;
     const authoritative = new Promise<{ sessions: ReturnType<typeof info>[] }>((resolve) => { resolveAuthoritative = resolve; });
     const listSessions = vi.fn()
       .mockResolvedValueOnce({ sessions: first })
-      .mockResolvedValueOnce({ sessions: [info("supervisor")] })
+      .mockResolvedValueOnce({ sessions: [info("first")] })
       .mockReturnValueOnce(authoritative);
     const client = { listSessions } as unknown as AcpClient;
     const catalog = createSessionCatalog({ client: () => client, workspace: () => workspace, tabs, reportError: vi.fn() });
@@ -72,7 +72,7 @@ describe("session tabs state persistence", () => {
     resolveAuthoritative({ sessions: first });
     await refresh;
 
-    const expected = ["supervisor", "worker-1", "worker-2", "worker-3"];
+    const expected = ["first", "worker-1", "worker-2", "worker-3"];
     expect(tabs.sessionTabsForProject(workspace)).toEqual(expected);
     expect(buildTabSessions(catalog.sessions, tabs.restoredIds, tabs.locallyOpenedIds, tabs.closedIds, "worker-3")
       .map(s => s.sessionId)).toEqual(expected);

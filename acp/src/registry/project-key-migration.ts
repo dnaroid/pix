@@ -1,12 +1,13 @@
+import { commitLibraryPaths } from "./library/writer.js";
+import { openRegistryLibrary } from "./library/open.js";
 import { promises as fs } from "node:fs";
 import { dirname, join } from "node:path";
 import type { RegistryContext, RegistryExecutor } from "./context.js";
 import { loadRuntimeConfig, saveProjectKeyConfig } from "./config.js";
-import { ensureRegistryCache, projectArtifactRevision, resourceRevision, runGit } from "./git.js";
+import { projectArtifactRevision, resolveProjectKey, resourceRevision, runGit } from "./git.js";
 import { REGISTRY_PROJECTS_DIR, type RegistryRuntime } from "./model.js";
 import { pathExists, projectKeyFromGitRemote, validateName } from "./paths.js";
 import { readProvenance, writeProvenance } from "./provenance.js";
-import { resolveProjectKey } from "./git.js";
 
 /** Keys under which this project's current publications are tracked, for the active remote/branch. */
 async function trackedKeys(ctx: RegistryContext, runtime: RegistryRuntime): Promise<{ keys: Set<string>; provenance: Awaited<ReturnType<typeof readProvenance>> }> {
@@ -41,7 +42,7 @@ export async function keepProjectKey(ctx: RegistryContext): Promise<void> {
 /** Move published project state to the key derived from Git origin; the caller holds the cache lock. */
 export async function migrateProjectKey(executor: RegistryExecutor, ctx: RegistryContext): Promise<void> {
 	const runtime = loadRuntimeConfig(ctx.cwd);
-	await ensureRegistryCache(executor, runtime);
+	await openRegistryLibrary(executor, runtime, { fetch: true });
 	const origin = (await runGit(executor, ctx.cwd, ["remote", "get-url", "origin"], { allowFailure: true })).stdout.trim();
 	const target = projectKeyFromGitRemote(origin);
 	if (!target) throw new Error("Git origin is not configured; there is no key to migrate to.");
@@ -50,21 +51,16 @@ export async function migrateProjectKey(executor: RegistryExecutor, ctx: Registr
 	const previous = singleKey(keys);
 	if (previous === target) throw new Error("Project state already uses the Git origin key.");
 
-	const oldDir = join(runtime.cacheDir, REGISTRY_PROJECTS_DIR, previous);
-	const newDir = join(runtime.cacheDir, REGISTRY_PROJECTS_DIR, target);
+	const oldDir = join(runtime.libraryDir, REGISTRY_PROJECTS_DIR, previous);
+	const newDir = join(runtime.libraryDir, REGISTRY_PROJECTS_DIR, target);
 	if (!await pathExists(oldDir)) throw new Error(`Registry has no state under ${previous}.`);
 	if (await pathExists(newDir)) throw new Error(`Registry already has state under ${target}; resolve it before migrating.`);
 	await fs.mkdir(dirname(newDir), { recursive: true });
 	await fs.rename(oldDir, newDir);
 	const oldRel = `${REGISTRY_PROJECTS_DIR}/${previous}`;
 	const newRel = `${REGISTRY_PROJECTS_DIR}/${target}`;
-	await runGit(executor, runtime.cacheDir, ["add", "-A", "--", oldRel, newRel]);
-	await runGit(executor, runtime.cacheDir, ["commit", "-m", `Migrate project key ${previous} to ${target}`, "--", oldRel, newRel]);
-	try {
-		await runGit(executor, runtime.cacheDir, ["push", "-u", "origin", runtime.branch], { timeout: 180_000 });
-	} catch (error) {
-		throw new Error(`Migration commit was created in the disposable cache but push failed; local .pi state is unchanged. ${error instanceof Error ? error.message : String(error)}`);
-	}
+	await runGit(executor, runtime.libraryDir, ["add", "-A", "--", oldRel, newRel]);
+	await commitLibraryPaths(executor, runtime, [oldRel, newRel], `Migrate project key ${previous} to ${target}`);
 
 	// Registry content is identical, so hashes stay; only key and revision change.
 	const scoped: RegistryRuntime = { ...runtime, publicationScope: "project", projectKey: target };

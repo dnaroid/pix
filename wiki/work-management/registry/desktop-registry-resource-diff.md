@@ -45,8 +45,8 @@ writes.
 Diff requests identify one validated resource type and name within a workspace;
 the backend resolves only that resource's known local and registry paths.
 Traversal rejects links and unsupported filesystem entries rather than
-following them. The registry cache checkout stays byte-faithful on every
-platform: the cache repository pins `core.autocrlf=false` so platform git
+following them. The registry library checkout stays byte-faithful on every
+platform: the library repository pins `core.autocrlf=false` so platform git
 configuration cannot smudge line endings into the old-side text. Diff text has
 per-file and aggregate byte and render-line budgets; exceeding them produces
 notices instead of text. These budgets do not cap the number of file entries or

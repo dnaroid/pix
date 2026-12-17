@@ -12,9 +12,6 @@
   import SelectionAssistPopover from "./components/SelectionAssistPopover.svelte";
   import { createSessionRename } from "./app/session-rename.svelte";
   import SessionRenameDialog from "./components/SessionRenameDialog.svelte";
-  import SupervisorMandateDialog from "./components/SupervisorMandateDialog.svelte";
-  import { createSupervisorMandate } from "./app/supervisor-mandate.svelte";
-  import { sessionIsSupervisor } from "./lib/session-tabs";
   import type { DesktopShortcutPlatform } from "./lib/desktop-commands";
   import type { Attachment } from "./lib/attachments";
   import DesktopTitlebar from "./components/DesktopTitlebar.svelte";
@@ -55,9 +52,6 @@
   import { createDesktopWorkbenchGitServices } from "./app/desktop-workbench-git-services";
   import { createDesktopModelServices } from "./app/desktop-model-services";
   import { createDesktopCommandServices } from "./app/desktop-command-services";
-  import { createSupervisorHandover, createSupervisorSessionAction, createSupervisorTabAutoClose, handleSupervisorMenu, listenSupervisorMenu } from "./app/supervisor-session";
-  import { SUPERVISOR_QUESTION_RESOLVED_CHANNEL } from "../../acp/src/acp/supervisor-contract";
-  import { SUPERVISOR_SETUP_CONFIRMATION_CANCELLED, SUPERVISOR_SETUP_SAVED } from "../../acp/src/acp/supervisor-setup-contract";
   import { createDesktopInteractionServices } from "./app/desktop-interaction-services.svelte";
   import { createDesktopPresentationState } from "./app/desktop-presentation-state.svelte";
   import { createDesktopRootEffects } from "./app/desktop-root-effects.svelte";
@@ -162,8 +156,6 @@
   const scrollToTranscriptEntry = transcriptScroll.scrollToEntry;
 
   const connection = createDesktopConnectionServices({
-    onSupervisorStart: (request, signal) => projectActionServices.startFromSupervisor(request, signal),
-    onSupervisorCloseTab: (request) => supervisorTabAutoClose(request),
     workspace: () => workspace,
     onSessionCatalogChanged: (cwd) => sessionServices.catalog.nativeCatalogChanged(cwd),
     sessionCoordinator: () => sessionCoordinator,
@@ -171,26 +163,6 @@
     workspaceSessionStartup: () => workspaceSessionStartup,
     onForkReady: (notification) => { void backgroundFork.handleReady(notification); },
     requestElicitation: (request) => requestElicitation(request),
-    onSessionState: ({ sessionId, channel, data }) => {
-      if (channel === SUPERVISOR_SETUP_CONFIRMATION_CANCELLED) {
-        if (data && typeof data === "object" && "elicitationId" in data && typeof data.elicitationId === "string") {
-          elicitationStore.dismissForm(sessionId, data.elicitationId);
-        }
-        return true;
-      }
-      if (channel === SUPERVISOR_SETUP_SAVED) {
-        if (data && typeof data === "object" && "cwd" in data && data.cwd === workspace && "section" in data) {
-          if (data.section === "launch") workspaceSidebar?.refreshLaunchCommands();
-          if (data.section === "registry") void projectServices.registry.refresh({ background: true });
-        }
-        return true;
-      }
-      if (channel !== SUPERVISOR_QUESTION_RESOLVED_CHANNEL) return false;
-      if (data && typeof data === "object" && "questionId" in data && typeof data.questionId === "string") {
-        elicitationStore.resolveSupervisorQuestion(sessionId, data.questionId);
-      }
-      return true;
-    },
     setErrorMessage: errors.set,
     reportError,
     recordDiagnostic: diagnosticLogger.record,
@@ -567,20 +539,9 @@
     conversation: conversationServices,
     focusComposer: () => promptComposer?.focus(),
     setPromptText: (text) => promptText = text,
-    openSupervisor: (fresh) => supervisorSession.open(fresh),
   });
   const desktopCommands = commandServices.controller;
   // Callbacks run after initialization; the session tab controller is created below.
-  const supervisorSession = createSupervisorSessionAction({
-    client: () => client,
-    workspace: () => workspace,
-    refreshSessions: () => sessionCatalog.refresh(),
-    loadSession: (sessionId) => sessionTabController.loadSession(sessionId),
-    activateTab: (sessionId) => { activeWorkbenchTabId = workbenchSessionTabId(sessionId); },
-    replaceRetiredTab: (previousId, sessionId) => sessionTabController.replaceRetiredSupervisorTab(previousId, sessionId),
-    reportError,
-  });
-
   const interactionServices = createDesktopInteractionServices({
     workspace: () => workspace,
     state: activeSessionState,
@@ -638,12 +599,6 @@
   });
   const draftSession = sessionTransitions.draft;
   const sessionTabController = sessionTransitions.sessionTabs;
-  const supervisorTabAutoClose = createSupervisorTabAutoClose({
-    workspace: () => workspace,
-    isTabOpen: (id) => tabSessions.some((session) => session.sessionId === id),
-    isBusy: (id) => promptRuntime.isRunning(id),
-    closeTab: (id) => sessionTabController.closeSessionTab(id),
-  });
   const draftSessionTabOpen = $derived(draftSession.open);
   const draftSessionTabActive = $derived(draftSession.active);
   const draftSessionTabTouched = $derived(draftSession.touched);
@@ -703,10 +658,6 @@
   const taskActionId = $derived(projectActions.actionId);
 
   const promptActionServices = createDesktopPromptActionServices({
-    supervisor: {
-      isActive: () => supervisorSessionVisible,
-      openFresh: () => supervisorSession.open(true),
-    },
     handoffAllowed: () => status === "ready" && !activePendingElicitation,
     retargetSessionAnchors: (sourceId, targetId) => workbenchController.retargetSessionAnchors(sourceId, targetId),
     submitMessageEdit: () => messageEdit.submit(),
@@ -977,8 +928,7 @@
       client,
       workspace,
       blocked: operationRunning || projectServices.registry.actionId !== null
-        || projectServices.registry.backgroundSyncState.phase === "syncing"
-        || projectServices.registry.resourceAutoPushState.phase === "syncing",
+        || projectServices.registry.backgroundSyncState.phase === "syncing",
     }),
     // Startup load is background work: failures are logged, not toasted.
     refreshRegistry: () => void projectServices.registry.refresh({ background: true }),
@@ -1019,7 +969,6 @@
     changingConfig: () => changingConfig,
     displayedConfigOptions: () => displayedConfigOptions,
     reconnect,
-    openSupervisor: () => void handleSupervisorMenu(desktopCommands, (message) => toasts.info(message)).catch(reportError),
     state: activeSessionState,
     errors,
     sessions: sessionServices,
@@ -1066,49 +1015,6 @@
     reportError,
   });
   $effect(() => sessionRename.reconcile());
-  const supervisorHandover = createSupervisorHandover({
-    client: () => client,
-    workspace: () => workspace,
-    sessions: () => sessionCatalog.sessions,
-    refreshSessions: sessionCatalog.refresh,
-    reportError,
-  });
-  const sessionSupervisionBar = $derived.by(() => {
-    const sessionId = activeSessionId;
-    if (activeWorkbenchTab?.kind !== "session" || !sessionId) return null;
-    const supervision = supervisorHandover.supervision(sessionId);
-    // Ordinary sessions get no header; handover stays in the context menu.
-    return supervision?.mode ? {
-      supervision,
-      onSetSupervised: (supervised: boolean) => void supervisorHandover.setSupervised(sessionId, supervised),
-    } : null;
-  });
-  onDestroy(sessionRename.cancel);
-  const supervisorMandate = createSupervisorMandate({
-    client: () => client,
-    workspace: () => workspace,
-    reportError,
-    reportWarning: (error) => diagnosticLogger.warn("frontend:supervisor-mandate", error),
-  });
-  const supervisorSessionVisible = $derived(activeWorkbenchTab?.kind === "session" && !!activeSessionId
-    && sessions.some((session) => session.sessionId === activeSessionId && sessionIsSupervisor(session)));
-  // Counters change without catalog events: poll only while the supervisor is on screen.
-  $effect(() => {
-    if (!supervisorSessionVisible || !client || !workspace) return;
-    return untrack(() => supervisorMandate.watch());
-  });
-  $effect(() => supervisorMandate.reconcile());
-  onDestroy(supervisorMandate.closeEditor);
-  const supervisorMandateBar = $derived(supervisorSessionVisible ? {
-    mandate: supervisorMandate.mandate,
-    runtimeReady: activeSessionRuntimeReady,
-    runtimeLoading: !!activeSessionId && sessionServices.runtime.isLoading(activeSessionId),
-    saving: supervisorMandate.saving,
-    onSetUp: () => supervisorMandate.openEditor(true),
-    onEdit: () => supervisorMandate.openEditor(),
-    onPause: (paused: boolean) => void supervisorMandate.update({ paused }),
-  } : null);
-
   const selectionAssist = createSelectionAssistStore({ client: () => client, workspace: () => workspace, report: (error, label) => diagnosticLogger.warn(label ?? "frontend:selection-assist", error) });
   $effect(() => { void workspace; return () => selectionAssist.close(); });
   onDestroy(selectionAssist.close);
@@ -1118,16 +1024,10 @@
     sessionActions: {
       canRename: sessionRename.canRename,
       open: sessionRename.open,
-      supervision: supervisorHandover.supervision,
-      setSupervised: supervisorHandover.setSupervised,
     },
     revealProjectEntry: async (path) => { await workspaceSidebar?.revealProjectEntry(path); },
   }));
   onMount(desktopLifecycle.start);
-  onMount(() => listenSupervisorMenu(
-    () => void handleSupervisorMenu(desktopCommands, (message) => toasts.info(message)).catch(reportError),
-    (error) => diagnosticLogger.warn("frontend:supervisor-menu", error),
-  ));
   onMount(diagnosticLogger.start);
   onMount(() => toasts.setReporter(diagnosticLogger.report));
   onMount(() => startThemePreference((error) => diagnosticLogger.warn("frontend:theme-preference", error)));
@@ -1195,8 +1095,6 @@
     <div class="flex min-h-0 min-w-0 flex-1" data-btw-workspace>
     <DesktopWorkbenchSurface
       {...workbenchViewModel.props}
-      supervisorMandate={supervisorMandateBar}
-      sessionSupervision={sessionSupervisionBar}
       bind:transcriptPane
       bind:transcriptContent
       bind:promptComposer
@@ -1239,11 +1137,6 @@
   {/key}
 {/if}
 <DeleteConfirmationHost />
-{#if supervisorMandate.editor && supervisorMandate.mandate}
-  <SupervisorMandateDialog mandate={supervisorMandate.mandate} enable={supervisorMandate.editor.enable}
-    saving={supervisorMandate.saving} onsave={(draft) => void supervisorMandate.save(draft)}
-    oncancel={supervisorMandate.closeEditor} {reportError} />
-{/if}
 {#if sessionRename.request}
   <SessionRenameDialog title={sessionRename.request.title} saving={sessionRename.saving}
     onconfirm={(name) => void sessionRename.submit(name)} oncancel={sessionRename.cancel} {reportError} />

@@ -11,14 +11,10 @@ import type { AcpExit, ForkReadyNotification } from "../lib/acp-client-types";
 import { TauriAcpTransport } from "../lib/tauri-transport";
 import { emitUsageStatsChanged } from "../lib/usage-stats-events";
 import type { DesktopDiagnosticEvent } from "../lib/diagnostic-logging";
-import type { SupervisorStartRequest, SupervisorStartResponse } from "../../../acp/src/acp/supervisor-contract";
-import type { SupervisorCloseTabRequest, SupervisorCloseTabResponse } from "../../../acp/src/acp/supervisor-contract";
 
 export type ConnectionStatus = "starting" | "ready" | "error" | "stopped";
 
 type ConnectionStoreOptions = {
-  onSupervisorStart?: (request: SupervisorStartRequest, signal: AbortSignal) => Promise<SupervisorStartResponse>;
-  onSupervisorCloseTab?: (request: SupervisorCloseTabRequest) => Promise<SupervisorCloseTabResponse>;
   workspace: () => string;
   onSessionUpdate: (notification: SessionNotification) => void;
   onSessionCatalogChanged?: (cwd: string) => void;
@@ -95,14 +91,6 @@ export function createConnectionStore(options: ConnectionStoreOptions) {
     options.setErrorMessage(null);
     const transport = new TauriAcpTransport();
     const next: AcpClient = new AcpClient(transport, {
-      onSupervisorStart: async (request, signal) => {
-        if (client !== next || !options.onSupervisorStart) throw new Error("Supervisor launch connection is unavailable");
-        return options.onSupervisorStart(request, signal);
-      },
-      onSupervisorCloseTab: async (request) => {
-        if (client !== next || !options.onSupervisorCloseTab) throw new Error("Supervisor close-tab connection is unavailable");
-        return options.onSupervisorCloseTab(request);
-      },
       onSessionUpdate: (notification) => {
         if (client === next) options.onSessionUpdate(notification);
       },

@@ -6,8 +6,8 @@ import { promises as fs, type Dirent } from "node:fs";
 import { join } from "node:path";
 
 export async function assertPublicationDirectories(runtime: RegistryRuntime): Promise<void> {
-	const roots = [runtime.cacheDir];
-	if (runtime.projectKey) roots.push(join(runtime.cacheDir, "projects"), join(runtime.cacheDir, "projects", runtime.projectKey));
+	const roots = [runtime.libraryDir];
+	if (runtime.projectKey) roots.push(join(runtime.libraryDir, "projects"), join(runtime.libraryDir, "projects", runtime.projectKey));
 	for (const root of [...roots, ...roots.flatMap((dir) => [join(dir, "skills"), join(dir, "agents")])]) {
 		try {
 			const stat = await fs.lstat(root);
@@ -21,7 +21,7 @@ export async function assertPublicationDirectories(runtime: RegistryRuntime): Pr
 /** Global publication must not shadow any project's same-named definition. */
 export async function assertOtherProjectsAbsent(runtime: RegistryRuntime, type: ResourceType, name: string): Promise<void> {
 	let projects: Dirent[];
-	try { projects = await fs.readdir(join(runtime.cacheDir, "projects"), { withFileTypes: true }); }
+	try { projects = await fs.readdir(join(runtime.libraryDir, "projects"), { withFileTypes: true }); }
 	catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
 		throw error;
@@ -35,7 +35,7 @@ export async function assertOtherProjectsAbsent(runtime: RegistryRuntime, type: 
 		validateName(projectKey);
 		const other: RegistryRuntime = { ...runtime, projectKey, publicationScope: "project" };
 		await assertPublicationDirectories(other);
-		const file = registryResourcePath(runtime.cacheDir, type, name, other);
+		const file = registryResourcePath(runtime.libraryDir, type, name, other);
 		const companion = type === "agent" ? file.slice(0, -3) : undefined;
 		if (await pathExists(file) || (companion && await pathExists(companion))) {
 			throw new Error(`Publication name collision: ${type} "${name}" already exists in another Project scope. Neither copy was overwritten.`);
@@ -58,8 +58,8 @@ export async function selectPublicationRuntime(
 	const global: RegistryRuntime = { ...runtime, publicationScope: "global", ...(projectKey ? { projectKey } : {}) };
 	await assertPublicationDirectories(global);
 	const scoped: RegistryRuntime = { ...runtime, publicationScope: "project", ...(projectKey ? { projectKey } : {}) };
-	const globalExists = await pathExists(registryResourcePath(runtime.cacheDir, type, name, global));
-	const projectExists = Boolean(projectKey) && await pathExists(registryResourcePath(runtime.cacheDir, type, name, scoped));
+	const globalExists = await pathExists(registryResourcePath(runtime.libraryDir, type, name, global));
+	const projectExists = Boolean(projectKey) && await pathExists(registryResourcePath(runtime.libraryDir, type, name, scoped));
 	if (globalExists && projectExists) throw new Error(`Publication name collision: ${type} "${name}" exists in both Global and Project scopes. Resolve the collision without overwriting either copy.`);
 	if (!globalExists && !projectExists && newPublicationScope === "project") {
 		if (!projectKey) throw new Error("Project publication requires a project key. Set a key in Registry; Git is optional.");

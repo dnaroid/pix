@@ -1,9 +1,10 @@
+import { openRegistryLibrary } from "./library/open.js";
 import { RegistryExecutor } from "./context.js";
 import { ProjectContext, hasTrackableFiles, pathExists, projectArtifactDisplayName, projectArtifactLocalPath, projectArtifactRegistryPath, projectCwd, resourceKey } from "./paths.js";
 import { PROJECT_DIR, ProjectArtifact, ProjectArtifactStatus, ProjectScope, ProjectStatusBundle, RegistryRuntime, RegistryStatus, RegistryStatusKind, RegistryUiAction, RegistryUiItem, RegistryUiSnapshot } from "./model.js";
 import { hashResource, scanProject, scanRegistry } from "./resource-files.js";
 import { readProvenance } from "./provenance.js";
-import { ensureRegistryCache, projectArtifactRevision, resolveProjectKey, resourceRevision } from "./git.js";
+import { projectArtifactRevision, resolveProjectKey, resourceRevision } from "./git.js";
 import { hashProjectArtifactLocal } from "./task-bundle.js";
 import { loadRegistryConfig } from "./config-reader.js";
 import { loadRuntimeConfig } from "./config.js";
@@ -119,7 +120,7 @@ export async function collectProjectStatuses(
 	const statuses: ProjectArtifactStatus[] = [];
 	for (const artifact of ["tasks", "plans", "workspace"] as const) {
 		const localPath = projectArtifactLocalPath(cwd, artifact);
-		const remotePath = projectArtifactRegistryPath(runtime.cacheDir, projectKey, artifact);
+		const remotePath = projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact);
 		const [localPathExists, remoteExists] = await Promise.all([
 			artifact === "tasks" ? localTasksExist(cwd) : pathExists(localPath),
 			pathExists(remotePath),
@@ -325,6 +326,7 @@ export async function collectRegistryUiSnapshot(
 	executor: RegistryExecutor,
 	project: ProjectContext,
 	error?: string,
+	options: { fetch?: boolean } = {},
 ): Promise<RegistryUiSnapshot> {
 	const cwd = projectCwd(project);
 	const config = loadRegistryConfig(cwd);
@@ -341,7 +343,8 @@ export async function collectRegistryUiSnapshot(
 		};
 	}
 	const runtime = loadRuntimeConfig(cwd);
-	await ensureRegistryCache(executor, runtime);
+	// Only an explicit Refresh goes to the network; other snapshots read the library.
+	await openRegistryLibrary(executor, runtime, options);
 	const [statuses, projectStatus] = await Promise.all([
 		collectStatuses(executor, cwd, runtime),
 		collectProjectStatuses(executor, cwd, runtime),

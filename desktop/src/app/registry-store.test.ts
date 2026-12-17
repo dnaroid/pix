@@ -250,18 +250,15 @@ describe("manual bulk project resource sync", () => {
     f.store.reset();
   });
 
-  it("queues manual sync behind automatic resource publication", async () => {
+  it("queues manual sync behind automatic project sync", async () => {
     vi.useFakeTimers();
     let finish!: (value: unknown) => void;
     const registryAction = vi.fn().mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
       .mockImplementation(async () => f.snapshot);
     const f = syncFixture(registryAction);
-    f.publish({ ...f.snapshot, items: [{
-      id: "skill:draft", type: "skill", name: "draft", status: "local-changes", statusLabel: "Local changes",
-      icon: "!", local: true, remote: true, publicationScope: "project", actions: ["push"],
-    }] });
+    f.store.scheduleProjectSync("tasks");
     await vi.advanceTimersByTimeAsync(900);
-    expect(f.store.resourceAutoPushState.phase).toBe("syncing");
+    expect(f.store.backgroundSyncState.phase).toBe("syncing");
     expect(f.store.actionId).toBeNull();
     expect(f.store.activity).toContain("background");
     const pending = f.store.runAction({ action: "push-project-resources" }, "push-project-resources");
@@ -278,7 +275,7 @@ describe("manual bulk project resource sync", () => {
 });
 
 describe("automatic project sync recovery", () => {
-  it("coalesces dirty workspace state and Local-only project resources on snapshot ingestion", async () => {
+  it("syncs dirty workspace state but never publishes Local-only skills on snapshot ingestion", async () => {
     vi.useFakeTimers();
     const registryAction = vi.fn(async () => fixture.snapshot);
     const fixture = syncFixture(registryAction);
@@ -290,7 +287,7 @@ describe("automatic project sync recovery", () => {
     await vi.advanceTimersByTimeAsync(899);
     expect(registryAction).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(registryAction).toHaveBeenCalledExactlyOnceWith("/project", { action: "sync-project", scope: "project" });
+    expect(registryAction).toHaveBeenCalledExactlyOnceWith("/project", { action: "sync-project", scope: "workspace" });
     fixture.store.reset();
   });
 
@@ -345,7 +342,7 @@ describe("automatic project sync recovery", () => {
     fixture.store.reset();
   });
 
-  it("auto-pushes a project-scope skill with local changes without a manual Push", async () => {
+  it("does not auto-push a project-scope skill with local changes", async () => {
     vi.useFakeTimers();
     const registryAction = vi.fn(async () => fixture.snapshot);
     const fixture = syncFixture(registryAction);
@@ -354,9 +351,8 @@ describe("automatic project sync recovery", () => {
       icon: "!", local: true, remote: true, publicationScope: "project", actions: ["push"],
     };
     fixture.publish({ ...fixture.snapshot, items: [item] });
-    await vi.advanceTimersByTimeAsync(900);
-    expect(registryAction).toHaveBeenCalledExactlyOnceWith("/project", { action: "push", type: "skill", name: "pdf" });
-    expect(fixture.store.resourceAutoPushState.phase).toBe("idle");
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(registryAction).not.toHaveBeenCalled();
     fixture.store.reset();
   });
 
@@ -410,7 +406,6 @@ describe("automatic project sync recovery", () => {
     fixture.publish({ ...fixture.snapshot, items: [item] });
     await vi.advanceTimersByTimeAsync(3000);
     expect(registryAction).not.toHaveBeenCalled();
-    expect(fixture.store.resourceAutoPushState.phase).toBe("idle");
     fixture.store.reset();
   });
 });

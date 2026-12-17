@@ -154,18 +154,17 @@ describe("native session catalog updates", () => {
     });
 
     const launchRefresh = f.catalog.refresh();
-    expect(tabs()[0]?.supervised).toBeUndefined();
     f.catalog.nativeCatalogChanged("/workspace");
     expect(f.client.listSessions).toHaveBeenCalledTimes(1);
     stale.resolve(result("worker"));
     await launchRefresh;
     expect(f.client.listSessions).toHaveBeenCalledTimes(2);
-    expect(tabs()[0]?.supervised).toBeUndefined();
 
     fresh.resolve({ sessions: [{ ...result("worker").sessions[0]!, _meta: { "pix.supervisorManaged": "managed" } }] });
     await f.catalog.refresh(); // Join the follow-up already started by invalidation.
     expect(f.client.listSessions).toHaveBeenCalledTimes(2);
-    expect(tabs()).toEqual([expect.objectContaining({ sessionId: "worker", running: true, supervised: true })]);
+    expect(tabs()).toEqual([expect.objectContaining({ sessionId: "worker", running: true })]);
+    expect(tabs()[0]).not.toHaveProperty("supervised");
   });
 
   it("keeps a just-created tab whose ACP record is not listed yet, until a list confirms it", async () => {

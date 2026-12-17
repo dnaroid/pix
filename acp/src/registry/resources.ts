@@ -1,9 +1,11 @@
+import { commitLibraryPaths } from "./library/writer.js";
+import { openRegistryLibrary } from "./library/open.js";
 import { RegistryContext, RegistryExecutor, confirmOverwrite, notify } from "./context.js";
 import { RegistryRuntime, ResourceType, SKILL_FILE } from "./model.js";
 import { pathExists, projectResourcePath, registryResourcePath, registryResourceRelativePath, resourceKey, validateName } from "./paths.js";
 import { dirname, join, relative } from "node:path";
 import { agentCompanion, agentCompanionStat, agentGitPaths, assertValidAgentDefinition, copyTree, hashResource, replaceAgent, replaceResource } from "./resource-files.js";
-import { ensureRegistryCache, resourceRevision, runGit } from "./git.js";
+import { resourceRevision, runGit } from "./git.js";
 import { clearResourceProvenance, readProvenance, recordProvenance } from "./provenance.js";
 import { loadRuntimeConfig } from "./config.js";
 import { promises as fs } from "node:fs";
@@ -21,7 +23,7 @@ export async function installResourceWithRuntime(
 	allowOverwrite = true,
 ): Promise<void> {
 	validateName(name);
-	const source = registryResourcePath(runtime.cacheDir, type, name, runtime);
+	const source = registryResourcePath(runtime.libraryDir, type, name, runtime);
 	if (!(await pathExists(source))) throw new Error(`${type} "${name}" does not exist in the registry.`);
 	if (type === "skill" && !(await pathExists(join(source, SKILL_FILE)))) throw new Error(`Registry skill "${name}" is missing ${SKILL_FILE}.`);
 	if (type === "agent") await assertValidAgentDefinition(source, name);
@@ -81,7 +83,7 @@ export async function installResourceWithRuntime(
 
 export async function installResource(executor: RegistryExecutor, ctx: RegistryContext, type: ResourceType, name: string, globalOnly?: AbortSignal): Promise<void> {
 	let runtime = loadRuntimeConfig(ctx.cwd);
-	await ensureRegistryCache(executor, runtime);
+	await openRegistryLibrary(executor, runtime, { fetch: true });
 	runtime = await selectPublicationRuntime(executor, ctx, runtime, type, name);
 	if (globalOnly && runtime.publicationScope !== "global") throw new Error(`Global ${type} "${name}" is no longer available.`);
 	await installResourceWithRuntime(executor, ctx, runtime, type, name, () => Promise.resolve(globalOnly?.throwIfAborted()), !globalOnly);
@@ -104,7 +106,7 @@ export async function updateResourceWithRuntime(
 	if (!samePublication(tracked, runtime)) {
 		throw new Error(`${type} "${name}" was installed from ${tracked.remote} (${tracked.branch}); current registry is ${runtime.remote} (${runtime.branch}).`);
 	}
-	const source = registryResourcePath(runtime.cacheDir, type, name, runtime);
+	const source = registryResourcePath(runtime.libraryDir, type, name, runtime);
 	if (!(await pathExists(source))) throw new Error(`${type} "${name}" was removed from the registry.`);
 	const remoteRevision = await resourceRevision(executor, runtime, type, name);
 	if (!remoteRevision) throw new Error(`Cannot determine registry revision for ${type} "${name}".`);
@@ -131,7 +133,7 @@ export async function updateResourceWithRuntime(
 
 export async function updateResource(executor: RegistryExecutor, ctx: RegistryContext, type: ResourceType, name: string): Promise<"updated" | "current"> {
 	let runtime = loadRuntimeConfig(ctx.cwd);
-	await ensureRegistryCache(executor, runtime);
+	await openRegistryLibrary(executor, runtime, { fetch: true });
 	runtime = await selectPublicationRuntime(executor, ctx, runtime, type, name);
 	return updateResourceWithRuntime(executor, ctx, runtime, type, name);
 }
@@ -148,7 +150,7 @@ export async function pushResourceWithRuntime(
 	if (!(await pathExists(source))) throw new Error(`Project ${type} "${name}" does not exist.`);
 	if (type === "skill" && !(await pathExists(join(source, SKILL_FILE)))) throw new Error(`Project skill "${name}" is missing ${SKILL_FILE}.`);
 	if (type === "agent") await assertValidAgentDefinition(source, name);
-	const destination = registryResourcePath(runtime.cacheDir, type, name, runtime);
+	const destination = registryResourcePath(runtime.libraryDir, type, name, runtime);
 	const provenance = await readProvenance(ctx);
 	const tracked = provenance.resources[resourceKey(type, name)];
 	const remoteExists = await pathExists(destination);
@@ -176,8 +178,8 @@ export async function pushResourceWithRuntime(
 	else await replaceResource(source, destination);
 	const rel = registryResourceRelativePath(type, name, runtime);
 	const paths = type === "agent" ? await agentGitPaths(executor, runtime, name) : [rel];
-	await runGit(executor, runtime.cacheDir, ["add", "-A", "--", ...paths]);
-	const changed = (await runGit(executor, runtime.cacheDir, ["status", "--porcelain", "--", ...paths])).stdout.trim();
+	await runGit(executor, runtime.libraryDir, ["add", "-A", "--", ...paths]);
+	const changed = (await runGit(executor, runtime.libraryDir, ["status", "--porcelain", "--", ...paths])).stdout.trim();
 	if (!changed) {
 		const revision = remoteRevision ?? await resourceRevision(executor, runtime, type, name);
 		if (revision) await recordProvenance(ctx, runtime, type, name, revision, localHash);
@@ -185,20 +187,14 @@ export async function pushResourceWithRuntime(
 	}
 
 	const verb = remoteExists ? "Update" : "Add";
-	await runGit(executor, runtime.cacheDir, ["commit", "-m", `${verb} ${type} ${name}`, "--", ...paths]);
-	try {
-		await runGit(executor, runtime.cacheDir, ["push", "-u", "origin", runtime.branch], { timeout: 180_000 });
-	} catch (error) {
-		throw new Error(`Registry commit was created in the disposable cache but push failed; the project copy is unchanged. ${error instanceof Error ? error.message : String(error)}`);
-	}
-	const revision = (await runGit(executor, runtime.cacheDir, ["rev-parse", "HEAD"])).stdout.trim();
+	const revision = await commitLibraryPaths(executor, runtime, paths, `${verb} ${type} ${name}`);
 	await recordProvenance(ctx, runtime, type, name, revision, localHash);
 	return { changed: true, revision };
 }
 
 export async function pushResource(executor: RegistryExecutor, ctx: RegistryContext, type: ResourceType, name: string): Promise<void> {
 	let runtime = loadRuntimeConfig(ctx.cwd);
-	await ensureRegistryCache(executor, runtime);
+	await openRegistryLibrary(executor, runtime, { fetch: true });
 	runtime = await selectPublicationRuntime(executor, ctx, runtime, type, name, "project");
 	const result = await pushResourceWithRuntime(executor, ctx, runtime, type, name);
 	if (!result.changed) {
@@ -219,7 +215,7 @@ export async function removeResourceWithRuntime(
 	options: { confirm?: boolean } = {},
 ): Promise<string> {
 	validateName(name);
-	const target = registryResourcePath(runtime.cacheDir, type, name, runtime);
+	const target = registryResourcePath(runtime.libraryDir, type, name, runtime);
 	if (!(await pathExists(target))) throw new Error(`Registry ${type} "${name}" does not exist.`);
 	if (options.confirm !== false && ctx.hasUI) {
 		const confirmed = await confirmOverwrite(
@@ -234,21 +230,15 @@ export async function removeResourceWithRuntime(
 	const paths = type === "agent" ? await agentGitPaths(executor, runtime, name) : [rel];
 	await fs.rm(target, { recursive: type === "skill", force: false });
 	if (type === "agent") await fs.rm(agentCompanion(target), { recursive: true, force: true });
-	await runGit(executor, runtime.cacheDir, ["add", "-A", "--", ...paths]);
-	const changed = (await runGit(executor, runtime.cacheDir, ["status", "--porcelain", "--", ...paths])).stdout.trim();
+	await runGit(executor, runtime.libraryDir, ["add", "-A", "--", ...paths]);
+	const changed = (await runGit(executor, runtime.libraryDir, ["status", "--porcelain", "--", ...paths])).stdout.trim();
 	if (!changed) throw new Error(`Registry ${type} "${name}" could not be staged for removal.`);
-	await runGit(executor, runtime.cacheDir, ["commit", "-m", `Remove ${type} ${name}`, "--", ...paths]);
-	try {
-		await runGit(executor, runtime.cacheDir, ["push", "-u", "origin", runtime.branch], { timeout: 180_000 });
-	} catch (error) {
-		throw new Error(`Registry removal commit was created in the disposable cache but push failed; the remote registry is unchanged. ${error instanceof Error ? error.message : String(error)}`);
-	}
-	return (await runGit(executor, runtime.cacheDir, ["rev-parse", "HEAD"])).stdout.trim();
+	return commitLibraryPaths(executor, runtime, paths, `Remove ${type} ${name}`);
 }
 
 export async function removeResource(executor: RegistryExecutor, ctx: RegistryContext, type: ResourceType, name: string): Promise<void> {
 	let runtime = loadRuntimeConfig(ctx.cwd);
-	await ensureRegistryCache(executor, runtime);
+	await openRegistryLibrary(executor, runtime, { fetch: true });
 	runtime = await selectPublicationRuntime(executor, ctx, runtime, type, name);
 	const revision = await removeResourceWithRuntime(executor, ctx, runtime, type, name);
 	notify(ctx, `Removed ${type} "${name}" from ${runtime.remote} (${runtime.branch}) at ${revision.slice(0, 8)}. Project copies were kept.`);
@@ -257,9 +247,9 @@ export async function removeResource(executor: RegistryExecutor, ctx: RegistryCo
 export async function makeResourceLocal(executor: RegistryExecutor, ctx: RegistryContext, type: ResourceType, name: string): Promise<void> {
 	validateName(name);
 	let runtime = loadRuntimeConfig(ctx.cwd);
-	await ensureRegistryCache(executor, runtime);
+	await openRegistryLibrary(executor, runtime, { fetch: true });
 	runtime = await selectPublicationRuntime(executor, ctx, runtime, type, name);
-	if (!(await pathExists(registryResourcePath(runtime.cacheDir, type, name, runtime)))) throw new Error(`${type} "${name}" is not published.`);
+	if (!(await pathExists(registryResourcePath(runtime.libraryDir, type, name, runtime)))) throw new Error(`${type} "${name}" is not published.`);
 	const confirmed = await confirmOverwrite(ctx, "Make resource local", `Unpublish ${type} "${name}" from the shared Git registry? A copy will be kept in this project. Other project copies are unchanged.`);
 	if (!confirmed) throw new Error("Make local cancelled.");
 	// Never remove the last copy: install first if this project has none.

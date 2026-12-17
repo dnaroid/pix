@@ -1,5 +1,4 @@
 import type { ContentBlock } from "@agentclientprotocol/sdk";
-import { SUPERVISOR_DIGEST_ID_PREFIX } from "../../../acp/src/acp/supervisor-contract";
 import type {
   AcpClient,
   PromptFileImage,
@@ -111,16 +110,11 @@ export function createPromptQueueRuntime(options: PromptQueueRuntimeOptions) {
       ) {
         const message = await requestClient.takeAutoMessage(sessionId);
         if (!message) return;
-        const digestId = message.id.startsWith(SUPERVISOR_DIGEST_ID_PREFIX) ? message.id : undefined;
         const blocks = queuedMessageBlocks(message);
-        const requeue = () => digestId
-          ? requestClient.queueMessage(sessionId, blocks, message.displayText, [], digestId)
-          : requestClient.queueMessage(sessionId, blocks, message.displayText);
         if (autoQueueSuppressed(sessionId)) {
           // An explicit send can acquire ownership while this request is in
           // flight. Preserve the removed payload without racing its prompt.
-          if (digestId) await requeue();
-          else await requestClient.deferMessage(sessionId, blocks, message.displayText);
+          await requestClient.deferMessage(sessionId, blocks, message.displayText);
           return;
         }
         const transcriptMessageId = options.appendQueuedMessage(sessionId, message);
@@ -133,7 +127,7 @@ export function createPromptQueueRuntime(options: PromptQueueRuntimeOptions) {
             transcriptMessageId,
           );
         } catch (error) {
-          await requeue().catch(() => undefined);
+          await requestClient.queueMessage(sessionId, blocks, message.displayText).catch(options.reportError);
           throw error;
         }
       }

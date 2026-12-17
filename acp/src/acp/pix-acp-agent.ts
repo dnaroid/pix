@@ -57,54 +57,6 @@ import { PIX_PLAN_LAUNCHES_METHOD, parsePlanLaunchesRequest, type PlanLaunchesRe
 import { PIX_REGISTRY_PROPAGATE_METHOD, parseRegistryPropagateRequest, type RegistryPropagateRequest, type RegistryPropagationReport } from "./registry-propagation-contract.js";
 import { createPlanLaunchesStore, type PlanLaunchesStore } from "./plan-launches-store.js";
 import {
-	PIX_SUPERVISOR_HANDOVER_METHOD,
-	PIX_SUPERVISOR_MANDATE_METHOD,
-	PIX_SUPERVISOR_START_METHOD,
-	PIX_SUPERVISOR_START_CANCEL_METHOD,
-	PIX_SUPERVISOR_CLOSE_TAB_METHOD,
-	SUPERVISOR_WORKER_PREAMBLE,
-	SUPERVISOR_DIGEST_ID_PREFIX,
-	parseSupervisorStartResponse,
-	parseSupervisorCloseTabResponse,
-	type SupervisorCloseTabRequest,
-	type SupervisorCloseTabResponse,
-	type SupervisorStartItem,
-	type SupervisorStartRequest,
-	type SupervisorStartResponse,
-	parseSupervisorMandateRequest,
-	type SupervisorMandateRequest,
-	type SupervisorMandateResponse,
-	PIX_SUPERVISOR_MANAGED_META_KEY,
-	PIX_SUPERVISOR_META_KEY,
-	PIX_SUPERVISOR_OPEN_METHOD,
-	parseSupervisorHandoverRequest,
-	type SupervisorHandoverRequest,
-	type SupervisorHandoverResponse,
-	SUPERVISOR_SESSION_TITLE,
-	SUPERVISOR_QUESTION_RESOLVED_CHANNEL,
-	parseSupervisorOpenRequest,
-	type SupervisorOpenRequest,
-	type SupervisorOpenResponse,
-} from "./supervisor-contract.js";
-import { forwardSupervisorRequest } from "./supervisor-bridge.js";
-import { configureSupervisorProject } from "./supervisor-setup.js";
-import { SUPERVISOR_SETUP_CONFIRMATION_CANCELLED, SUPERVISOR_SETUP_SAVED, SUPERVISOR_SETUP_TIMEOUT_MS, type SupervisorSetupRequest } from "./supervisor-setup-contract.js";
-import { createSupervisorService, readSessionBranchMessages, type SupervisorPendingQuestion, type SupervisorService } from "./supervisor-service.js";
-import { createSupervisorBudget, createSupervisorBudgetUsage } from "./supervisor-budget.js";
-import { createSupervisorActions, type SupervisorActions } from "./supervisor-actions.js";
-import { loadSupervisorWorkerModels } from "./supervisor-worker-models.js";
-import { writeTaskStatus } from "./supervisor-tasks.js";
-import { reconcileSupervisor } from "./supervisor-reconcile.js";
-import type { SessionEvent as SupervisorSessionEvent } from "./session-events.js";
-import { createSupervisorWaker, type SupervisorWaker } from "./supervisor-wake.js";
-import { createSupervisorStore, type SupervisorRegistry, type SupervisorStore } from "./supervisor-store.js";
-import {
-	createSessionEventMonitor,
-	type SessionEventListener,
-	type SessionEventMonitor,
-	type SessionEventObserver,
-} from "./session-events.js";
-import {
 	PROTOCOL_VERSION,
 	RequestError,
 	agent,
@@ -431,13 +383,8 @@ type ClientCaller = {
 	notify(method: typeof PIX_QUEUE_CONSUMED_METHOD, params: DesktopQueueConsumedNotification): Promise<void>;
 	notify(method: typeof PIX_FORK_READY_METHOD, params: DesktopForkReadyNotification): Promise<void>;
 	request(method: "elicitation/create", params: CreateElicitationRequest): Promise<CreateElicitationResponse>;
-	notify(method: typeof PIX_SUPERVISOR_START_CANCEL_METHOD, params: { requestId: string }): Promise<void>;
-	request(method: typeof PIX_SUPERVISOR_START_METHOD, params: SupervisorStartRequest): Promise<SupervisorStartResponse>;
-	request(method: typeof PIX_SUPERVISOR_CLOSE_TAB_METHOD, params: SupervisorCloseTabRequest): Promise<SupervisorCloseTabResponse>;
 };
 
-/** Below the supervisor bridge's 60 s timeout, so the model gets the real reason. */
-const SUPERVISOR_LAUNCH_TIMEOUT_MS = 50_000;
 
 // JSON-RPC server-error range; plain `throw new Error(...)` would surface
 // to the client as an opaque "Internal error".
@@ -459,8 +406,6 @@ type WorkspaceUndoBridgeResult = {
 };
 
 interface ActiveRun {
-	/** No timestamp for synthetic supervisor wakes or non-user runs. */
-	readonly userPromptAt?: number;
 	/** Whether the client requested cancellation before pi reported its reason. */
 	cancelled: boolean;
 	/** Extension slash commands report their result through ctx.ui.notify. */
@@ -511,6 +456,8 @@ interface AgentSessionState {
 	builtinRunning: boolean;
 	bashRunning: boolean;
 	queueSessionPath: string | undefined;
+	queueOwner?: PersistedDesktopQueues["owner"];
+	queueLoad?: Promise<void>;
 	queueRevision: number;
 	steeringQueue: string[];
 	followUpQueue: string[];
@@ -522,9 +469,6 @@ interface AgentSessionState {
 	/** Dialog extension UI requests awaiting an ACP elicitation answer. */
 	readonly pendingDialogIds: Set<string>;
 	readonly pendingQuestionIds: Set<string>;
-	readonly liveQuestions: Map<string, SupervisorPendingQuestion & { rpcId: string; run: ActiveRun | undefined }>;
-	/** Deterministic lifecycle events for the project supervisor (0077). */
-	readonly events: SessionEventObserver;
 	readonly workspaceUndoResults: Map<string, WorkspaceUndoBridgeResult>;
 	contextInventory: ContextInventoryState | undefined;
 	contextInventoryNoticeReason: "reload" | "model_select" | undefined;
@@ -588,8 +532,6 @@ export interface PixAcpAgentOptions {
 	readonly htmlSandboxExtensionPath?: string;
 	/** acp-owned `wiki_conflicts` tool; active only in projects with an initialized Wiki. */
 	readonly wikiConflictsExtensionPath?: string;
-	/** acp-owned `supervisor` tool; loaded only into the project supervisor session on Pix Desktop (0077). */
-	readonly supervisorExtensionPath?: string;
 	/** Agent resource directory override for hermetic draft-catalog tests. */
 	readonly agentDir?: string;
 	readonly logger: Logger;
@@ -625,15 +567,9 @@ export interface PixAcpAgentOptions {
 	readonly documentTranslator?: DocumentTranslator;
 	readonly fileAnnotator?: FileAnnotator;
 	/** Direct workspace Registry backend (overridable for transport tests). */
-	readonly registryService?: Pick<DesktopRegistryService, "action" | "diff"> & Partial<Pick<DesktopRegistryService, "dispose" | "confirmedResource" | "propagate">>;
+	readonly registryService?: Pick<DesktopRegistryService, "action" | "diff"> & Partial<Pick<DesktopRegistryService, "dispose" | "propagate">>;
 	/** ACP-owned plan-launch records (overridable for hermetic tests). */
 	readonly planLaunches?: PlanLaunchesStore;
-	/** Session lifecycle event monitor (overridable for deterministic timer tests). */
-	readonly sessionEvents?: SessionEventMonitor;
-	/** Project supervisor state under `.pi/supervisor/` (overridable for hermetic tests). */
-	readonly supervisorStore?: SupervisorStore;
-	/** Debounce of supervisor wake digests (tests). */
-	readonly supervisorWakeDebounceMs?: number;
 	/** Shared model-usage query (overridable for deterministic concurrency tests). */
 	readonly queryModelUsage?: (state: PiSessionState, options?: { freshOnly?: boolean }) => Promise<ModelUsageRefreshResult>;
 	/**
@@ -744,36 +680,6 @@ export class PixAcpAgent {
 	private readonly copyText: (text: string) => Promise<void>;
 	private readonly registryService: NonNullable<PixAcpAgentOptions["registryService"]>;
 	private readonly planLaunches: PlanLaunchesStore;
-	private readonly sessionEvents: SessionEventMonitor;
-	private readonly supervisorStore: SupervisorStore;
-	private readonly supervisorSetupRequests = new WeakMap<AgentSessionState, Map<string, AbortController>>();
-	private readonly supervisor: SupervisorService;
-	private readonly unsubscribeSupervisorEvents: () => void;
-	private readonly supervisorWaker: SupervisorWaker;
-	private readonly supervisorBudgetUsage = createSupervisorBudgetUsage(async (cwd, ids) =>
-		(await this.sessionMap.list(cwd)).flatMap((record) => {
-			const until = ids.get(record.sessionId);
-			return until !== undefined && !record.subagent ? [[record.piSessionPath, until] as const] : [];
-		}));
-	private readonly supervisorBudget = createSupervisorBudget({
-		usage: this.supervisorBudgetUsage.usage,
-		readHold: (cwd) => this.supervisorStore.readBudgetHold(cwd),
-		writeHold: (cwd, id) => this.supervisorStore.writeBudgetHold(cwd, id),
-		report: (error) => this.options.logger.warn(`supervisor budget state write failed: ${stringifyUnknown(error)}`, { module: "supervisor" }),
-		escalate: async (cwd, detail) => {
-			this.options.logger.warn(`supervisor budget stop: ${cwd} (${detail.used ?? "usage unavailable"} / ${detail.limit} tokens)`, { module: "supervisor" });
-			await this.supervisorStore.appendLedger(cwd, { kind: "budget_exceeded", detail });
-		},
-	});
-	private readonly supervisorActions: SupervisorActions;
-	/** Per-project lock shared by supervisor mutations, user takeover, handover and mandate edits. */
-	private readonly supervisorLocks = new Map<string, Promise<unknown>>();
-	/** Messages the supervisor queued per session (itemId → text): their prompts are not user takeovers. */
-	private readonly supervisorDelivered = new Map<string, Map<string, string>>();
-	/** Serializes `pix/supervisor/open` per project so one click creates one session. */
-	private readonly supervisorOpening = new Map<string, { fresh: boolean; promise: Promise<SupervisorOpenResponse> }>();
-	/** Projects whose registry was reconciled in this ACP lifetime (0077). */
-	private readonly supervisorReconciled = new Set<string>();
 	private disposed = false;
 	private readonly fileMentionIndex = new FileMentionIndex();
 	private readonly retiringForkQueues = new Set<Promise<void>>();
@@ -877,91 +783,8 @@ export class PixAcpAgent {
 		this.loadDesktopQueues = options.loadDesktopQueues ?? ((cwd, sessionPath) => loadDesktopQueues(cwd, sessionPath));
 		this.saveDesktopQueues = options.saveDesktopQueues ?? ((cwd, sessionPath, queues) => saveDesktopQueues(cwd, sessionPath, queues));
 		this.copyText = options.copyText ?? copyTextToClipboard;
-		this.registryService = options.registryService ?? new DesktopRegistryService();
+		this.registryService = options.registryService ?? new DesktopRegistryService(undefined, { librarySync: true });
 		this.planLaunches = options.planLaunches ?? createPlanLaunchesStore();
-		this.sessionEvents = options.sessionEvents ?? createSessionEventMonitor({
-			planFor: async (cwd, sessionId) => (await this.planLaunches.handle({ cwd, action: "list" })).launches[sessionId]?.path,
-			report: (message) => this.options.logger.warn(message, { module: "session.events" }),
-		});
-		this.supervisorStore = options.supervisorStore ?? createSupervisorStore();
-		this.supervisor = createSupervisorService({
-			store: this.supervisorStore,
-			listRecords: (cwd) => this.sessionMap.list(cwd),
-			getRecord: (sessionId) => this.sessionMap.get(sessionId),
-			live: (sessionId) => {
-				const session = this.sessions.get(sessionId);
-				if (!session) return undefined;
-				return {
-					running: session.activeRun !== undefined,
-					pendingQuestions: session.pendingQuestionIds.size,
-					messages: () => session.pi.getMessages(),
-				};
-			},
-			touchedFiles: (sessionId) => this.sessionEvents.touchedFiles(sessionId),
-			questions: (sessionId) => {
-				const session = this.sessions.get(sessionId);
-				return session ? [...session.liveQuestions.values()].filter((question) => this.isLiveQuestion(session, question)) : [];
-			},
-			planFor: async (cwd, sessionId) => (await this.planLaunches.handle({ cwd, action: "list" })).launches[sessionId]?.path,
-			mutate: (cwd, caller, request, current) => this.supervisorActions.handle(cwd, caller, request, current),
-			report: (message) => this.options.logger.warn(message, { module: "supervisor" }),
-		});
-		this.supervisorActions = createSupervisorActions({
-			store: this.supervisorStore,
-			standardWorkerModel: async (cwd) => (await loadSupervisorWorkerModels(cwd,
-				(message) => this.options.logger.warn(message, { module: "supervisor" }))).standard,
-			live: (sessionId) => {
-				const session = this.sessions.get(sessionId);
-				if (!session) return undefined;
-				return {
-					running: session.activeRun !== undefined,
-					pendingQuestions: session.pendingQuestionIds.size,
-					messages: () => session.pi.getMessages(),
-				};
-			},
-			digest: (cwd, caller, sessionId) => this.supervisor.digest(cwd, caller, sessionId),
-			lastStopReason: (sessionId) => this.supervisor.lastStopReason(sessionId),
-			sessionExists: async (cwd, sessionId) => {
-				const record = await this.sessionMap.get(sessionId);
-				return Boolean(record && resolve(record.cwd) === resolve(cwd) && !record.subagent);
-			},
-			runtime: {
-				exclusive: (cwd, operation) => this.supervisorExclusive(cwd, operation),
-				deliver: (sessionId, text) => this.deliverSupervisorMessage(sessionId, text),
-				question: (sessionId, questionId) => {
-					const session = this.sessions.get(sessionId);
-					const question = session?.liveQuestions.get(questionId);
-					return session && question && this.isLiveQuestion(session, question) ? question : undefined;
-				},
-				answerQuestion: (sessionId, questionId, value) => this.answerSupervisorQuestion(sessionId, questionId, value),
-				userPromptAt: (sessionId) => this.sessions.get(sessionId)?.activeRun?.userPromptAt,
-				cancel: (sessionId) => this.cancel(sessionId),
-				launch: (cwd, caller, item, modelRef) => this.launchSupervisorItem(cwd, caller, item, modelRef),
-				registered: (cwd, caller) => {
-					const supervisor = this.sessions.get(caller);
-					if (supervisor) this.notifySupervisorCatalogChanged(supervisor.client, cwd);
-				},
-				writeTaskStatus,
-				// A closed worker's lines leave any still-queued digest.
-				released: (sessionId, cwd) => this.supervisorWaker.forget(cwd, sessionId),
-				autoCloseTab: (cwd, caller, sessionId) => this.closeSupervisorWorkerTab(cwd, caller, sessionId),
-			},
-		});
-		this.supervisorWaker = createSupervisorWaker({
-			debounceMs: options.supervisorWakeDebounceMs,
-			registryFor: (cwd) => this.supervisorRegistry(cwd),
-			paused: async (cwd) => (await this.supervisorStore.readMandate(cwd)).paused,
-			budgetBlocks: async (cwd, registry) => this.supervisorBudget.blocks(cwd, await this.supervisorStore.readMandate(cwd), registry),
-			exclusive: (cwd, operation) => this.supervisorExclusive(cwd, operation),
-			enqueue: (supervisorId, text, replace) => this.enqueueSupervisorDigest(supervisorId, text, replace),
-			rewrite: (supervisorId, itemId, text) => this.rewriteSupervisorDigest(supervisorId, itemId, text),
-			report: (message) => this.options.logger.warn(message, { module: "supervisor" }),
-		});
-		this.unsubscribeSupervisorEvents = this.sessionEvents.subscribe((event) => {
-			this.supervisor.record(event);
-			const cwd = this.sessions.get(event.sessionId)?.cwd;
-			if (cwd && this.clientName === "pix-desktop") this.supervisorWaker.push(cwd, event);
-		});
 		this.completeAutocomplete = options.completeAutocomplete ?? createAutocompleteCompleter({
 			logger: options.logger,
 			loadConfig: this.loadAutocompleteConfig,
@@ -1204,12 +1027,6 @@ export class PixAcpAgent {
 			)
 			.onRequest(PIX_PLAN_LAUNCHES_METHOD, parsePlanLaunchesParams, (ctx) => this.withRequestLogging(PIX_PLAN_LAUNCHES_METHOD, ctx.params, ctx.signal, () => this.planLaunches.handle(ctx.params)),
 			)
-			.onRequest(PIX_SUPERVISOR_OPEN_METHOD, parseSupervisorOpenParams, (ctx) => this.withRequestLogging(PIX_SUPERVISOR_OPEN_METHOD, ctx.params, ctx.signal, () => this.openSupervisor(ctx.params, ctx.client)),
-			)
-			.onRequest(PIX_SUPERVISOR_HANDOVER_METHOD, parseSupervisorHandoverParams, (ctx) => this.withRequestLogging(PIX_SUPERVISOR_HANDOVER_METHOD, ctx.params, ctx.signal, () => this.handOverToSupervisor(ctx.params)),
-			)
-			.onRequest(PIX_SUPERVISOR_MANDATE_METHOD, parseSupervisorMandateParams, (ctx) => this.withRequestLogging(PIX_SUPERVISOR_MANDATE_METHOD, ctx.params, ctx.signal, () => this.supervisorMandate(ctx.params)),
-			)
 			.onRequest(PIX_TAKE_AUTO_MESSAGE_METHOD, parseDesktopSessionRequest, (ctx) => this.withRequestLogging(PIX_TAKE_AUTO_MESSAGE_METHOD, ctx.params, ctx.signal, () => this.desktopTakeAutoMessage(ctx.params)),
 			)
 			.onRequest(PIX_RELOAD_SESSION_METHOD, parseDesktopSessionRequest, (ctx) => this.withRequestLogging(PIX_RELOAD_SESSION_METHOD, ctx.params, ctx.signal, () => this.withSessionLifecycle(ctx.params.sessionId, () => this.reloadSession(ctx.params, ctx.client))),
@@ -1257,7 +1074,6 @@ export class PixAcpAgent {
 		this.fileMentionIndex.dispose();
 		this.backgroundSearchSessions.dispose();
 		this.disposed = true;
-		for (const session of this.sessions.values()) this.abortSupervisorSetup(session);
 		// First: abort registry Git/lock waits so the shared checkout lock is
 		// released before the host's exit deadline can SIGKILL this process.
 		const registryDisposed = this.registryService.dispose?.();
@@ -1272,27 +1088,12 @@ export class PixAcpAgent {
 		await Promise.allSettled([...this.pendingSpawns]);
 		await Promise.allSettled([...this.sessionLifecycle.values()]);
 		await Promise.all([...this.sessions.values()].map((session) => this.teardownSession(session)));
-		this.unsubscribeSupervisorEvents();
-		this.supervisorWaker.dispose();
-		this.supervisorBudget.dispose();
-		this.supervisorBudgetUsage.dispose();
-		this.sessionEvents.dispose();
 		await Promise.all([...this.retiringForkQueues]);
 		await registryDisposed;
 	}
 
 	getSession(sessionId: string): AgentSessionState | undefined {
 		return this.sessions.get(sessionId);
-	}
-
-	/** In-process lifecycle events of all sessions (project supervisor, 0077). */
-	subscribeSessionEvents(listener: SessionEventListener): () => void {
-		return this.sessionEvents.subscribe(listener);
-	}
-
-	/** Files a session changed through successful write/edit tool calls. */
-	sessionTouchedFiles(sessionId: string): readonly string[] {
-		return this.sessionEvents.touchedFiles(sessionId);
 	}
 
 	/** Number of registered sessions (used by tests). */
@@ -1413,26 +1214,14 @@ export class PixAcpAgent {
 	 * Bridge direct workspace Registry dialogs to Desktop elicitation without
 	 * creating or borrowing a conversation/Pi runtime.
 	 */
-	private registryContext(cwd: string, client: ClientCaller, owner?: { sessionId: string; signal: AbortSignal }): RegistryContext {
-		const ask = async (request: RpcExtensionUIRequest, operationSignal?: AbortSignal): Promise<{ value?: string; confirmed?: boolean }> => {
+	private registryContext(cwd: string, client: ClientCaller): RegistryContext {
+		const ask = async (request: RpcExtensionUIRequest, signal?: AbortSignal): Promise<{ value?: string; confirmed?: boolean }> => {
 			const elicitationId = randomUUID();
-			const elicitation = toElicitationRequest(request, { elicitationId, ...(owner ? { sessionId: owner.sessionId } : {}) });
+			const elicitation = toElicitationRequest(request, { elicitationId });
 			if (!elicitation || this.clientCapabilities?.elicitation?.form == null) return {};
-			const signal = operationSignal ?? owner?.signal;
-			let abort: (() => void) | undefined;
 			try {
 				signal?.throwIfAborted();
-				const pending = client.request("elicitation/create", elicitation);
-				const answer = owner && signal ? await Promise.race([pending, new Promise<never>((_, reject) => {
-					abort = () => {
-						void client.notify(PIX_SESSION_STATE_METHOD, { sessionId: owner.sessionId,
-							channel: SUPERVISOR_SETUP_CONFIRMATION_CANCELLED, data: { elicitationId } })
-							.catch(() => this.options.logger.warn("Supervisor confirmation dismissal could not be delivered", { module: "supervisor" }));
-						reject(signal.reason);
-					};
-					signal.addEventListener("abort", abort, { once: true });
-					if (signal.aborted) abort();
-				})]) : await pending;
+				const answer = await client.request("elicitation/create", elicitation);
 				signal?.throwIfAborted();
 				const response = fromElicitationResponse(answer, request);
 				return "value" in response ? { value: response.value } : "confirmed" in response ? { confirmed: response.confirmed } : {};
@@ -1441,7 +1230,7 @@ export class PixAcpAgent {
 				if (signal?.aborted) throw error;
 				this.options.logger.warn(`registry elicitation failed: ${stringifyUnknown(error)}`);
 				return {};
-			} finally { if (abort) signal?.removeEventListener("abort", abort); }
+			}
 		};
 		return {
 			cwd, hasUI: this.clientCapabilities?.elicitation?.form != null,
@@ -1452,36 +1241,6 @@ export class PixAcpAgent {
 				notify: (message, type) => { if (type === "error" || type === "warning") this.options.logger.warn(message); },
 			},
 		};
-	}
-
-	private async supervisorSetup(session: AgentSessionState, requestId: string, request: SupervisorSetupRequest): Promise<unknown> {
-		const run = session.activeRun;
-		const current = () => !this.disposed && this.sessions.get(session.acpSessionId) === session &&
-			run !== undefined && session.activeRun === run && !run.cancelled;
-		if (this.clientName !== "pix-desktop" || !current()) throw new Error("Project setup requires an active Pix Desktop supervisor turn");
-		if ((request.op === "launch-add" || request.op === "launch-edit") && run?.userPromptAt === undefined) {
-			throw new Error("Launch Commands can be changed only during a user-prompted supervisor turn");
-		}
-		const requests = this.supervisorSetupRequests.get(session) ?? new Map<string, AbortController>();
-		if (requests.has(requestId)) throw new Error("Duplicate supervisor setup request");
-		this.supervisorSetupRequests.set(session, requests);
-		const controller = new AbortController();
-		requests.set(requestId, controller);
-		const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(SUPERVISOR_SETUP_TIMEOUT_MS)]);
-		try {
-			const result = await configureSupervisorProject({ request, caller: session.acpSessionId,
-				ctx: this.registryContext(session.cwd, session.client, { sessionId: session.acpSessionId, signal }),
-				registry: this.registryService, store: this.supervisorStore, current, signal,
-				exclusive: (operation) => this.supervisorExclusive(session.cwd, operation) });
-			const section = request.op === "launch-add" || request.op === "launch-edit" ? "launch"
-				: request.op === "registry-install" || request.op === "registry-update" ? "registry" : undefined;
-			if (section) void session.client.notify(PIX_SESSION_STATE_METHOD, { sessionId: session.acpSessionId,
-				channel: SUPERVISOR_SETUP_SAVED, data: { cwd: session.cwd, section } })
-				.catch(() => this.options.logger.warn("Supervisor settings refresh could not be delivered", { module: "supervisor" }));
-			return result;
-		} finally {
-			requests.delete(requestId);
-		}
 	}
 
 	private async desktopRegistryAction(
@@ -1697,34 +1456,8 @@ export class PixAcpAgent {
 		await this.assertSessionWritable(params.sessionId);
 		const session = this.requireDesktopSession(params.sessionId);
 		await this.ensureDesktopQueuesLoaded(session);
+		if (params._meta?.["pix.restoreSupervisorDigest"] !== undefined) throw new RequestError(ERROR_INVALID_PARAMS, "Obsolete queue operation");
 		const message = await this.desktopQueuedMessage(params);
-		const restoreId = params._meta?.["pix.restoreSupervisorDigest"];
-		if (typeof restoreId === "string" && restoreId.startsWith(SUPERVISOR_DIGEST_ID_PREFIX) && restoreId.length === SUPERVISOR_DIGEST_ID_PREFIX.length + 36) {
-			// Retry an unconsumed wake as a wake, never as SDK steering.
-			return this.supervisorExclusive(session.cwd, async () => {
-				const registry = await this.supervisorStore.readRegistry(session.cwd);
-				const target = registry.supervisorSessionId === params.sessionId ? session
-					: registry.supervisorSessionId && Object.hasOwn(registry.previousSupervisors ?? {}, params.sessionId)
-						? this.sessions.get(registry.supervisorSessionId) : undefined;
-				if (!target || this.sessions.get(target.acpSessionId) !== target || this.disposed) {
-					throw new RequestError(ERROR_INVALID_PARAMS, "supervisor digest no longer has an active session");
-				}
-				if (!target.autoUserMessages.some((item) => item.id === restoreId)) {
-					const restored = { ...message, id: restoreId };
-					target.autoUserMessages.unshift(restored);
-					try {
-						await this.persistDesktopQueues(target);
-					} catch (error) {
-						const index = target.autoUserMessages.indexOf(restored);
-						if (index >= 0) target.autoUserMessages.splice(index, 1);
-						throw error;
-					}
-					await this.notifyDesktopQueueState(target);
-				}
-				return { disposition: "auto", itemId: restoreId };
-			});
-		}
-		await this.takeOverFromSupervisor(session, message.promptText);
 		if (this.clientName === "pix-desktop" && message.displayText.trim()) {
 			void queueRequestHistoryEntry(message.displayText).catch(() => undefined);
 		}
@@ -1839,6 +1572,7 @@ export class PixAcpAgent {
 				}
 			},
 			persist: () => this.saveDesktopQueues(owner().cwd, owner().queueSessionPath, {
+				...(owner().queueOwner ? { owner: owner().queueOwner! } : {}),
 				auto: owner().autoUserMessages, deferred: owner().deferredUserMessages, fork: owner().forks.messages,
 			}),
 			changed: () => this.notifyDesktopQueueState(owner()),
@@ -1864,21 +1598,6 @@ export class PixAcpAgent {
 		await this.ensureDesktopQueuesLoaded(session);
 		const state = await session.pi.getState();
 		if (session.activeRun || session.builtinRunning || state.isStreaming || state.isCompacting) return {};
-		if (session.autoUserMessages[0]?.id.startsWith(SUPERVISOR_DIGEST_ID_PREFIX)) {
-			return await this.supervisorExclusive(session.cwd, async () => {
-				const registry = await this.supervisorStore.readRegistry(session.cwd);
-				let held = registry.supervisorSessionId !== params.sessionId;
-				if (!held) {
-					const mandate = await this.supervisorStore.readMandate(session.cwd);
-					held = mandate.paused || await this.supervisorBudget.blocks(session.cwd, mandate, registry);
-				}
-				if (this.disposed || this.sessions.get(params.sessionId) !== session || session.activeRun || session.builtinRunning) return {};
-				// The decision applies to the current head, even if an edit/withdrawal changed it.
-				// Holding a digest does not block unrelated queued user messages.
-				const index = held ? session.autoUserMessages.findIndex((item) => !item.id.startsWith(SUPERVISOR_DIGEST_ID_PREFIX)) : 0;
-				return index < 0 ? {} : this.takeAutoMessageAt(session, index);
-			});
-		}
 		return this.takeAutoMessageAt(session, 0);
 	}
 
@@ -1915,6 +1634,7 @@ export class PixAcpAgent {
 			const source = params.source === "auto" ? session.autoUserMessages : session.deferredUserMessages;
 			const candidate = source[params.index];
 			if (!candidate || candidate.displayText !== params.text) throw queueItemMissingError();
+			if (params.action === "send-now") rejectServiceResponse(candidate.promptText);
 			removed = source.splice(params.index, 1)[0]!;
 			try {
 				await this.persistDesktopQueues(session);
@@ -2028,6 +1748,7 @@ export class PixAcpAgent {
 	private async desktopQueuedMessage(params: DesktopQueueSubmitRequest): Promise<DesktopQueuedUserMessage> {
 		const fileImages = desktopPromptFileImages(params as unknown as PromptRequest);
 		const input = await collectPromptInput(params.prompt, fileImages);
+		rejectServiceResponse(input.text);
 		return {
 			id: randomUUID(),
 			promptText: input.text,
@@ -2036,23 +1757,28 @@ export class PixAcpAgent {
 		};
 	}
 
-	private async ensureDesktopQueuesLoaded(session: AgentSessionState): Promise<void> {
+	private ensureDesktopQueuesLoaded(session: AgentSessionState): Promise<void> {
+		return session.queueLoad ??= this.hydrateDesktopQueues(session).finally(() => { delete session.queueLoad; });
+	}
+
+	private async hydrateDesktopQueues(session: AgentSessionState): Promise<void> {
 		const state = await session.pi.getState();
 		const sessionPath = state.sessionFile ? resolve(state.sessionFile) : undefined;
 		if (session.queueSessionPath === sessionPath) return;
 		// A closed owner may still be restoring a consumed fork item after its
 		// worker was invalidated. Do not hydrate a replacement from an interim state.
 		if (sessionPath) await this.retiringForkQueuePaths.get(sessionPath);
-		const persisted = await this.loadDesktopQueues(session.cwd, sessionPath);
-		let auto = persisted.auto;
-		if (auto.some((item) => item.id.startsWith(SUPERVISOR_DIGEST_ID_PREFIX))) {
-			const registry = await this.supervisorRegistry(session.cwd);
-			if (registry && registry.supervisorSessionId !== session.acpSessionId) {
-				auto = auto.filter((item) => !item.id.startsWith(SUPERVISOR_DIGEST_ID_PREFIX));
-			}
+		let persisted: PersistedDesktopQueues;
+		try {
+			persisted = await this.loadDesktopQueues(session.cwd, sessionPath);
+		} catch (error) {
+			this.options.logger.warn("Queue snapshot recovery failed; automatic sends blocked");
+			throw error;
 		}
+		if (this.disposed || this.sessions.get(session.acpSessionId) !== session) throw new Error("Session closed during queue recovery");
+		session.queueOwner = persisted.owner;
 		session.queueSessionPath = sessionPath;
-		session.autoUserMessages = auto.map(cloneQueuedUserMessage);
+		session.autoUserMessages = persisted.auto.map(cloneQueuedUserMessage);
 		session.deferredUserMessages = persisted.deferred.map(cloneQueuedUserMessage);
 		session.forks.load(persisted.fork ?? []);
 		void session.forks.tryIdle();
@@ -2061,6 +1787,7 @@ export class PixAcpAgent {
 	private async persistDesktopQueues(session: AgentSessionState): Promise<void> {
 		await this.ensureDesktopQueuesLoaded(session);
 		await this.saveDesktopQueues(session.cwd, session.queueSessionPath, {
+			...(session.queueOwner ? { owner: session.queueOwner } : {}),
 			auto: session.autoUserMessages,
 			deferred: session.deferredUserMessages,
 			fork: session.forks.messages,
@@ -2102,53 +1829,6 @@ export class PixAcpAgent {
 			message: cloneQueuedUserMessage(message),
 		}));
 		return { sessionId: session.acpSessionId, items: [...steering, ...followUp, ...auto, ...deferred, ...session.forks.items()] };
-	}
-
-	/** Queue (or rewrite a still-queued) supervisor digest as an auto message. */
-	private async enqueueSupervisorDigest(
-		supervisorId: string,
-		text: string,
-		replace?: { readonly id: string; readonly text: string },
-	): Promise<{ itemId: string; replaced: boolean } | undefined> {
-		const session = this.sessions.get(supervisorId);
-		if (!session || this.disposed) return undefined;
-		await this.ensureDesktopQueuesLoaded(session);
-		if (this.disposed || this.sessions.get(supervisorId) !== session) return undefined;
-		// Decided after the await: Desktop may have taken the old item meanwhile.
-		const index = replace ? session.autoUserMessages.findIndex((item) => item.id === replace.id) : -1;
-		const replaced = index >= 0 && replace !== undefined;
-		const body = replaced ? replace.text : text;
-		const message: DesktopQueuedUserMessage = {
-			id: replaced ? replace.id : `${SUPERVISOR_DIGEST_ID_PREFIX}${randomUUID()}`, promptText: body, displayText: body, images: [],
-		};
-		const previous = session.autoUserMessages[index];
-		if (replaced) session.autoUserMessages[index] = message;
-		else session.autoUserMessages.push(message);
-		try {
-			await this.persistDesktopQueues(session);
-		} catch (error) {
-			const current = session.autoUserMessages.indexOf(message);
-			if (current >= 0) session.autoUserMessages.splice(current, 1, ...(previous ? [previous] : []));
-			throw error;
-		}
-		await this.notifyDesktopQueueState(session);
-		return { itemId: message.id, replaced };
-	}
-
-	/** Rewrite or remove a still-queued supervisor digest; never queues a new one. */
-	private async rewriteSupervisorDigest(supervisorId: string, itemId: string, text: string | undefined): Promise<boolean> {
-		const session = this.sessions.get(supervisorId);
-		if (!session || this.disposed) return false;
-		await this.ensureDesktopQueuesLoaded(session);
-		if (this.disposed || this.sessions.get(supervisorId) !== session) return false;
-		// Decided after the await: Desktop may have taken the item meanwhile.
-		const index = session.autoUserMessages.findIndex((item) => item.id === itemId);
-		if (index < 0) return false;
-		if (text === undefined) session.autoUserMessages.splice(index, 1);
-		else session.autoUserMessages[index] = { id: itemId, promptText: text, displayText: text, images: [] };
-		await this.persistDesktopQueues(session);
-		await this.notifyDesktopQueueState(session);
-		return true;
 	}
 
 	private async notifyDesktopQueueState(session: AgentSessionState): Promise<void> {
@@ -2431,7 +2111,6 @@ export class PixAcpAgent {
 		client: ClientCaller,
 		defaultModelOverride?: PixDefaultModel,
 		activityOwner?: string,
-		prepareSupervisor = false,
 	): Promise<{ session: AgentSessionState; configOptions?: SessionConfigOption[] }> {
 		let defaultModel = defaultModelOverride;
 		if (!defaultModel) {
@@ -2445,7 +2124,7 @@ export class PixAcpAgent {
 		let lastError: unknown;
 		for (const candidate of defaultModelCandidates(defaultModel)) {
 			try {
-				session = await this.spawnSession(acpSessionId, cwd, client, candidate, activityOwner, undefined, prepareSupervisor);
+				session = await this.spawnSession(acpSessionId, cwd, client, candidate, activityOwner);
 				break;
 			} catch (error) {
 				lastError = error;
@@ -2753,16 +2432,11 @@ export class PixAcpAgent {
 		}
 
 		const records = await this.sessionMap.list(params.cwd ?? undefined);
-		const supervisorRegistry = params.cwd ? await this.supervisorRegistry(params.cwd) : undefined;
-		const supervisorSessionId = supervisorRegistry?.supervisorSessionId;
 		const sessionIdByPath = new Map(records
 			.map((record) => [resolve(record.piSessionPath), record.sessionId]));
 		const sessions: SessionInfo[] = records.map((record) => {
 			const info: SessionInfo = { sessionId: record.sessionId, cwd: record.cwd, updatedAt: record.updatedAt,
-				_meta: { "pix.sessionFile": resolve(record.piSessionPath),
-					...(record.sessionId === supervisorSessionId ? { [PIX_SUPERVISOR_META_KEY]: true } : {}),
-					...(supervisorRegistry?.sessions[record.sessionId]
-						? { [PIX_SUPERVISOR_MANAGED_META_KEY]: supervisorRegistry.sessions[record.sessionId]!.mode } : {}) } };
+				_meta: { "pix.sessionFile": resolve(record.piSessionPath) } };
 			if (record.title !== undefined) info.title = record.title;
 			if (record.subagent) info._meta = { ...info._meta, [PIX_SUBAGENT_META_KEY]: record.subagent };
 			if (record.parentSessionPath !== undefined) {
@@ -2824,412 +2498,10 @@ export class PixAcpAgent {
 			if (parentPiSessionId) await this.removeChildSubagentSessions(record.cwd, parentPiSessionId);
 		}
 		await this.sessionMap.delete(sessionId);
-		this.sessionEvents.forget(sessionId);
-		this.supervisor.forget(sessionId);
-		if (record) await this.forgetSupervisorSession(record.cwd, sessionId);
-		this.supervisorDelivered.delete(sessionId);
 		if (record) this.searchService.changed(record.cwd);
 		this.options.logger.info(`session/delete: ${sessionId}`);
 	}
 
-	/** Registered supervisor session id; a broken store only hides the marker. */
-	private async supervisorSessionId(cwd: string): Promise<string | undefined> {
-		return (await this.supervisorRegistry(cwd))?.supervisorSessionId;
-	}
-
-	private async supervisorRegistry(cwd: string): Promise<SupervisorRegistry | undefined> {
-		try {
-			return await this.supervisorStore.readRegistry(cwd);
-		} catch (error) {
-			this.options.logger.warn(`supervisor registry read failed: ${stringifyUnknown(error)}`, { module: "supervisor" });
-			return undefined;
-		}
-	}
-
-	/**
-	 * The user hands an ordinary project session to the supervisor (registered
-	 * as `manual`: the supervisor watches it but never sends there) or takes it
-	 * back. Idempotent; the supervisor itself and sub-agent viewers are refused.
-	 */
-	private async handOverToSupervisor(params: SupervisorHandoverRequest): Promise<SupervisorHandoverResponse> {
-		if (this.clientName !== "pix-desktop") {
-			throw new RequestError(ERROR_SERVER, "the project supervisor requires Pix Desktop");
-		}
-		const { cwd, sessionId, supervised } = params;
-		const record = await this.sessionMap.get(sessionId);
-		if (!record || resolve(record.cwd) !== resolve(cwd)) throw new RequestError(ERROR_SERVER, `session ${sessionId} not found in this project`);
-		if (record.subagent) throw new RequestError(ERROR_SERVER, "sub-agent sessions cannot be handed to the supervisor");
-		let changed = false;
-		// Under the supervisor lock: a hand-over never interleaves with a supervisor op.
-		await this.supervisorExclusive(cwd, () => this.supervisorStore.updateRegistry(cwd, (current) => {
-			if (supervised && !current.supervisorSessionId) throw new RequestError(ERROR_SERVER, "open the project supervisor first");
-			if (current.supervisorSessionId === sessionId) throw new RequestError(ERROR_SERVER, "the supervisor cannot supervise itself");
-			const existing = current.sessions[sessionId];
-			if (supervised) {
-				if (existing?.mode === "managed") return current;
-				changed = true;
-				// A hand-over (re-)marks the session as the user's own: `close done`
-				// must not auto-close its tab.
-				return { ...current, sessions: { ...current.sessions, [sessionId]: existing
-					? { ...existing, mode: "managed", origin: "handed_over" as const }
-					: { item: { kind: "prompt" }, mode: "managed", registeredAt: Date.now(), reworkRounds: 0, origin: "handed_over" as const } } };
-			}
-			if (!existing) return current;
-			changed = true;
-			const { [sessionId]: _removed, ...sessions } = current.sessions;
-			return { ...current, sessions };
-		}));
-		if (changed && !supervised) this.supervisorWaker.forget(cwd, sessionId);
-		if (changed) {
-			await this.supervisorStore.appendLedger(cwd, { kind: supervised ? "handed_over" : "released", sessionId })
-				.catch((error: unknown) => this.options.logger.warn(`supervisor ledger append failed: ${stringifyUnknown(error)}`, { module: "supervisor" }));
-		}
-		return { supervised };
-	}
-
-	private notifySupervisorCatalogChanged(client: ClientCaller, cwd: string): void {
-		if (this.disposed) return;
-		void client.notify(PIX_SESSION_CATALOG_CHANGED_METHOD, { cwd }).catch((error: unknown) => {
-			this.options.logger.warn(`supervisor catalog notification failed: ${stringifyUnknown(error)}`, { module: "supervisor" });
-		});
-	}
-
-	/** Run `operation` after every earlier supervisor-state change of the project. */
-	private supervisorExclusive<T>(cwd: string, operation: () => Promise<T>): Promise<T> {
-		const key = resolve(cwd);
-		const previous = this.supervisorLocks.get(key) ?? Promise.resolve();
-		const run = previous.then(operation);
-		const tail = run.then(() => undefined, () => undefined);
-		this.supervisorLocks.set(key, tail);
-		void tail.then(() => { if (this.supervisorLocks.get(key) === tail) this.supervisorLocks.delete(key); });
-		return run;
-	}
-
-	/**
-	 * Supervisor `send`: steer a streaming session, otherwise queue a turn in
-	 * its auto queue for Desktop to run, like any queued message.
-	 */
-	private async deliverSupervisorMessage(sessionId: string, text: string): Promise<"steering" | "queued"> {
-		const session = this.sessions.get(sessionId);
-		if (!session || this.disposed) throw new Error(`Session ${sessionId} is not open in Desktop`);
-		await this.ensureDesktopQueuesLoaded(session);
-		if (this.disposed || this.sessions.get(sessionId) !== session) throw new Error(`Session ${sessionId} was closed`);
-		const state = await session.pi.getState();
-		if (state.isStreaming && !state.isCompacting) {
-			await session.pi.steer(text);
-			return "steering";
-		}
-		const message = textOnlyQueuedMessage(text);
-		session.autoUserMessages.push(message);
-		let delivered = this.supervisorDelivered.get(sessionId);
-		if (!delivered) {
-			delivered = new Map();
-			this.supervisorDelivered.set(sessionId, delivered);
-			while (this.supervisorDelivered.size > MAX_SUPERVISOR_DELIVERY_SESSIONS) {
-				const oldest = this.supervisorDelivered.keys().next().value;
-				if (oldest === undefined) break;
-				this.supervisorDelivered.delete(oldest);
-			}
-		}
-		delivered.set(message.id, text);
-		while (delivered.size > MAX_SUPERVISOR_DELIVERIES) {
-			const oldest = delivered.keys().next().value;
-			if (oldest === undefined) break;
-			delivered.delete(oldest);
-		}
-		try {
-			await this.persistDesktopQueues(session);
-		} catch (error) {
-			const index = session.autoUserMessages.indexOf(message);
-			if (index >= 0) session.autoUserMessages.splice(index, 1);
-			delivered.delete(message.id);
-			throw error;
-		}
-		await this.notifyDesktopQueueState(session);
-		return "queued";
-	}
-
-	/**
-	 * Supervisor `start`: ask the Desktop window that owns the supervisor
-	 * session to launch the item through its Run actions. Called under the
-	 * project supervisor lock; a timeout cancels the Desktop side.
-	 */
-	private async launchSupervisorItem(
-		cwd: string,
-		callerSessionId: string,
-		item: SupervisorStartItem,
-		modelRef: string | undefined,
-	): Promise<{ sessionId: string }> {
-		const supervisor = this.sessions.get(callerSessionId);
-		if (!supervisor || this.disposed || this.clientName !== "pix-desktop") throw new Error("The supervisor session is not open in Pix Desktop");
-		const request: SupervisorStartRequest = { requestId: randomUUID(), cwd, sourceSessionId: callerSessionId, item, ...(modelRef ? { modelRef } : {}) };
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const timeout = new Promise<never>((_resolve, reject) => {
-			timer = setTimeout(() => {
-				void supervisor.client.notify(PIX_SUPERVISOR_START_CANCEL_METHOD, { requestId: request.requestId }).catch(() => undefined);
-				reject(new Error("Desktop did not start the session in time; check status before retrying"));
-			}, SUPERVISOR_LAUNCH_TIMEOUT_MS);
-			timer.unref?.();
-		});
-		let response: SupervisorStartResponse;
-		try {
-			response = parseSupervisorStartResponse(await Promise.race([
-				supervisor.client.request(PIX_SUPERVISOR_START_METHOD, request) as Promise<unknown>, timeout]));
-		} catch (error) {
-			this.options.logger.warn(`supervisor start failed: ${stringifyUnknown(error)}`, { module: "supervisor" });
-			throw error;
-		} finally {
-			clearTimeout(timer);
-		}
-		const live = this.sessions.get(response.sessionId)?.cwd ?? (await this.sessionMap.get(response.sessionId))?.cwd;
-		if (!live || resolve(live) !== resolve(cwd) || response.sessionId === callerSessionId) {
-			throw new Error(`Desktop reported session ${response.sessionId}, which is not a work session of this project`);
-		}
-		return response;
-	}
-
-	/**
-	 * Best-effort companion to `close outcome=done`: a worker the supervisor
-	 * started gets its Desktop tab closed. The saved conversation stays, so
-	 * `reopen` keeps working; failures only log.
-	 */
-	private closeSupervisorWorkerTab(cwd: string, callerSessionId: string, sessionId: string): void {
-		const supervisor = this.sessions.get(callerSessionId);
-		if (!supervisor || this.disposed || this.clientName !== "pix-desktop") return;
-		const request: SupervisorCloseTabRequest = { cwd, sessionId };
-		void supervisor.client.request(PIX_SUPERVISOR_CLOSE_TAB_METHOD, request)
-			.then((response) => parseSupervisorCloseTabResponse(response))
-			.catch((error: unknown) => {
-				this.options.logger.warn(`supervisor tab close failed: ${stringifyUnknown(error)}`, { module: "supervisor" });
-			});
-	}
-
-	/**
-	 * A user message into a managed session makes it `manual` before it is
-	 * dispatched (0077): the supervisor's later ops on it are refused. Prompts
-	 * the supervisor itself queued are recognized and do not count.
-	 */
-	private async takeOverFromSupervisor(session: AgentSessionState, text: string): Promise<void> {
-		if (this.clientName !== "pix-desktop") return;
-		const sessionId = session.acpSessionId;
-		// Supervisor launch prompts (and first sends) carry the worker rules.
-		if (text.startsWith(SUPERVISOR_WORKER_PREAMBLE)) return;
-		const delivered = this.supervisorDelivered.get(sessionId);
-		if (delivered) {
-			for (const [itemId, queued] of delivered) {
-				if (queued !== text) continue;
-				delivered.delete(itemId);
-				if (delivered.size === 0) this.supervisorDelivered.delete(sessionId);
-				return;
-			}
-		}
-		try {
-			if ((await this.supervisorStore.readRegistry(session.cwd)).sessions[sessionId]?.mode !== "managed") return;
-			await this.supervisorExclusive(session.cwd, async () => {
-				let changed = false;
-				await this.supervisorStore.updateRegistry(session.cwd, (current) => {
-					const existing = current.sessions[sessionId];
-					if (existing?.mode !== "managed") return current;
-					changed = true;
-					return { ...current, sessions: { ...current.sessions, [sessionId]: { ...existing, mode: "manual" } } };
-				});
-				if (!changed) return;
-				this.notifySupervisorCatalogChanged(session.client, session.cwd);
-				await this.dropSupervisorDeliveries(session);
-				await this.supervisorStore.appendLedger(session.cwd, { kind: "manual_takeover", sessionId })
-					.catch((error: unknown) => this.options.logger.warn(`supervisor ledger append failed: ${stringifyUnknown(error)}`, { module: "supervisor" }));
-				const event: SupervisorSessionEvent = { type: "manual_takeover", sessionId, at: Date.now() };
-				this.supervisor.record(event);
-				this.supervisorWaker.push(session.cwd, event);
-			});
-		} catch (error) {
-			// The user's message is never blocked by supervisor bookkeeping.
-			this.options.logger.warn(`supervisor takeover failed: ${stringifyUnknown(error)}`, { module: "supervisor" });
-		}
-	}
-
-	/** Remove supervisor messages still waiting in a taken-over session's auto queue. */
-	private async dropSupervisorDeliveries(session: AgentSessionState): Promise<void> {
-		const delivered = this.supervisorDelivered.get(session.acpSessionId);
-		this.supervisorDelivered.delete(session.acpSessionId);
-		if (!delivered?.size) return;
-		const before = session.autoUserMessages.length;
-		session.autoUserMessages = session.autoUserMessages.filter((item) => !delivered.has(item.id));
-		if (session.autoUserMessages.length === before) return;
-		await this.persistDesktopQueues(session);
-		await this.notifyDesktopQueueState(session);
-	}
-
-	/** `pix/supervisor/mandate`: read or patch the saved mandate (Desktop header block). */
-	private async supervisorMandate(params: SupervisorMandateRequest): Promise<SupervisorMandateResponse> {
-		if (this.clientName !== "pix-desktop") {
-			throw new RequestError(ERROR_SERVER, "the project supervisor requires Pix Desktop");
-		}
-		const { cwd, patch } = params;
-		const update = async () => {
-			const previous = await this.supervisorStore.readMandate(cwd);
-			const mandate = patch ? await this.supervisorStore.updateMandate(cwd, patch) : previous;
-			if (patch) {
-				const { policy, ...fields } = patch;
-				await this.supervisorStore.appendLedger(cwd, { kind: "mandate_changed",
-					detail: { ...fields, ...(policy !== undefined ? { policyChanged: true } : {}) } })
-					.catch((error: unknown) => this.options.logger.warn(`supervisor ledger append failed: ${stringifyUnknown(error)}`, { module: "supervisor" }));
-			}
-			const registry = await this.supervisorStore.readRegistry(cwd);
-			const { snapshot, retry } = patch
-				? await this.supervisorBudget.mandateChanged(cwd, previous, mandate, registry, patch.paused === false)
-				: { snapshot: await this.supervisorBudget.status(cwd, mandate, registry), retry: false };
-			let managed = 0;
-			let manual = 0;
-			let running = 0;
-			let reworkRounds = 0;
-			for (const [sessionId, entry] of Object.entries(registry.sessions)) {
-				if (entry.mode === "manual") { manual += 1; continue; }
-				managed += 1;
-				reworkRounds += entry.reworkRounds;
-				const live = this.sessions.get(sessionId);
-				if (live && (live.activeRun || live.pendingQuestionIds.size > 0)) running += 1;
-			}
-			const response: SupervisorMandateResponse = {
-				enabled: mandate.enabled, paused: mandate.paused, maxConcurrent: mandate.maxConcurrent,
-				maxReworkRounds: mandate.maxReworkRounds, stalledAfterMinutes: mandate.stalledAfterMinutes,
-				policy: mandate.policy, managed, manual, running, reworkRounds, ...snapshot,
-			};
-			return { response, retry, supervisorId: registry.supervisorSessionId };
-		};
-		const { response, retry, supervisorId } = patch
-			? await this.supervisorWaker.updateAndRecheck(cwd, update)
-			: await this.supervisorExclusive(cwd, update);
-		if (retry) {
-			const session = supervisorId ? this.sessions.get(supervisorId) : undefined;
-			if (session?.autoUserMessages.some((item) => item.id.startsWith(SUPERVISOR_DIGEST_ID_PREFIX))) {
-				await this.notifyDesktopQueueState(session);
-			}
-		}
-		return response;
-	}
-
-	/**
-	 * The `supervisor` tool is loaded only into the registered supervisor
-	 * session of a Pix Desktop client (0077); every other runtime lacks it.
-	 */
-	private async supervisorExtensionFor(cwd: string, sessionId: string): Promise<string | undefined> {
-		const path = this.options.supervisorExtensionPath;
-		if (!path || this.clientName !== "pix-desktop") return undefined;
-		return await this.supervisorSessionId(cwd) === sessionId ? path : undefined;
-	}
-
-	/** Open or explicitly replace the project's single active supervisor conversation. */
-	private openSupervisor(params: SupervisorOpenRequest, client: ClientCaller): Promise<SupervisorOpenResponse> {
-		if (this.clientName !== "pix-desktop") {
-			return Promise.reject(new RequestError(ERROR_SERVER, "the project supervisor requires Pix Desktop"));
-		}
-		const key = resolve(params.cwd);
-		const running = this.supervisorOpening.get(key);
-		const fresh = params.fresh === true;
-		if (running && (!fresh || running.fresh)) return running.promise;
-		const promise = (running?.promise.catch(() => undefined) ?? Promise.resolve())
-			.then(() => this.openSupervisorOnce(params.cwd, client, fresh))
-			.finally(() => { if (this.supervisorOpening.get(key)?.promise === promise) this.supervisorOpening.delete(key); });
-		this.supervisorOpening.set(key, { fresh, promise });
-		return promise;
-	}
-
-	private async openSupervisorOnce(cwd: string, client: ClientCaller, fresh: boolean): Promise<SupervisorOpenResponse> {
-		const existing = (await this.supervisorStore.readRegistry(cwd)).supervisorSessionId;
-		const record = existing ? await this.sessionMap.get(existing) : undefined;
-		const previous = record && resolve(record.cwd) === resolve(cwd) && !record.subagent ? record : undefined;
-		if (previous && !fresh) return { sessionId: previous.sessionId, created: false };
-		if (existing && !previous) {
-			// A missing session is reported, never silently replaced by a duplicate.
-			this.options.logger.warn(`supervisor session ${existing} is missing; creating a new one`, { module: "supervisor" });
-			await this.supervisorStore.appendLedger(cwd, { kind: "supervisor-missing", sessionId: existing });
-		}
-		const sessionId = randomUUID();
-		let candidateQueuePath: string | undefined;
-		// The candidate can load the tool now, but the registry still denies its
-		// requests until the conversation and its queue are ready to take over.
-		try {
-			const { session } = await this.startNewSession(sessionId, cwd, client, undefined, undefined, true);
-			await session.pi.setSessionName(SUPERVISOR_SESSION_TITLE).catch((error: unknown) => {
-				this.options.logger.warn(`supervisor title failed: ${stringifyUnknown(error)}`, { module: "supervisor" });
-			});
-			await this.sessionMap.touch(sessionId, SUPERVISOR_SESSION_TITLE);
-			if (!await this.sessionMap.get(sessionId)) throw new RequestError(ERROR_SERVER, "Could not save the new supervisor conversation");
-			await this.supervisorWaker.updateAndRecheck(cwd, async () => {
-				const old = previous ? this.sessions.get(previous.sessionId) : undefined;
-				if (old) {
-					const state = await old.pi.getState();
-					if (old.activeRun || old.builtinRunning || old.pendingDialogIds.size || state.isStreaming || state.isCompacting) {
-						throw new RequestError(ERROR_SERVER, "Wait for the current supervisor turn to finish before starting a new conversation");
-					}
-				}
-				const queued = old ? old.autoUserMessages
-					: previous ? (await this.loadDesktopQueues(cwd, previous.piSessionPath)).auto : [];
-				const digests = queued.filter((item) => item.id.startsWith(SUPERVISOR_DIGEST_ID_PREFIX));
-				// Copy before publishing. A failed queue write cannot revoke the old
-				// supervisor, and after publish only the new copy is eligible to run.
-				if (digests.length) {
-					candidateQueuePath = session.queueSessionPath;
-					session.autoUserMessages.push(...digests.map(cloneQueuedUserMessage));
-					await this.persistDesktopQueues(session);
-				}
-				if (this.disposed || this.sessions.get(sessionId) !== session) throw new RequestError(ERROR_SERVER, "The new supervisor runtime closed during startup");
-				if (!existing) await this.supervisorStore.initializeMandate(cwd);
-				await this.supervisorStore.updateRegistry(cwd, (current) => {
-					if (current.supervisorSessionId !== existing) throw new RequestError(ERROR_SERVER, "The project supervisor changed; try again");
-					return { ...current, supervisorSessionId: sessionId,
-						...(existing ? { previousSupervisors: { ...current.previousSupervisors, [existing]: Date.now() } } : {}) };
-				});
-				if (old && digests.length) {
-					old.autoUserMessages = old.autoUserMessages.filter((item) => !item.id.startsWith(SUPERVISOR_DIGEST_ID_PREFIX));
-					void this.notifyDesktopQueueState(old);
-				}
-				return { retry: true, ...(existing ? { rotation: { from: existing, to: sessionId } } : {}) };
-			});
-		} catch (error) {
-			this.options.logger.warn(`supervisor open failed: ${stringifyUnknown(error)}`, { module: "supervisor" });
-			const candidate = this.sessions.get(sessionId);
-			if (candidate) await this.teardownSession(candidate);
-			const cleanup = [this.sessionMap.delete(sessionId)];
-			if (candidateQueuePath) cleanup.push(this.options.saveDesktopQueues
-				? this.saveDesktopQueues(cwd, candidateQueuePath, { auto: [], deferred: [], fork: [] })
-				: removeDesktopQueueTab(cwd, candidateQueuePath));
-			for (const result of await Promise.allSettled(cleanup)) {
-				if (result.status === "rejected") this.options.logger.warn(`supervisor candidate cleanup failed: ${stringifyUnknown(result.reason)}`, { module: "supervisor" });
-			}
-			if (error instanceof RequestError) throw error;
-			throw new RequestError(ERROR_SERVER, `Could not prepare the new supervisor conversation: ${stringifyUnknown(error)}`);
-		}
-		if (this.options.supervisorExtensionPath) this.reconcileSupervisorOnce(cwd);
-		this.notifySupervisorCatalogChanged(client, cwd);
-		await this.supervisorStore.appendLedger(cwd, previous
-			? { kind: "supervisor-rotated", sessionId, detail: { previousSessionId: previous.sessionId } }
-			: { kind: "supervisor-created", sessionId })
-			.catch((error: unknown) => this.options.logger.warn(`supervisor ledger append failed: ${stringifyUnknown(error)}`, { module: "supervisor" }));
-		return { sessionId, created: true, ...(previous ? { previousSessionId: previous.sessionId } : {}) };
-	}
-
-	/** Deleting the supervisor or a managed session unregisters it and journals the event. */
-	private async forgetSupervisorSession(cwd: string, sessionId: string): Promise<void> {
-		try {
-			const before = await this.supervisorStore.readRegistry(cwd);
-			if (before.supervisorSessionId !== sessionId && !before.sessions[sessionId]) return;
-			await this.supervisorStore.updateRegistry(cwd, (current) => {
-				const { supervisorSessionId, ...rest } = current;
-				const { [sessionId]: _removed, ...sessions } = current.sessions;
-				return supervisorSessionId === sessionId
-					? { ...rest, sessions }
-					: { ...current, sessions };
-			});
-			this.supervisorWaker.forget(cwd, sessionId);
-			await this.supervisorStore.appendLedger(cwd, { kind: "closed_by_user", sessionId });
-		} catch (error) {
-			this.options.logger.warn(`supervisor registry cleanup failed: ${stringifyUnknown(error)}`, { module: "supervisor" });
-		}
-	}
-
-	/** Cascade: a deleted parent session takes its `.pi/subagents/<id>/` children along (decision 0072). */
 	private async removeChildSubagentSessions(cwd: string, parentPiSessionId: string): Promise<void> {
 		try {
 			const outcome = await removeParentSubagentSessions(cwd, parentPiSessionId);
@@ -3330,9 +2602,8 @@ export class PixAcpAgent {
 		defaultModel?: PixDefaultModel,
 		activityOwner?: string,
 		startupOverride?: PiRpcClientOptions,
-		prepareSupervisor = false,
 	): Promise<AgentSessionState> {
-		const pending = this.startSession(acpSessionId, cwd, client, defaultModel, activityOwner, startupOverride, prepareSupervisor);
+		const pending = this.startSession(acpSessionId, cwd, client, defaultModel, activityOwner, startupOverride);
 		this.pendingSpawns.add(pending);
 		void pending.finally(() => this.pendingSpawns.delete(pending)).catch(() => {});
 		return pending;
@@ -3345,7 +2616,6 @@ export class PixAcpAgent {
 		defaultModel?: PixDefaultModel,
 		activityOwner?: string,
 		startupOverride?: PiRpcClientOptions,
-		prepareSupervisor = false,
 	): Promise<AgentSessionState> {
 		if (this.disposed) throw new RequestError(ERROR_SERVER, "adapter is shutting down");
 		const toolsSuiteExtensionPath = desktopToolsSuiteExtensionPath({
@@ -3372,17 +2642,13 @@ export class PixAcpAgent {
 			this.clientName === "pix-desktop" ? this.options.htmlSandboxExtensionPath : undefined,
 			this.options.wikiConflictsExtensionPath,
 		);
-		const supervisorExtension = startupOverride ? undefined : prepareSupervisor
-			? this.options.supervisorExtensionPath : await this.supervisorExtensionFor(cwd, acpSessionId);
 		const pi = this.options.createPiClient({
 			...startup,
-			...(supervisorExtension ? { args: [...(startup.args ?? []), "--extension", supervisorExtension] } : {}),
 			env: {
 				...startup.env,
 				// Lets a Desktop task launch's own session finish its task without project opt-in.
 				PIX_ACP_SESSION_ID: acpSessionId,
 				...(privateAgentsPath ? { PIX_PROJECT_AGENTS_FILE: privateAgentsPath } : {}),
-				...(supervisorExtension ? { PIX_SUPERVISOR_BRIDGE: "1" } : {}),
 			},
 		});
 		const translator = new EventTranslator({ sessionId: acpSessionId, cwd });
@@ -3417,8 +2683,6 @@ export class PixAcpAgent {
 			sdkQueueRestoreAfterInterrupt: undefined,
 			pendingDialogIds: new Set(),
 			pendingQuestionIds: new Set(),
-			liveQuestions: new Map(),
-			events: this.sessionEvents.observe(acpSessionId, cwd),
 			workspaceUndoResults: new Map(),
 			contextInventory: undefined,
 			contextInventoryNoticeReason: undefined,
@@ -3461,40 +2725,8 @@ export class PixAcpAgent {
 				`failed to start pi (${this.options.piEntry}): ${stringifyUnknown(error)}`,
 			);
 		}
-		if (supervisorExtension && !prepareSupervisor) this.reconcileSupervisorOnce(cwd);
 		void session.forks.tryIdle();
 		return session;
-	}
-
-	/**
-	 * When the supervisor runtime first starts in this ACP lifetime, report
-	 * registered sessions interrupted by quitting or gone missing (0077).
-	 * Background work: a failure is logged and never blocks the session.
-	 */
-	private reconcileSupervisorOnce(cwd: string): void {
-		const key = resolve(cwd);
-		if (this.supervisorReconciled.has(key)) return;
-		this.supervisorReconciled.add(key);
-		void reconcileSupervisor(cwd, {
-			store: this.supervisorStore,
-			record: async (projectCwd, sessionId) => {
-				const record = await this.sessionMap.get(sessionId);
-				return record && resolve(record.cwd) === resolve(projectCwd) && !record.subagent ? record : undefined;
-			},
-			messages: (path) => readSessionBranchMessages(path),
-			running: (sessionId) => {
-				const live = this.sessions.get(sessionId);
-				return Boolean(live && (live.activeRun || live.pendingQuestionIds.size > 0));
-			},
-			emit: (event) => {
-				if (this.disposed) return;
-				this.supervisor.record(event);
-				this.supervisorWaker.push(cwd, event);
-			},
-			report: (message) => this.options.logger.warn(message, { module: "supervisor" }),
-		}).catch((error: unknown) => {
-			this.options.logger.warn(`supervisor reconcile failed: ${stringifyUnknown(error)}`, { module: "supervisor" });
-		});
 	}
 
 	/**
@@ -3636,16 +2868,6 @@ export class PixAcpAgent {
 		// A replaced process may still flush events while it is stopping. Never
 		// route those events into the newer process registered under the same id.
 		if (this.sessions.get(session.acpSessionId) !== session) return;
-		if (event.type === "pix_supervisor_request") {
-			const current = () => !this.disposed && this.sessions.get(session.acpSessionId) === session;
-			void forwardSupervisorRequest(session, event, (cwd, caller, request) => this.supervisor.handle(cwd, caller, request, current),
-				current, this.options.logger, (request) => this.supervisorSetup(session, event.requestId, request));
-			return;
-		}
-		if (event.type === "pix_supervisor_setup_cancel") {
-			this.supervisorSetupRequests.get(session)?.get(event.requestId)?.abort(new Error("Supervisor setup request cancelled"));
-			return;
-		}
 		if (event.type === "pix_btw_event") {
 			const data = parseBtwEvent(event.data);
 			if (data) this.btwOwners.set(session, data.runtimeId);
@@ -3870,30 +3092,9 @@ export class PixAcpAgent {
 		this.desktopDeferredImages.delete(session.acpSessionId);
 		this.unsubscribeSessionEvents(session);
 		this.options.logger.warn(`session ${session.acpSessionId}: ${error.message}`);
-		session.events.failed("process", error.message);
-		session.events.dispose();
 		this.rejectActiveRun(session, error);
 		session.pendingDialogIds.clear();
 		session.pendingQuestionIds.clear();
-		session.liveQuestions.clear();
-	}
-
-	private isLiveQuestion(session: AgentSessionState, question: { run: ActiveRun | undefined }): boolean {
-		return !this.disposed && (!question.run || (session.activeRun === question.run && !question.run.cancelled && !question.run.settlement));
-	}
-
-	private answerSupervisorQuestion(sessionId: string, questionId: string, value: string): void {
-		const session = this.sessions.get(sessionId);
-		const question = session?.liveQuestions.get(questionId);
-		if (!session || !question || !this.isLiveQuestion(session, question)) throw new Error("Question is no longer pending; use supervisor read");
-		// No await between checking ownership, writing the response and claiming the request.
-		session.pi.respondToExtensionUi({ type: "extension_ui_response", id: question.rpcId, value });
-		session.liveQuestions.delete(questionId);
-		session.pendingQuestionIds.delete(question.rpcId);
-		session.pendingDialogIds.delete(question.rpcId);
-		session.events.questionResolved(question.rpcId);
-		void session.client.notify(PIX_SESSION_STATE_METHOD, { sessionId, channel: SUPERVISOR_QUESTION_RESOLVED_CHANNEL, data: { questionId } })
-			.catch((error: unknown) => this.options.logger.warn(`supervisor question dismissal failed: ${stringifyUnknown(error)}`, { module: "supervisor" }));
 	}
 
 	/** Bridges one extension UI request to ACP and answers pi. */
@@ -3990,20 +3191,13 @@ export class PixAcpAgent {
 		session.pendingDialogIds.add(request.id);
 		const question = isQuestionElicitation(elicitation) ? elicitation : undefined;
 		if (question) {
-			session.liveQuestions.set(question.elicitationId, { questionId: question.elicitationId, questions: question.questions,
-				rpcId: request.id, run: session.activeRun });
 			session.pendingQuestionIds.add(request.id);
-			session.events.questionPending(request.id);
 		}
 		let interrupted = false;
 		try {
 			const answer = await session.client.request("elicitation/create", elicitation);
 			// The session may have been closed while the user was thinking.
 			if (this.sessions.get(session.acpSessionId) !== session) return;
-			if (question && !session.liveQuestions.has(question.elicitationId)) {
-				this.options.logger.debug("Desktop questionnaire reply ignored: question no longer live", { module: "supervisor" });
-				return;
-			}
 			if (question && answer._meta?.["_pix/question-interrupted"] === true) {
 				interrupted = true;
 				return;
@@ -4022,9 +3216,8 @@ export class PixAcpAgent {
 				this.safeRespond(session.pi, cancelledResponse(request.id));
 			}
 		} finally {
-			if (question && session.liveQuestions.delete(question.elicitationId) && !interrupted) {
+			if (question && !interrupted) {
 				session.pendingQuestionIds.delete(request.id);
-				session.events.questionResolved(request.id);
 			}
 			session.pendingDialogIds.delete(request.id);
 		}
@@ -4090,7 +3283,6 @@ export class PixAcpAgent {
 	}
 
 	private dispatchSessionEvent(session: AgentSessionState, event: JsonAgentSessionEvent): void {
-		session.events.event(event);
 		if (event.type === "agent_start" || event.type === "agent_settled" || event.type === "message_end") {
 			const running = event.type !== "agent_settled" && (event.type === "agent_start" || Boolean(session.activeRun));
 			void this.searchActivity.update(session.acpSessionId, running).catch(() => {
@@ -4698,6 +3890,7 @@ export class PixAcpAgent {
 		}
 		const input = await collectPromptInput(params.prompt, fileImages);
 		const isSlashPrompt = input.images.length === 0 && /^\/\S/.test(input.text);
+		rejectServiceResponse(input.text);
 
 		// Wait controls must not reset an existing paused state or acquire the
 		// active run; they also remain available while that run is streaming.
@@ -4706,7 +3899,6 @@ export class PixAcpAgent {
 			return await this.runExtensionSlashCommand(session, input.text);
 		}
 
-		await this.takeOverFromSupervisor(session, input.text);
 		if (session.activeRun || session.builtinRunning) {
 			if (session.activeRun) await this.refreshAgentControlState(session);
 			throw new RequestError(ERROR_SERVER, "a prompt is already in progress for this session");
@@ -4749,11 +3941,9 @@ export class PixAcpAgent {
 				this.options.logger.debug(`request history save failed: ${stringifyUnknown(error)}`);
 			});
 		}
-		const supervisorDigest = input.text.startsWith("[Supervisor digest] ");
 		const run: ActiveRun = {
 			cancelled: false,
 			slashPrompt: isSlashPrompt,
-			...(!isSlashPrompt && input.text.trim() && !supervisorDigest ? { userPromptAt: Date.now() } : {}),
 			started: false,
 			stopReason: undefined,
 			resolve: () => {},
@@ -4766,23 +3956,8 @@ export class PixAcpAgent {
 		// A process exit may reject before we reach the final await.
 		void settled.catch(() => {});
 		const ownsRun = () => session.activeRun === run;
-		const claimRun = () => {
-			void this.setAgentControlState(session, "idle");
-			session.activeRun = run;
-		};
-		if (supervisorDigest && this.clientName === "pix-desktop") {
-			await this.supervisorExclusive(session.cwd, async () => {
-				const registry = await this.supervisorStore.readRegistry(session.cwd);
-				if (Object.hasOwn(registry.previousSupervisors ?? {}, params.sessionId) && registry.supervisorSessionId !== params.sessionId) {
-					throw new RequestError(ERROR_SERVER, "The supervisor conversation changed; retry the wake in the new conversation");
-				}
-				if (this.sessions.get(params.sessionId) !== session || session.activeRun || session.builtinRunning) {
-					throw new RequestError(ERROR_SERVER, "The supervisor runtime is no longer idle");
-				}
-				claimRun();
-			});
-			if (!ownsRun()) return { stopReason: await settled };
-		} else claimRun();
+		void this.setAgentControlState(session, "idle");
+		session.activeRun = run;
 
 		let promptText = input.text;
 		if (leadingSkillCommands(promptText)) {
@@ -5291,7 +4466,6 @@ export class PixAcpAgent {
 		const session = this.sessions.get(sessionId);
 		if (!session) return;
 		if (session.activeRun) session.activeRun.cancelled = true;
-		this.abortSupervisorSetup(session);
 		void this.setAgentControlState(session, "idle");
 		this.options.logger.debug(`session/cancel for ${sessionId}`);
 		void session.pi.abort().catch((error: unknown) => {
@@ -5317,9 +4491,7 @@ export class PixAcpAgent {
 	}
 
 	private async teardownSession(session: AgentSessionState): Promise<void> {
-		this.abortSupervisorSetup(session);
 		// Retirement is not a run outcome: emit no settled/cancelled for it.
-		session.events.dispose();
 		this.sessionRefreshes.forget(session);
 		this.resetBtw(session);
 		this.retireForkQueue(session);
@@ -5330,7 +4502,6 @@ export class PixAcpAgent {
 		// A questionnaire is an interrupted transcript call, not a user Cancel.
 		// Stop RPC without answering it so it can reopen after loading the session.
 		const hasPendingQuestion = session.pendingQuestionIds.size > 0;
-		session.liveQuestions.clear();
 		for (const id of session.pendingDialogIds) {
 			if (session.pendingQuestionIds.has(id)) continue;
 			this.safeRespond(session.pi, cancelledResponse(id));
@@ -5377,9 +4548,7 @@ export class PixAcpAgent {
 		// The prompt response must follow every streamed update of its run.
 		session.updates.flush();
 		session.activeRun = undefined;
-		this.abortSupervisorSetup(session);
 		run.resolve(stopReason);
-		session.events.settled(stopReason);
 		return true;
 	}
 
@@ -5388,14 +4557,8 @@ export class PixAcpAgent {
 		if (!run) return false;
 		session.updates.flush();
 		session.activeRun = undefined;
-		this.abortSupervisorSetup(session);
 		run.reject(error);
-		session.events.failed("run", error.message);
 		return true;
-	}
-
-	private abortSupervisorSetup(session: AgentSessionState): void {
-		for (const controller of this.supervisorSetupRequests.get(session)?.values() ?? []) controller.abort();
 	}
 
 	/** Resolve attribution per operation, never from the adapter's own cwd. */
@@ -5995,38 +5158,14 @@ function commandPathArgument(value: string | undefined): string | undefined {
 
 
 /** Validate the registry extension's structured diff payload into ACP files. */
-function parseSupervisorMandateParams(value: unknown): SupervisorMandateRequest {
-	try {
-		return parseSupervisorMandateRequest(value);
-	} catch (error) {
-		throw new RequestError(ERROR_INVALID_PARAMS, error instanceof Error ? error.message : String(error));
-	}
-}
-
-const MAX_SUPERVISOR_DELIVERIES = 50;
-const MAX_SUPERVISOR_DELIVERY_SESSIONS = 256;
-
-function parseSupervisorHandoverParams(value: unknown): SupervisorHandoverRequest {
-	try {
-		return parseSupervisorHandoverRequest(value);
-	} catch (error) {
-		throw new RequestError(ERROR_INVALID_PARAMS, error instanceof Error ? error.message : String(error));
-	}
-}
-
-/** Contract validation errors surface as JSON-RPC invalid params. */
-function parseSupervisorOpenParams(value: unknown): SupervisorOpenRequest {
-	try {
-		return parseSupervisorOpenRequest(value);
-	} catch (error) {
-		throw new RequestError(ERROR_INVALID_PARAMS, error instanceof Error ? error.message : String(error));
-	}
-}
-
 function parseRegistryPropagateParams(value: unknown): RegistryPropagateRequest {
 	const request = parseRegistryPropagateRequest(value);
 	if (!request) throw new RequestError(ERROR_INVALID_PARAMS, "registry propagate request requires cwd, bounded absolute project paths and optional skill/agent resources");
 	return request;
+}
+
+function rejectServiceResponse(text: string): void {
+	if (text.startsWith("\0pix:supervisor-response:")) throw new RequestError(ERROR_INVALID_PARAMS, "Obsolete service response, not a prompt");
 }
 
 function parsePlanLaunchesParams(value: unknown): PlanLaunchesRequest {

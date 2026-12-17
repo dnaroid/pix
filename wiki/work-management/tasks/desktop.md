@@ -144,10 +144,8 @@ and save clear the known revision.
 
 ## Running a saved task
 
-Ordinary agent sessions cannot launch tasks. The only agent launch path is the
-project supervisor's `start` op, which reloads the saved row and uses the same
-Run action with the worker rules prepended; it refuses tasks already linked to a
-session. See [project supervisor](../project-supervisor.md).
+Ordinary agent sessions cannot launch tasks. Users start a saved task only with the
+Run action below; no agent-side launch path exists.
 
 1. If a linked session exists, open it without creating another session or
    emitting another prompt; a stale session is an actionable error.

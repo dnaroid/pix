@@ -8,7 +8,6 @@ import type { ForkReadyNotification } from "../lib/acp-client-types";
 import type { SessionStateNotification } from "../lib/session-state";
 import { createConnectionStore } from "./connection.svelte";
 import type { DesktopDiagnosticEvent } from "../lib/diagnostic-logging";
-import type { SupervisorCloseTabRequest, SupervisorCloseTabResponse, SupervisorStartRequest, SupervisorStartResponse } from "../../../acp/src/acp/supervisor-contract";
 
 type SessionCoordinatorBridge = {
   handleUpdate: (notification: SessionNotification) => void;
@@ -30,8 +29,6 @@ type WorkspaceSessionStartupBridge = {
 };
 
 type DesktopConnectionServicesOptions = {
-  onSupervisorStart?: (request: SupervisorStartRequest, signal: AbortSignal) => Promise<SupervisorStartResponse>;
-  onSupervisorCloseTab?: (request: SupervisorCloseTabRequest) => Promise<SupervisorCloseTabResponse>;
   workspace: () => string;
   onSessionCatalogChanged?: (cwd: string) => void;
   sessionCoordinator: () => SessionCoordinatorBridge;
@@ -39,7 +36,6 @@ type DesktopConnectionServicesOptions = {
   workspaceSessionStartup: () => WorkspaceSessionStartupBridge;
   onForkReady?: (notification: ForkReadyNotification) => void;
   requestElicitation: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
-  onSessionState?: (notification: SessionStateNotification) => boolean;
   setErrorMessage: (message: string | null) => void;
   reportError: (error: unknown) => void;
   recordDiagnostic?: (event: DesktopDiagnosticEvent) => void;
@@ -47,13 +43,11 @@ type DesktopConnectionServicesOptions = {
 
 export function createDesktopConnectionServices(options: DesktopConnectionServicesOptions) {
   return createConnectionStore({
-    onSupervisorStart: options.onSupervisorStart,
-    onSupervisorCloseTab: options.onSupervisorCloseTab,
     workspace: options.workspace,
     onSessionCatalogChanged: options.onSessionCatalogChanged,
     onSessionUpdate: (notification) => options.sessionCoordinator().handleUpdate(notification),
     onSessionState: (notification) => {
-      if (!options.onSessionState?.(notification)) options.sessionCoordinator().handleState(notification);
+      options.sessionCoordinator().handleState(notification);
     },
     onOpenActivity: (sessionId) => options.sessionCoordinator().openActivity(sessionId),
     onBeginActivityRequest: (owner) => options.sessionCoordinator().beginActivityRequest(owner),

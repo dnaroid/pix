@@ -1,22 +1,13 @@
 import { ProjectContext, projectCwd, validateBranch, validateName } from "./paths.js";
 import { dirname, isAbsolute, join } from "node:path";
 import { PROJECT_DIR, PROVENANCE_FILE, RegistryRuntime } from "./model.js";
-import { homedir } from "node:os";
+import { registryLibraryDir } from "./library/location.js";
 import { getPiToolsSuiteUserConfigPath, loadRegistryConfig } from "./config-reader.js";
 import { existsSync, promises as fs } from "node:fs";
 import { applyEdits, modify } from "jsonc-parser";
 
 export function provenancePath(project: ProjectContext): string {
 	return join(projectCwd(project), PROJECT_DIR, PROVENANCE_FILE);
-}
-
-export function cacheRoot(): string {
-	const base = process.env.XDG_CACHE_HOME?.trim() || join(homedir(), ".cache");
-	return join(base, "pi", "resource-registry");
-}
-
-export function registryUiCacheRoot(): string {
-	return `${cacheRoot()}-desktop`;
 }
 
 export function loadRuntimeConfig(cwd: string): RegistryRuntime {
@@ -31,7 +22,7 @@ export function loadRuntimeConfig(cwd: string): RegistryRuntime {
 		);
 	}
 	validateBranch(config.branch);
-	return { remote: config.remote, branch: config.branch, cacheDir: registryUiCacheRoot() };
+	return { remote: config.remote, branch: config.branch, libraryDir: registryLibraryDir() };
 }
 
 export async function saveRegistryConfig(remote: string, branch: string): Promise<void> {

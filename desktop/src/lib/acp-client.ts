@@ -23,17 +23,6 @@ import {
 import type { RegistryActionRequest, RegistryDiff, RegistryDiffTarget, RegistryResourceType, RegistrySnapshot } from "./registry";
 import type { PlanLaunches, PlanLaunchesRequest } from "../../../acp/src/acp/plan-launches-contract";
 import type { RegistryPropagateRequest, RegistryPropagationReport } from "../../../acp/src/acp/registry-propagation-contract";
-import {
-  PIX_SUPERVISOR_START_METHOD,
-  PIX_SUPERVISOR_START_CANCEL_METHOD,
-  PIX_SUPERVISOR_CLOSE_TAB_METHOD,
-  parseSupervisorStartRequest,
-  parseSupervisorStartResponse,
-  parseSupervisorCloseTabRequest,
-  parseSupervisorCloseTabResponse,
-  type SupervisorMandatePatch,
-  type SupervisorMandateResponse,
-} from "../../../acp/src/acp/supervisor-contract";
 import type { AgentControlAction } from "./agent-control";
 import { isRecord, parseQueueState, parseQueuedUserMessage } from "./acp-response-parsers";
 import { AcpIncomingRequestError, AcpJsonRpcConnection } from "./acp-json-rpc";
@@ -109,7 +98,6 @@ export type {
 } from "./acp-client-types";
 
 export class AcpClient {
-  private readonly taskRuns = new Map<string, AbortController>();
   private readonly rpc: AcpJsonRpcConnection;
   private readonly pix: AcpPixExtensions;
   private readonly ragUpdates = new Map<string, (update: RagProgress) => void>();
@@ -125,7 +113,6 @@ export class AcpClient {
       onNotification: (method, params) => this.handleNotification(method, params),
       onRequest: (method, params) => this.handleIncomingRequest(method, params),
       onDiagnostic: (message) => this.handlers.onDiagnostic?.(message),
-      onExit: (exit) => { this.cancelTaskRuns(); this.handlers.onExit?.(exit); },
     });
     this.pix = new AcpPixExtensions((method, params, timeoutMs, signal) => (
       this.request(method, params, timeoutMs, signal)
@@ -363,26 +350,13 @@ export class AcpClient {
     return this.pix.planLaunches(request);
   }
 
-  openSupervisor(cwd: string, fresh?: boolean) {
-    return this.pix.openSupervisor(cwd, fresh);
-  }
-
-  supervisorHandover(cwd: string, sessionId: string, supervised: boolean): Promise<{ supervised: boolean }> {
-    return this.pix.supervisorHandover(cwd, sessionId, supervised);
-  }
-
-  supervisorMandate(cwd: string, patch?: SupervisorMandatePatch): Promise<SupervisorMandateResponse> {
-    return this.pix.supervisorMandate(cwd, patch);
-  }
-
   queueMessage(
     sessionId: string,
     prompt: readonly ContentBlock[],
     displayText: string,
     fileImages: readonly PromptFileImage[] = [],
-    restoreSupervisorDigest?: string,
   ): Promise<{ disposition: "steering" | "auto"; itemId: string }> {
-    return this.pix.queueMessage(sessionId, prompt, displayText, fileImages, restoreSupervisorDigest);
+    return this.pix.queueMessage(sessionId, prompt, displayText, fileImages);
   }
 
   deferMessage(
@@ -584,7 +558,6 @@ export class AcpClient {
   }
 
   async dispose(): Promise<void> {
-    this.cancelTaskRuns();
     this.ragUpdates.clear();
     this.promptUpdates.clear();
     await this.rpc.dispose();
@@ -604,10 +577,6 @@ export class AcpClient {
   }
 
   private handleNotification(method: string, params: unknown): void {
-    if (method === PIX_SUPERVISOR_START_CANCEL_METHOD && isRecord(params) && typeof params.requestId === "string") {
-      this.taskRuns.get(params.requestId)?.abort();
-      return;
-    }
     if (method === FILE_ANNOTATE_PROGRESS_METHOD && isRecord(params)) {
       const listener = typeof params.requestId === "string" ? this.annotateUpdates.get(params.requestId) : undefined;
       const progress = listener ? parseFileAnnotationProgress(params) : undefined;
@@ -662,35 +631,13 @@ export class AcpClient {
   }
 
   private async handleIncomingRequest(method: string, params: unknown): Promise<unknown> {
-    if (method === PIX_SUPERVISOR_START_METHOD && this.handlers.onSupervisorStart) {
-      const request = parseSupervisorStartRequest(params);
-      const start = this.handlers.onSupervisorStart;
-      return this.trackLaunch(request.requestId, async (signal) => parseSupervisorStartResponse(await start(request, signal)));
-    }
-    if (method === PIX_SUPERVISOR_CLOSE_TAB_METHOD && this.handlers.onSupervisorCloseTab) {
-      const request = parseSupervisorCloseTabRequest(params);
-      const closeTab = this.handlers.onSupervisorCloseTab;
-      return parseSupervisorCloseTabResponse(await closeTab(request));
-    }
     if (method !== "elicitation/create" || !isRecord(params)) {
       throw new AcpIncomingRequestError(-32601, `unsupported client method: ${method}`);
     }
     return this.handlers.onElicitation(params as CreateElicitationRequest);
   }
 
-  /** Supervisor launches are cancelled by requestId via `pix/supervisor/start_cancel`. */
-  private async trackLaunch<T>(requestId: string, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    if (this.taskRuns.has(requestId)) throw new Error("Duplicate supervisor launch request");
-    const controller = new AbortController();
-    this.taskRuns.set(requestId, controller);
-    try { return await run(controller.signal); }
-    finally { this.taskRuns.delete(requestId); }
-  }
 
-  private cancelTaskRuns(): void {
-    for (const controller of this.taskRuns.values()) controller.abort();
-    this.taskRuns.clear();
-  }
 }
 
 function toError(value: unknown): Error {

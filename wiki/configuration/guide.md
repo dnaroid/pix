@@ -166,9 +166,11 @@ Desktop exposes routing in Settings → Models. Wizard-managed tiers (`simple`,
 `standard`, `complex`, `expert`) show model/thinking read-only with **Edit in
 wizard…**; custom tiers remain editable there. The router provider needs valid
 credentials independently of the target
-tier providers. Desktop supervisor worker tiers (`supervisor.workerModels`) are
-separate from routing tiers and involve no router; see
-[worker model tiers](../work-management/project-supervisor.md#worker-model-tiers).
+tier providers.
+
+Old `supervisor.workerModels` entries in `pix-desktop.jsonc` are inert. They
+are not offered in model setup; editing unrelated preferences does not require
+deleting these entries or resetting the file.
 
 ## Desktop configuration
 

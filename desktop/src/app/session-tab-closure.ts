@@ -1,6 +1,5 @@
 import { DRAFT_SESSION_TAB_ID } from "./draft-session.svelte";
-import { confirmRunningTabClose, confirmSupervisorTabClose } from "../lib/close-confirmation";
-import { sessionIsSupervisor } from "../lib/session-tabs";
+import { confirmRunningTabClose } from "../lib/close-confirmation";
 import { confirmDesktopDeletion } from "../lib/confirm-deletion";
 import type { SessionLoader, SessionTabControllerOptions } from "./session-tab-controller-options";
 
@@ -58,22 +57,10 @@ export function createSessionTabClosure(
     options.resetSessionActivity();
   }
 
-  function closeSessionTab(sessionId: string, preferredNextSessionId?: string, onClosing?: () => void): Promise<boolean> {
-    return closeTab(sessionId, preferredNextSessionId, onClosing);
-  }
-
-  function replaceRetiredSupervisorTab(sessionId: string, replacementId: string): Promise<boolean> {
-    if (options.state.sessionId !== replacementId || !options.tabSessionIds().includes(sessionId)) {
-      return Promise.resolve(false);
-    }
-    return closeTab(sessionId, replacementId, undefined, replacementId);
-  }
-
-  async function closeTab(
+  async function closeSessionTab(
     sessionId: string,
     preferredNextSessionId?: string,
     onClosing?: () => void,
-    replacementId?: string,
   ): Promise<boolean> {
     options.tabs.closeSelector();
     if (options.sessionMutationRunning() || sessionActions.isBusy(sessionId)) return false;
@@ -99,20 +86,16 @@ export function createSessionTabClosure(
     }
 
     const closingSession = options.catalog.sessions.find((session) => session.sessionId === sessionId);
-    // Rotation is confirmed by ACP even if a catalog refresh still shows the old marker.
-    const supervisor = !replacementId && !!closingSession && sessionIsSupervisor(closingSession);
-    if (supervisor || options.promptRunning(sessionId)) {
-      const running = options.promptRunning(sessionId);
+    if (options.promptRunning(sessionId)) {
       const title = closingSession?.title || "Untitled conversation";
       const confirmationClient = options.client();
       const confirmationWorkspace = options.workspace();
       if (!sessionActions.begin(sessionId)) return false;
       try {
-        if (!await (supervisor ? confirmSupervisorTabClose(running) : confirmRunningTabClose(title))) return false;
+        if (!await confirmRunningTabClose(title)) return false;
         if (confirmationClient !== options.client()
           || confirmationWorkspace !== options.workspace()
           || options.sessionMutationRunning()
-          || (replacementId && options.state.sessionId !== replacementId)
           || !options.tabSessionIds().includes(sessionId)) return false;
       } catch (error) {
         options.reportError(error);
@@ -140,14 +123,13 @@ export function createSessionTabClosure(
     }
     options.setErrorMessage(null);
     onClosing?.();
-    if (replacementId) options.tabs.replace(sessionId, replacementId);
-    else options.tabs.markClosed(sessionId);
+    options.tabs.markClosed(sessionId);
     // Retire ownership now, not on completion: pending sends, history and late
     // updates must not revive the closed view while ACP is stopping its runtime.
     // Keep transcript/composer snapshots until success so failure can restore it.
     options.forgetRuntime(sessionId);
     options.clearSessionActivity(sessionId);
-    options.retargetWorkbenchAnchors(sessionId, replacementId ?? nextSessionId);
+    options.retargetWorkbenchAnchors(sessionId, nextSessionId);
     let navigation: Promise<void> | undefined;
     if (wasActive) {
       options.history.cancel();
@@ -249,5 +231,5 @@ export function createSessionTabClosure(
     }
   }
 
-  return { closeWorkspaceSessions, closeSessionTab, replaceRetiredSupervisorTab, deleteSelectedSession };
+  return { closeWorkspaceSessions, closeSessionTab, deleteSelectedSession };
 }

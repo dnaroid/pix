@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { confirmRunningTabClose, confirmSupervisorTabClose } from "../lib/close-confirmation";
+import { confirmRunningTabClose } from "../lib/close-confirmation";
 import { confirmDesktopDeletion } from "../lib/confirm-deletion";
 import { createSessionActionTracker, createSessionTabClosure } from "./session-tab-closure";
 import type { SessionTabControllerOptions } from "./session-tab-controller-options";
 
-vi.mock("../lib/close-confirmation", () => ({ confirmRunningTabClose: vi.fn(), confirmSupervisorTabClose: vi.fn() }));
+vi.mock("../lib/close-confirmation", () => ({ confirmRunningTabClose: vi.fn() }));
 vi.mock("../lib/confirm-deletion", () => ({ confirmDesktopDeletion: vi.fn() }));
 beforeEach(() => {
   vi.mocked(confirmRunningTabClose).mockReset().mockResolvedValue(true);
-  vi.mocked(confirmSupervisorTabClose).mockReset().mockResolvedValue(true);
   vi.mocked(confirmDesktopDeletion).mockReset().mockResolvedValue(true);
 });
 
@@ -99,35 +98,6 @@ function createHarness(
 }
 
 describe("session tab closure", () => {
-  it("replaces only the retired supervisor tab after the new one is selected, even with a stale catalog marker", async () => {
-    const h = createHarness("fresh", ["ordinary", "old", "fresh"], async () => ({}));
-    h.options.catalog.sessions.find((session) => session.sessionId === "old")!._meta = { "pix.supervisor": true };
-    h.setActiveSession("ordinary");
-    await expect(h.closure.replaceRetiredSupervisorTab("old", "fresh")).resolves.toBe(false);
-    h.setActiveSession("fresh");
-    await expect(h.closure.replaceRetiredSupervisorTab("not-open", "fresh")).resolves.toBe(false);
-    await expect(h.closure.replaceRetiredSupervisorTab("old", "fresh")).resolves.toBe(true);
-    expect(h.tabs.replace).toHaveBeenCalledExactlyOnceWith("old", "fresh");
-    expect(h.options.retargetWorkbenchAnchors).toHaveBeenCalledWith("old", "fresh");
-    expect(h.client.closeSession).toHaveBeenCalledExactlyOnceWith("old");
-    expect(h.client.deleteSession).not.toHaveBeenCalled();
-    expect(h.loadSession).not.toHaveBeenCalled();
-    expect(confirmSupervisorTabClose).not.toHaveBeenCalled();
-  });
-
-  it("asks before closing an idle supervisor tab and keeps it on cancel", async () => {
-    const h = createHarness("active", ["active", "background"], async () => ({}));
-    (h.options.catalog.sessions[0] as { _meta?: Record<string, unknown> })._meta = { "pix.supervisor": true };
-    vi.mocked(confirmSupervisorTabClose).mockResolvedValueOnce(false);
-    await expect(h.closure.closeSessionTab("active")).resolves.toBe(false);
-    expect(confirmSupervisorTabClose).toHaveBeenCalledWith(false);
-    expect(confirmRunningTabClose).not.toHaveBeenCalled();
-    expect(h.client.closeSession).not.toHaveBeenCalled();
-    await expect(h.closure.closeSessionTab("active")).resolves.toBe(true);
-    expect(h.client.closeSession).toHaveBeenCalledOnce();
-    expect(h.client.deleteSession).not.toHaveBeenCalled();
-  });
-
   it.each(["active", "background"])("cancelling running %s close preserves the tab and runtime", async (id) => {
     const h = createHarness("active", ["active", "background"], async () => ({}));
     const onClosing = vi.fn();

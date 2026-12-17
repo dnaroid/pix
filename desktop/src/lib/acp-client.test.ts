@@ -6,7 +6,6 @@ import { PIX_USAGE_STATS_CHANGED_METHOD } from "../../../acp/src/acp/usage-stats
 import { createSessionActivityStore } from "../app/session-activity.svelte";
 import { TODO_STATE_CHANNEL } from "./session-todos";
 import { parseQueueState } from "./acp-response-parsers";
-import { PIX_SUPERVISOR_START_METHOD, PIX_SUPERVISOR_START_CANCEL_METHOD, PIX_SUPERVISOR_CLOSE_TAB_METHOD } from "../../../acp/src/acp/supervisor-contract";
 
 class FakeTransport implements AcpTransport {
   handlers?: AcpTransportHandlers;
@@ -93,64 +92,6 @@ describe("ACP JSON-RPC client", () => {
     await client.dispose();
   });
 
-  it("routes validated supervisor starts and cancels them by request id", async () => {
-    const transport = new FakeTransport();
-    let signal!: AbortSignal;
-    let finish!: () => void;
-    const onSupervisorStart = vi.fn(async (_request: unknown, abort: AbortSignal) => {
-      signal = abort;
-      await new Promise<void>((resolve) => { finish = resolve; });
-      return { sessionId: "worker" };
-    });
-    const client = await startedClient(transport, { onSupervisorStart });
-    const request = { requestId: "s1", cwd: "/workspace", sourceSessionId: "sup", item: { kind: "prompt", text: "fix it" } };
-    transport.message({ jsonrpc: "2.0", id: 100, method: PIX_SUPERVISOR_START_METHOD, params: { ...request, item: { kind: "plan", path: "/etc/passwd" } } });
-    await vi.waitFor(() => expect(transport.sent).toHaveLength(2));
-    expect(requestAt(transport, 1)).toHaveProperty("error");
-    transport.message({ jsonrpc: "2.0", id: 101, method: PIX_SUPERVISOR_START_METHOD, params: request });
-    await vi.waitFor(() => expect(onSupervisorStart).toHaveBeenCalledWith(request, expect.any(AbortSignal)));
-    transport.message({ jsonrpc: "2.0", method: PIX_SUPERVISOR_START_CANCEL_METHOD, params: { requestId: "s1" } });
-    expect(signal.aborted).toBe(true);
-    finish();
-    await vi.waitFor(() => expect(transport.sent).toHaveLength(3));
-    expect(requestAt(transport, 2)).toMatchObject({ id: 101, result: { sessionId: "worker" } });
-    await client.dispose();
-  });
-
-  it("routes supervisor close-tab requests and validates both directions", async () => {
-    const transport = new FakeTransport();
-    const onSupervisorCloseTab = vi.fn(async (request: { cwd: string; sessionId: string }) => ({ closed: request.sessionId === "w" }));
-    const client = await startedClient(transport, { onSupervisorCloseTab });
-    transport.message({ jsonrpc: "2.0", id: 200, method: PIX_SUPERVISOR_CLOSE_TAB_METHOD, params: { cwd: "/workspace", sessionId: "" } });
-    await vi.waitFor(() => expect(transport.sent).toHaveLength(2));
-    expect(requestAt(transport, 1)).toHaveProperty("error");
-    transport.message({ jsonrpc: "2.0", id: 201, method: PIX_SUPERVISOR_CLOSE_TAB_METHOD, params: { cwd: "/workspace", sessionId: "w" } });
-    await vi.waitFor(() => expect(onSupervisorCloseTab).toHaveBeenCalledWith({ cwd: "/workspace", sessionId: "w" }));
-    await vi.waitFor(() => expect(requestAt(transport, 2)).toMatchObject({ id: 201, result: { closed: true } }));
-    await client.dispose();
-  });
-
-  it.each(["cancel", "dispose", "exit"])("cancels in-flight supervisor launch on %s and rejects duplicate request ids", async (reason) => {
-    const transport = new FakeTransport();
-    let signal!: AbortSignal;
-    let finish!: () => void;
-    const client = await startedClient(transport, { onSupervisorStart: async (_request: unknown, abort: AbortSignal) => {
-      signal = abort;
-      await new Promise<void>((resolve) => { finish = resolve; });
-      return { sessionId: "worker" };
-    } });
-    const request = { requestId: "r1", cwd: "/workspace", sourceSessionId: "sup", item: { kind: "prompt", text: "x" } };
-    transport.message({ jsonrpc: "2.0", id: 100, method: PIX_SUPERVISOR_START_METHOD, params: request });
-    transport.message({ jsonrpc: "2.0", id: 101, method: PIX_SUPERVISOR_START_METHOD, params: request });
-    await vi.waitFor(() => expect(transport.sent).toHaveLength(2));
-    expect(requestAt(transport, 1)).toHaveProperty("error");
-    if (reason === "cancel") transport.message({ jsonrpc: "2.0", method: PIX_SUPERVISOR_START_CANCEL_METHOD, params: { requestId: "r1" } });
-    else if (reason === "dispose") await client.dispose();
-    else transport.exit({ generation: 1, code: 1, success: false, requested: false, error: null });
-    expect(signal.aborted).toBe(true);
-    finish();
-    await client.dispose();
-  });
   it("routes explicit per-source indexing separately from queries and forwards cancellation", async () => {
     const transport = new FakeTransport();
     const client = await startedClient(transport);

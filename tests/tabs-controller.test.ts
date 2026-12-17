@@ -1024,7 +1024,7 @@ describe("AppTabsController", () => {
 		assert.deepEqual(currentDeferred[0]?.images, [{ type: "image", data: "base64-image", mimeType: "image/png" }]);
 	});
 
-	it("persists and restores auto steering queued messages after startup", async () => {
+	for (const legacy of [false, true]) it(`restores persisted auto steering on startup (hold legacy batch: ${legacy})`, async () => {
 		const dir = await mkdtemp(join(tmpdir(), "pix-tabs-auto-"));
 		const sessionPath = join(dir, "one.jsonl");
 		const tabsPath = join(dir, "tabs.json");
@@ -1086,6 +1086,11 @@ describe("AppTabsController", () => {
 		assert.equal(saved.version, 4);
 		assert.deepEqual(saved.tabs[0]?.autoUserMessages?.map((message) => message.displayText), ["queued auto"]);
 		assert.deepEqual(saved.tabs[0]?.autoUserMessages?.[0]?.images, [{ type: "image", data: "base64-auto", mimeType: "image/png" }]);
+		if (legacy) {
+			saved.tabs[0]!.autoUserMessages!.push(submittedMessage("[Supervisor] manual review"));
+			await writeFile(tabsPath, JSON.stringify(saved));
+		}
+		let paused: SubmittedUserMessage[] = [];
 
 		currentAuto = [];
 		const restoredController = new AppTabsController({
@@ -1112,10 +1117,11 @@ describe("AppTabsController", () => {
 			restoreInputState: () => {},
 			captureAutoUserMessages: () => currentAuto,
 			restoreAutoUserMessages: (messages) => {
+				if (legacy) assert.deepEqual(messages, []);
 				currentAuto = messages.map((message) => ({ ...message, images: message.images.map((image) => ({ ...image })) }));
 			},
-			captureDeferredUserMessages: () => [],
-			restoreDeferredUserMessages: () => {},
+			captureDeferredUserMessages: () => paused,
+			restoreDeferredUserMessages: messages => { paused = [...messages]; },
 			addEntry: () => {},
 			showToast: () => {},
 			render: () => {},
@@ -1129,6 +1135,11 @@ describe("AppTabsController", () => {
 
 		await restoredController.restoreAfterStartup();
 
+		if (legacy) {
+			assert.deepEqual(paused, saved.tabs[0]!.autoUserMessages);
+			assert.deepEqual(currentAuto, []);
+			return;
+		}
 		assert.deepEqual(currentAuto.map((message) => message.displayText), ["queued auto"]);
 		assert.deepEqual(currentAuto[0]?.images, [{ type: "image", data: "base64-auto", mimeType: "image/png" }]);
 	});

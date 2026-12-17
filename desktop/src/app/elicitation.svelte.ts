@@ -193,15 +193,6 @@ export function createElicitationStore(options: ElicitationStoreOptions) {
     pending.resolve(interruptedResponse(pending));
   }
 
-  function resolveSupervisorQuestion(sessionId: string, questionId: string): void {
-    const pending = pendingBySession.get(sessionId);
-    if (pending?.kind !== "question" || pending.elicitationId !== questionId) return;
-    remove(pending);
-    options.cancelQuestionImageOperation(pending.requestId);
-    // ACP already sent the worker's answer; this only completes the Desktop RPC.
-    pending.resolve({ action: "cancel" });
-  }
-
   function interruptedResponse(pending: PendingElicitation): CreateElicitationResponse {
     return pending.kind === "question"
       ? { action: "cancel", _meta: { "_pix/question-interrupted": true } }
@@ -245,7 +236,6 @@ export function createElicitationStore(options: ElicitationStoreOptions) {
     answerQuestion,
     cancel,
     cancelForSession,
-    resolveSupervisorQuestion,
     dismissForm,
     requestLocalTextInput,
   };

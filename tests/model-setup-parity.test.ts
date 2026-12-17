@@ -22,16 +22,21 @@ test("acp and root suite config writers agree", () => {
 	for (const s of sources) assert.equal(applyRolesToSuiteConfig(s, roles), applyModelRolesToSuiteConfig(s, roles));
 });
 
-test("supervisor complexity assignments and thinking are saved only to Desktop", () => {
+test("retired worker settings are ignored and preserved", () => {
 	const overrides = { "supervisor-simple:thinking": "", "supervisor-standard": "p/selected", "supervisor-standard:thinking": "off" };
 	const source = '{"supervisor":{"workerModels":{"simple":{"modelRef":"p/old","thinking":"high"}}}}';
 	const output = applyRolesToDesktopConfig(source, roles, overrides);
 	assert.equal(output, applyModelRolesToDesktopConfig(source, roles, overrides));
-	assert.deepEqual(JSON.parse(output).supervisor.workerModels, {
-		simple: { modelRef: roles.fast },
-		standard: { modelRef: "p/selected", thinking: "off" },
-		complex: { modelRef: roles.strong },
-	});
+	assert.deepEqual(JSON.parse(output).supervisor, JSON.parse(source).supervisor);
+	const commented = source.replace('{', '{ // keep archive\n"other": 123,');
+	const edited = applyRolesToDesktopConfig(commented, roles, { "knowledge-judge-desktop": "p/new" });
+	assert.equal(edited, applyModelRolesToDesktopConfig(commented, roles, { "knowledge-judge-desktop": "p/new" }));
+	assert.match(edited, /\/\/ keep archive/);
+	assert.match(edited, /p\/new/);
+	const parsed = JSON.parse(edited.replace("// keep archive", ""));
+	assert.equal(parsed.other, 123);
+	assert.deepEqual(parsed.supervisor, JSON.parse(source).supervisor);
+	assert.ok(!MODEL_SLOTS.some(slot => slot.id.startsWith("supervisor-")));
 	assert.equal(JSON.parse(applyRolesToPixConfig("", roles, overrides)).supervisor, undefined);
 });
 

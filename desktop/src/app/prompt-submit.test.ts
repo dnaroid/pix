@@ -4,12 +4,10 @@ import { createPromptSubmit } from "./prompt-submit";
 
 describe("createPromptSubmit /new", () => {
   it.each([
-    { command: "/new", supervisorActive: true, running: false, action: "fresh" },
-    { command: "/new", supervisorActive: false, running: false, action: "start" },
-    { command: "/new_tab", supervisorActive: true, running: false, action: "start" },
-    { command: "/new", supervisorActive: true, running: true, action: "none" },
-  ])("routes $command with supervisor=$supervisorActive and running=$running to $action", async ({ command, supervisorActive, running, action }) => {
-    const openFresh = vi.fn(async () => {});
+    { command: "/new", running: false, action: "start" },
+    { command: "/new_tab", running: false, action: "start" },
+    { command: "/new", running: true, action: "none" },
+  ])("routes $command with running=$running to $action", async ({ command, running, action }) => {
     const openSessionStartTab = vi.fn();
     const setPromptText = vi.fn();
     const submit = createPromptSubmit({
@@ -24,14 +22,12 @@ describe("createPromptSubmit /new", () => {
       activeSessionId: () => "session",
       sessionRuntimeReady: () => true,
       promptRunning: () => running,
-      supervisor: { isActive: () => supervisorActive, openFresh },
       openSessionStartTab,
       setPromptText,
     } as unknown as Parameters<typeof createPromptSubmit>[0]);
 
     await submit.submit();
 
-    expect(openFresh).toHaveBeenCalledTimes(action === "fresh" ? 1 : 0);
     expect(openSessionStartTab).toHaveBeenCalledTimes(action === "start" ? 1 : 0);
     if (action === "none") expect(setPromptText).not.toHaveBeenCalled();
     else expect(setPromptText).toHaveBeenCalledWith("");

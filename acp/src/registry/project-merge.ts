@@ -1,8 +1,9 @@
+import { openRegistryLibrary } from "./library/open.js";
 import { join } from "node:path";
 import { RegistryContext, RegistryExecutor, notify } from "./context.js";
 import { PROJECT_DIR, PROJECT_PLANS_DIR, PROJECT_WORKSPACE_FILE, ProjectArtifact, ProjectProvenanceEntry, REGISTRY_PROJECTS_DIR, RegistryRuntime, canonicalPlanFileName } from "./model.js";
 import { loadRuntimeConfig } from "./config.js";
-import { ensureRegistryCache, projectArtifactRevision, resolveProjectKey } from "./git.js";
+import { projectArtifactRevision, resolveProjectKey } from "./git.js";
 import { readProvenance, recordProjectProvenance } from "./provenance.js";
 import { pathExists, projectArtifactLocalPath, projectArtifactRegistryPath, projectArtifactRelativePaths } from "./paths.js";
 import { hashProjectArtifactLocal, hashProjectArtifactRemote } from "./task-bundle.js";
@@ -34,14 +35,14 @@ function artifactFilter(artifact: ProjectArtifact): ((name: string) => boolean) 
 
 async function projectSides(executor: RegistryExecutor, ctx: RegistryContext, artifact: ProjectArtifact): Promise<ProjectSides> {
 	const runtime = loadRuntimeConfig(ctx.cwd);
-	await ensureRegistryCache(executor, runtime);
+	await openRegistryLibrary(executor, runtime, { fetch: true });
 	const projectKey = await resolveProjectKey(executor, ctx.cwd);
 	const tracked = (await readProvenance(ctx)).projectResources[artifact];
 	if (!tracked) throw new Error(`Project ${artifact} state is not tracked by the registry, so it has no baseline to merge from.`);
 	if (tracked.remote !== runtime.remote || tracked.branch !== runtime.branch || tracked.projectKey !== projectKey) {
 		throw new Error(`${artifact} state is tracked under another registry/branch/project key. Check Registry before merging.`);
 	}
-	if (!(await pathExists(projectArtifactRegistryPath(runtime.cacheDir, projectKey, artifact)))) {
+	if (!(await pathExists(projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact)))) {
 		throw new Error(`Registry has no ${artifact} state for project ${projectKey}.`);
 	}
 	const localExists = artifact === "tasks" ? await localTasksExist(ctx.cwd) : await pathExists(projectArtifactLocalPath(ctx.cwd, artifact));
@@ -65,7 +66,7 @@ async function computeProjectMerge(executor: RegistryExecutor, ctx: RegistryCont
 	const { runtime, projectKey, artifact, tracked } = sides;
 	if (artifact === "tasks") throw new Error(TASKS_NOT_MERGEABLE);
 	const baseDir = join(work, "base");
-	await materializeRevision(executor, runtime.cacheDir, tracked.revision, projectArtifactRelativePaths(projectKey, artifact), baseDir);
+	await materializeRevision(executor, runtime.libraryDir, tracked.revision, projectArtifactRelativePaths(projectKey, artifact), baseDir);
 	const baseRoot = join(baseDir, REGISTRY_PROJECTS_DIR, projectKey);
 	const root = artifactRoot(artifact);
 	const basePath = join(baseRoot, root);
@@ -77,7 +78,7 @@ async function computeProjectMerge(executor: RegistryExecutor, ctx: RegistryCont
 		roots: [root],
 		base: baseRoot,
 		ours: join(ctx.cwd, PROJECT_DIR),
-		theirs: join(runtime.cacheDir, REGISTRY_PROJECTS_DIR, projectKey),
+		theirs: join(runtime.libraryDir, REGISTRY_PROJECTS_DIR, projectKey),
 		...(filter ? { acceptFile: filter } : {}),
 	}, work);
 }
@@ -100,9 +101,9 @@ export async function previewProjectMerge(executor: RegistryExecutor, ctx: Regis
 export async function compareProjectArtifact(executor: RegistryExecutor, ctx: RegistryContext, artifact: ProjectArtifact): Promise<RegistryDiffFile[]> {
 	if (artifact === "tasks") throw new Error("Project tasks are stored in a database; a file comparison is not available.");
 	const runtime = loadRuntimeConfig(ctx.cwd);
-	await ensureRegistryCache(executor, runtime);
+	await openRegistryLibrary(executor, runtime, { fetch: true });
 	const projectKey = await resolveProjectKey(executor, ctx.cwd);
-	return collectRegistryFileDiff(join(runtime.cacheDir, REGISTRY_PROJECTS_DIR, projectKey), join(ctx.cwd, PROJECT_DIR), [artifactRoot(artifact)], artifactFilter(artifact));
+	return collectRegistryFileDiff(join(runtime.libraryDir, REGISTRY_PROJECTS_DIR, projectKey), join(ctx.cwd, PROJECT_DIR), [artifactRoot(artifact)], artifactFilter(artifact));
 }
 
 /** Three-way merge of diverged plans/workspace state; see mergeResource for the baseline rules. */

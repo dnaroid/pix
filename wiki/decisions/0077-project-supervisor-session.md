@@ -1,6 +1,6 @@
 # 0077 — Project supervisor session on autopilot
 
-- Status: accepted (design direction; implemented: all plan phases 0–3; manual Desktop acceptance pending)
+- Status: superseded
 - Recorded: 2026-11-17
 - Decided: 2026-11-17
 - Owner / approval evidence: user request in Pi session
@@ -15,8 +15,8 @@
   parallel sessions and 5 rework rounds; strong model; ADR + spec + plan.
   The ACP/Desktop responsibility split below is an agent proposal not
   separately reviewed by the user.
-- Governing spec: [Project supervisor](../work-management/project-supervisor.md)
-- Replaces / replaced by: none. Related: [0019](0019-desktop-persistent-council-sessions.md)
+- Governing spec: original spec retired; see [ACP](../architecture/acp.md) for recovery.
+- Replaces / replaced by: replaced by [0082](0082-retire-project-supervisor.md). Related: [0019](0019-desktop-persistent-council-sessions.md)
   and [0071](0071-brainstorm-skill-on-subagents.md) (council session hosting
   and its removal), [0072](0072-session-native-subagents.md) (sub-agents),
   [0064](0064-sqlite-project-tasks.md) (task authorization).

@@ -1,9 +1,9 @@
 import type { ProjectTreeEntry } from "./project-tree";
 
 // Keep aligned with the native project cleanup allowlists. Disposable containers
-// are canonical storage locations, but intentionally receive no visual accent.
+// and preserved legacy archives intentionally receive no visual accent.
 const durableDirectories = new Set([
-  "agents", "explanations", "file-history", "plans", "search", "skills", "supervisor", "task-attachments", "translations", "workspace.jsonc.lock",
+  "agents", "explanations", "file-history", "plans", "search", "skills", "task-attachments", "translations", "workspace.jsonc.lock",
 ]);
 const canonicalFiles = new Set([
   "AGENTS.md", "agent-model-overrides.json", "pi-tools-suite.jsonc",

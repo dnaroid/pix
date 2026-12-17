@@ -125,9 +125,9 @@ JSONC/task overlay import or fallback.
    artifact collapses into one project operation. The automatic request is
    `sync-project`, handled directly by the ACP Registry service; it never
    opens confirmation dialogs or emits successful-push notifications. It syncs
-   tasks/plans/workspace and also saves newly discovered Local-only project
-   skills/agents under `projects/<key>/skills|agents`. Published resource edits
-   and unsafe/conflict/removal states are not automatically pushed. It never
+   tasks/plans/workspace only. It never publishes or updates skills/agents,
+   including newly discovered Local-only ones (those are published explicitly).
+   Unsafe/conflict/removal states are not automatically pushed. It never
    promotes a resource to Global (see publication/tags spec).
    Untracked remote collisions and changed tracked content (published bytes
    differing from the baseline) return actionable errors without overwrite;
@@ -135,7 +135,7 @@ JSONC/task overlay import or fallback.
    never merged automatically; they are resolved only by the explicit Merge or
    Mark as merged actions (see publication/tags spec).
    Initial/refresh snapshots seed safe local-only/local-changes project artifacts
-   and Local-only project resources.
+   only; Local-only project resources are not scheduled for sync.
    Persistent poll observations neither restart debounce nor clear terminal
    errors, and different artifacts are retained while pending or in flight.
 10. Background sync never takes the Desktop foreground-operation lock. Registry
@@ -143,7 +143,7 @@ JSONC/task overlay import or fallback.
     ACP executes filesystem/Git operations directly in its Registry service.
     No Pi runtime or conversation session is created, loaded, or required. A
     blocked sync remains pending and retries on a short idle cadence instead of
-    dropping dirty state. Background project sync and resource auto-push do not
+    dropping dirty state. Background project sync does not
     occupy the foreground Registry action slot, so resource-menu commands remain
     available. Selecting one reserves that slot and waits for the current
     background RPC to settle (including failure), preventing another automatic
@@ -240,8 +240,9 @@ JSONC/task overlay import or fallback.
     prompts for connection when no remote is configured. Project-state
     initialization is likewise independent: an uninitialized tasks/plans
     scaffold does not hide the reusable-resource catalog.
-    Routine local project changes display automatic background sync rather
-    than a manual review/push prompt; actual conflicts, missing keys, remote
+    Routine local project-artifact changes (tasks, plans, workspace) display
+    automatic background sync rather than a manual review/push prompt; resource
+    changes never auto-sync. Actual conflicts, missing keys, remote
     changes and errors retain review actions and diagnostics.
     Installed agent cards with an explicit `models` entry, legacy `model`, or
     `modelByParent` mapping expose a selector backed by the existing searchable
@@ -357,11 +358,11 @@ JSONC/task overlay import or fallback.
   the notification reports processed, skipped and failed counts.
 - Registry cleanup is allowlist-based and never resets project state. The
   canonical top-level project directories are `agents/`, `artifacts/`,
-  `plans/`, `search/`, `skills/`, `subagents/`, `supervisor/`, and
-  `task-attachments/`.
+  `file-history/`, `plans/`, `search/`, `workspace.jsonc.lock/`, `skills/`,
+  `subagents/`, `task-attachments/`, `translations/` and `explanations/`.
+  The retired `supervisor/` archive is separately protected, not canonical.
   Unsupported legacy `tasks.d/` is not canonical and is reclaimable.
-- Cleanup preserves the canonical `agents/`, `plans/`, `search/`, `skills/`,
-  `supervisor/`, and `task-attachments/` trees, but removes every entry recursively inside
+- Cleanup preserves other canonical trees, but removes entries recursively inside
   `.pi/artifacts/` and `.pi/subagents/` while leaving those two container
   directories in place. Subagent cleanup preserves any scope containing
   owned-launch records; Manual Clean removes its other contents but retains
@@ -372,7 +373,10 @@ JSONC/task overlay import or fallback.
   including SQLite WAL/SHM sidecars. Session deletion prunes index rows; it does
   not delete the database. See [Desktop universal search](../../search/desktop-universal-search.md).
 - Any other regular top-level directory directly under `.pi/` is non-canonical
-  and is removed recursively. Top-level regular files are allowlist-based too:
+  and is removed recursively, except the Registry library `registry/` and
+  migration backups `registry-backups/`, and the library lock `registry.lock/`.
+  Manual and TTL Clean never traverse or remove these paths, including when the workspace is `$HOME` (so
+  `.pi` is `~/.pi`). Top-level regular files are allowlist-based too:
   `AGENTS.md` (untracked personal rules for Pix context),
   `pi-tools-suite.jsonc`, `pix-desktop.jsonc`, `pix.jsonc`,
   `qa_auth.jsonc`, `plan-launches.json`, `registry.json`, `registry.jsonc`, `tasks.sqlite`, `tasks.sqlite-wal`,
@@ -397,7 +401,7 @@ JSONC/task overlay import or fallback.
   policy in the background with a 72-hour TTL. The project open path does not
   wait for cleanup and the foreground operation lock is not taken.
 - TTL cleanup treats each direct child of `.pi/artifacts/` and `.pi/subagents/`,
-  each non-canonical top-level file/directory, and the other ordinary cleanup
+  each non-canonical top-level file/directory (never `registry/`, `registry-backups/` or `registry.lock/`), and the other ordinary cleanup
   targets as one candidate. A candidate is removed only when its own modification
   time and every entry in its subtree are at least 72 hours old. The candidate
   is re-checked immediately before deletion so activity that begins during size

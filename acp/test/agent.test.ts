@@ -88,11 +88,8 @@ import type {
 	AutocompleteResponse,
 } from "../src/acp/autocomplete.js";
 import { SessionMapStore } from "../src/acp/session-map.js";
-import type { SessionEvent } from "../src/acp/session-events.js";
-import { parseSupervisorMandateResponse, parseSupervisorOpenResponse, SUPERVISOR_QUESTION_RESOLVED_CHANNEL, SUPERVISOR_WORKER_PREAMBLE } from "../src/acp/supervisor-contract.js";
 import { PIX_SESSION_CATALOG_CHANGED_METHOD } from "../src/acp/session-catalog-contract.js";
-import { createSupervisorStore } from "../src/acp/supervisor-store.js";
-import type { PersistedDesktopQueues } from "../src/acp/queue-store.js";
+import { loadDesktopQueues, saveDesktopQueues, type PersistedDesktopQueues } from "../src/acp/queue-store.js";
 import type { DesktopForkSnapshot, DesktopForkChild } from "../src/acp/desktop-fork-snapshot.js";
 import type { Logger } from "../src/logging.js";
 import type {
@@ -5259,6 +5256,34 @@ test("Desktop source process exit invalidates a gated fork completion and never 
 	assert.equal((await new SessionMapStore(h.sessionMapPath, TEST_LOGGER).list()).length, 1);
 });
 
+test("Pix Desktop recovery only takes ordinary auto once and allows manual edit of legacy deliveries", async () => {
+	const artifacts = fileURLToPath(new URL("../../.pi/artifacts/", import.meta.url));
+	await mkdir(artifacts, { recursive: true });
+	const root = mkdtempSync(join(artifacts, "queue-agent-"));
+	for (const legacy of ["[Supervisor] manual", "\0pix:supervisor-response:{}", ""]) {
+		const path = join(root, `${legacy.length}.jsonl`);
+		const message = { id: "old", promptText: legacy || "send", displayText: "display", images: [] };
+		await saveDesktopQueues(root, path, { auto: [message], deferred: [] }, root);
+		const harness = createTestAdapter({
+			loadDesktopQueues: () => loadDesktopQueues(root, path, root),
+			saveDesktopQueues: (_cwd, _path, queues) => saveDesktopQueues(root, path, queues, root),
+		});
+		await connectAs(harness.adapter, "pix-desktop", async cx => {
+			const { sessionId } = await cx.request("session/new", { cwd: root, mcpServers: [] }) as { sessionId: string };
+			const take = () => cx.request(PIX_TAKE_AUTO_MESSAGE_METHOD, { sessionId });
+			assert.deepEqual(await take(), legacy ? {} : { message });
+			assert.deepEqual(await take(), {});
+			if (legacy) {
+				if (legacy.startsWith("\0")) await assert.rejects(cx.request(PIX_QUEUE_ACTION_METHOD, { sessionId, source: "deferred", index: 0, text: "display", action: "send-now" }), /Obsolete service response/u);
+				const edited = await cx.request(PIX_QUEUE_ACTION_METHOD, { sessionId, source: "deferred", index: 0, text: "display", action: "edit" });
+				assert.deepEqual(edited, { message });
+			}
+			const queues = await loadDesktopQueues(root, path, root);
+			assert.deepEqual([...queues.auto, ...queues.deferred], []);
+		});
+	}
+});
+
 test("Pix Desktop deferred queue persists and edit returns the paused message", async () => {
 	let persisted: { auto: DesktopQueuedUserMessage[]; deferred: DesktopQueuedUserMessage[] } = {
 		auto: [],
@@ -5532,16 +5557,30 @@ test("pix/session/reload respawns the pi client and reports the reload", async (
 	);
 });
 
+test("retired project management requests are unsupported and never start Pi", async () => {
+	const harness = createTestAdapter();
+	try {
+		await connectAs(harness.adapter, "pix-desktop", async (cx) => {
+			await cx.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "pix-desktop" } });
+			for (const op of ["open", "handover", "mandate"]) {
+				await assert.rejects(cx.request("pix/supervisor/" + op, { cwd: "/tmp/obsolete" }), /method not found|unsupported|unknown method/i);
+			}
+			assert.equal(harness.clients.length, 0);
+		});
+	} finally {
+		await harness.adapter.dispose();
+	}
+});
+
 for (const available of [true, false]) {
-	test(`pix/session/reload ${available ? "keeps" : "reports losing"} the supervisor's selected model`, async (t) => {
-		const cwd = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-reload-"));
+	test(`pix/session/reload ${available ? "keeps" : "reports losing"} the selected model`, async (t) => {
+		const cwd = mkdtempSync(join(tmpdir(), "pix-acp-reload-"));
 		const fakes: FakePiClient[] = [];
 		const warnings: string[] = [];
 		const messages: string[] = [];
 		const opus = { provider: "anthropic", id: "claude-opus", reasoning: true };
 		const glm = { provider: "zai", id: "glm-5.4", reasoning: true };
 		const harness = createTestAdapter({
-			supervisorExtensionPath: "/opt/pix/supervisor.js",
 			logger: { ...TEST_LOGGER, warn: (message) => { warnings.push(message); } },
 			createPiClient: () => {
 				const fake = new FakePiClient();
@@ -5573,7 +5612,7 @@ for (const available of [true, false]) {
 		});
 		await connectAs(harness.adapter, "pix-desktop", async (cx) => {
 			await cx.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "pix-desktop", version: "test" } });
-			const { sessionId } = parseSupervisorOpenResponse(await cx.request("pix/supervisor/open", { cwd }));
+			const { sessionId } = await cx.request("session/new", { cwd, mcpServers: [] }) as { sessionId: string };
 			await cx.request("session/set_config_option", { sessionId, configId: "model", value: "anthropic/claude-opus" });
 			await cx.request("session/set_config_option", { sessionId, configId: "thought_level", value: "high" });
 			const { configOptions } = await cx.request("pix/session/reload", { sessionId }) as SetSessionConfigOptionResponse;
@@ -6308,653 +6347,3 @@ async function waitFor(condition: () => boolean, timeoutMs = 1000): Promise<void
 		await new Promise((resolve) => setTimeout(resolve, 5));
 	}
 }
-
-test("session lifecycle events reach in-process subscribers and stop at teardown", async () => {
-	const harness = createTestAdapter();
-	const events: SessionEvent[] = [];
-	const unsubscribe = harness.adapter.subscribeSessionEvents((event) => events.push(event));
-	try {
-		await connect(harness.adapter, async (cx) => {
-			const { sessionId } = await cx.request("session/new", { cwd: "/tmp/session-events", mcpServers: [] }) as { sessionId: string };
-			const pi = harness.clients[0]!;
-			const pending = cx.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "edit a file" }] });
-			await waitFor(() => pi.promptCalls.length === 1);
-			pi.emit({ type: "agent_start" });
-			pi.emit({ type: "tool_execution_start", toolCallId: "w1", toolName: "Write", args: { file_path: "src/a.ts" } } as unknown as PiEvent);
-			pi.emit({ type: "tool_execution_end", toolCallId: "w1", toolName: "Write", result: { content: [] }, isError: false } as unknown as PiEvent);
-			pi.emit({
-				type: "agent_end",
-				messages: [{ role: "assistant", content: [], stopReason: "stop" }],
-				willRetry: false,
-			} as unknown as JsonAgentSessionEvent);
-			pi.emit({ type: "agent_settled" });
-			const result = await pending as { stopReason: string };
-			assert.equal(result.stopReason, "end_turn");
-			assert.deepEqual(events.map(({ at: _at, ...event }) => event), [
-				{ type: "file_changed", sessionId, path: "src/a.ts" },
-				{ type: "settled", sessionId, stopReason: "end_turn", touchedFiles: ["src/a.ts"] },
-			]);
-			assert.deepEqual(harness.adapter.sessionTouchedFiles(sessionId), ["src/a.ts"]);
-
-			await cx.request("session/close", { sessionId });
-			// A retired runtime's late events never reach subscribers.
-			pi.emit({ type: "agent_start" });
-			pi.emit({ type: "tool_execution_start", toolCallId: "late", toolName: "Write", args: { file_path: "late.ts" } } as unknown as PiEvent);
-			pi.emit({ type: "tool_execution_end", toolCallId: "late", toolName: "Write", result: { content: [] }, isError: false } as unknown as PiEvent);
-			pi.emit({ type: "agent_settled" });
-			assert.equal(events.length, 2);
-		});
-	} finally {
-		unsubscribe();
-		await harness.adapter.dispose();
-	}
-});
-
-test("project supervisor: one Desktop-only session per project gets the supervisor tool and bridge", async (t) => {
-	const agentDir = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-agent-"));
-	const cwd = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-"));
-	t.after(() => Promise.all([rm(agentDir, { recursive: true, force: true }), rm(cwd, { recursive: true, force: true })]).then(() => undefined));
-	const path = "/opt/pix/supervisor.js";
-	const harness = createTestAdapter({ agentDir, supervisorExtensionPath: path });
-	try {
-		await connectAs(harness.adapter, "pix-desktop", async (cx) => {
-			await cx.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "pix-desktop", version: "test" } });
-			const [first, second] = await Promise.all([
-				cx.request("pix/supervisor/open", { cwd }) as Promise<{ sessionId: string; created: boolean }>,
-				cx.request("pix/supervisor/open", { cwd }) as Promise<{ sessionId: string; created: boolean }>,
-			]);
-			assert.equal(first.sessionId, second.sessionId, "concurrent opens share one session");
-			assert.equal(harness.clients.length, 1);
-			assert.ok(harness.options[0]?.args?.includes(path));
-			assert.equal(harness.options[0]?.env?.["PIX_SUPERVISOR_BRIDGE"], "1");
-			assert.deepEqual(harness.clients[0]!.nameCalls, ["Project supervisor"]);
-			const reopened = await cx.request("pix/supervisor/open", { cwd }) as { sessionId: string; created: boolean };
-			assert.deepEqual(reopened, { sessionId: first.sessionId, created: false });
-
-			const worker = await cx.request("session/new", { cwd, mcpServers: [] }) as { sessionId: string };
-			assert.equal(harness.options[1]?.args?.includes(path) ?? false, false, "workers never get the supervisor tool");
-			assert.equal(harness.options[1]?.env?.["PIX_SUPERVISOR_BRIDGE"], undefined);
-
-			const listed = await cx.request("session/list", { cwd }) as { sessions: Array<{ sessionId: string; _meta?: Record<string, unknown> }> };
-			const marked = listed.sessions.filter((session) => session._meta?.["pix.supervisor"] === true).map((session) => session.sessionId);
-			assert.deepEqual(marked, [first.sessionId]);
-
-			const managedMode = async () => {
-				const rows = await cx.request("session/list", { cwd }) as { sessions: Array<{ sessionId: string; _meta?: Record<string, unknown> }> };
-				return rows.sessions.find((session) => session.sessionId === worker.sessionId)?._meta?.["pix.supervisorManaged"];
-			};
-			assert.deepEqual(await cx.request("pix/supervisor/handover", { cwd, sessionId: worker.sessionId, supervised: true }), { supervised: true });
-			await cx.request("pix/supervisor/handover", { cwd, sessionId: worker.sessionId, supervised: true });
-			assert.equal(await managedMode(), "managed");
-			await assert.rejects(cx.request("pix/supervisor/handover", { cwd, sessionId: first.sessionId, supervised: true }), /cannot supervise itself/);
-			assert.deepEqual(await cx.request("pix/supervisor/handover", { cwd, sessionId: worker.sessionId, supervised: false }), { supervised: false });
-			assert.equal(await managedMode(), undefined);
-			const handoverLedger = await readFile(join(cwd, ".pi/supervisor/ledger.jsonl"), "utf8");
-			assert.equal(handoverLedger.match(/"kind":"handed_over"/g)?.length, 1, "repeated handover is idempotent");
-			assert.match(handoverLedger, /"kind":"released"/);
-
-			const replies: Array<[string, { result?: any; error?: string }]> = [];
-			for (const pi of harness.clients) {
-				(pi as unknown as { respondToSupervisor: unknown }).respondToSupervisor = async (requestId: string, response: { result?: unknown; error?: string }) => {
-					replies.push([requestId, response]);
-				};
-			}
-			harness.clients[0]!.emit({ type: "pix_supervisor_request", requestId: "r1", request: { op: "status" } } as unknown as PiEvent);
-			await waitFor(() => replies.length === 1);
-			assert.equal(replies[0]![0], "r1");
-			assert.deepEqual(replies[0]![1].result.observed.map((row: { sessionId: string }) => row.sessionId), [worker.sessionId]);
-			harness.clients[1]!.emit({ type: "pix_supervisor_request", requestId: "r2", request: { op: "status" } } as unknown as PiEvent);
-			await waitFor(() => replies.length === 2);
-			assert.match(replies[1]![1].error ?? "", /not the project supervisor/);
-
-			await cx.request("session/delete", { sessionId: first.sessionId });
-			const registry = JSON.parse(await readFile(join(cwd, ".pi/supervisor/registry.json"), "utf8")) as { supervisorSessionId?: string };
-			assert.equal(registry.supervisorSessionId, undefined);
-			const ledger = await readFile(join(cwd, ".pi/supervisor/ledger.jsonl"), "utf8");
-			assert.match(ledger, /"kind":"supervisor-created"/);
-			assert.match(ledger, /"kind":"closed_by_user"/);
-		});
-	} finally {
-		await harness.adapter.dispose();
-	}
-
-	const other = createTestAdapter({ agentDir, supervisorExtensionPath: path });
-	try {
-		await connectAs(other.adapter, "zed", async (cx) => {
-			await cx.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "zed", version: "test" } });
-			await assert.rejects(cx.request("pix/supervisor/open", { cwd }), /requires Pix Desktop/);
-		});
-		assert.equal(other.clients.length, 0);
-	} finally {
-		await other.adapter.dispose();
-	}
-});
-
-test("project supervisor: worker events wake the supervisor with one coalesced queued digest", async (t) => {
-	const agentDir = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-wake-agent-"));
-	const cwd = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-wake-"));
-	t.after(() => Promise.all([rm(agentDir, { recursive: true, force: true }), rm(cwd, { recursive: true, force: true })]).then(() => undefined));
-	const harness = createTestAdapter({
-		agentDir,
-		supervisorExtensionPath: "/opt/pix/supervisor.js",
-		supervisorWakeDebounceMs: 5,
-		loadDesktopQueues: async () => ({ auto: [], deferred: [] }),
-		saveDesktopQueues: async () => {},
-	});
-	try {
-		await connectAs(harness.adapter, "pix-desktop", async (cx) => {
-			await cx.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "pix-desktop", version: "test" } });
-			const supervisor = await cx.request("pix/supervisor/open", { cwd }) as { sessionId: string };
-			const worker = await cx.request("session/new", { cwd, mcpServers: [] }) as { sessionId: string };
-			const pi = harness.clients[1]!;
-			const runTurn = async (index: number, text: string) => {
-				const pending = cx.request("session/prompt", { sessionId: worker.sessionId, prompt: [{ type: "text", text }] });
-				await waitFor(() => pi.promptCalls.length === index);
-				pi.emit({ type: "agent_start" });
-				pi.emit({ type: "agent_end", messages: [{ role: "assistant", content: [], stopReason: "stop" }], willRetry: false } as unknown as JsonAgentSessionEvent);
-				pi.emit({ type: "agent_settled" });
-				await pending;
-			};
-			const queue = () => harness.adapter.getSession(supervisor.sessionId)!.autoUserMessages;
-			await runTurn(1, "ordinary user turn");
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			assert.equal(queue().length, 0, "unregistered sessions do not wake the supervisor");
-			await cx.request("pix/supervisor/handover", { cwd, sessionId: worker.sessionId, supervised: true });
-			await runTurn(2, `${SUPERVISOR_WORKER_PREAMBLE}\n\nworker turn`);
-			await waitFor(() => queue().length === 1);
-			assert.match(queue()[0]!.promptText, new RegExp(`${worker.sessionId}: turn settled \\(end_turn\\)`));
-			const firstId = queue()[0]!.id;
-			await runTurn(3, `${SUPERVISOR_WORKER_PREAMBLE}\n\nanother worker turn`);
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			assert.equal(queue().length, 1, "a still-queued digest is rewritten, not multiplied");
-			assert.equal(queue()[0]!.id, firstId);
-			assert.equal(harness.clients[0]!.promptCalls.length, 0, "ACP queues the wake; Desktop runs it");
-			const mandate = "pix/supervisor/mandate";
-			const map = new SessionMapStore(harness.sessionMapPath, TEST_LOGGER);
-			const workerPath = join(cwd, "worker.jsonl");
-			await writeFile(workerPath, `${JSON.stringify({ type: "message", id: "spent", message: {
-				role: "assistant", timestamp: Date.now(), usage: { totalTokens: 40 },
-			} })}\n`);
-			const workerRecord = await map.get(worker.sessionId);
-			assert.ok(workerRecord);
-			await map.put({ ...workerRecord, piSessionPath: workerPath });
-			const limited = parseSupervisorMandateResponse(await cx.request(mandate, { cwd, patch: { budgetTokens: 40 } }));
-			assert.equal(limited.budgetUsedTokens, 40);
-			const take = () => cx.request(PIX_TAKE_AUTO_MESSAGE_METHOD, { sessionId: supervisor.sessionId });
-			assert.deepEqual(await take(), {}, "a digest queued before the limit cannot wake the model");
-			assert.deepEqual(await take(), {});
-			assert.equal(parseSupervisorMandateResponse(await cx.request(mandate, { cwd })).budgetHeld, true);
-			const ledger = await createSupervisorStore().readLedger(cwd);
-			assert.deepEqual(ledger.filter((entry) => entry.kind === "budget_exceeded").map((entry) => entry.detail), [{ used: 40, limit: 40 }]);
-			assert.equal(parseSupervisorMandateResponse(await cx.request(mandate, { cwd, patch: { budgetTokens: null } })).budgetHeld, undefined);
-			assert.equal(queue()[0]!.id, firstId, "clear permits the existing queued digest rather than duplicating it");
-			const { message } = await take() as { message?: DesktopQueuedUserMessage };
-			assert.equal(message?.id, firstId);
-			await cx.request(mandate, { cwd, patch: { budgetTokens: 40 } });
-			const restored = await cx.request(PIX_QUEUE_MESSAGE_METHOD, {
-				sessionId: supervisor.sessionId, prompt: [{ type: "text", text: message!.promptText }], displayText: message!.displayText,
-				_meta: { "pix.restoreSupervisorDigest": message!.id },
-			});
-			assert.deepEqual(restored, { disposition: "auto", itemId: firstId });
-			assert.deepEqual(await take(), {}, "a failed dispatch restored to the queue still obeys the budget");
-			// Taking the worker back withdraws it from the still-queued digest.
-			await cx.request("pix/supervisor/handover", { cwd, sessionId: worker.sessionId, supervised: false });
-			await waitFor(() => queue().length === 0);
-		});
-	} finally {
-		await harness.adapter.dispose();
-	}
-});
-
-test("project supervisor: a clean conversation inherits workers, queued wakes and the rolling budget", async (t) => {
-	const cwd = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-rotation-"));
-	const store = createSupervisorStore();
-	let failDigestCopy = false;
-	const harness = createTestAdapter({
-		agentDir: cwd, supervisorStore: store, supervisorExtensionPath: "/opt/pix/supervisor.js", supervisorWakeDebounceMs: 5,
-		loadDesktopQueues: async () => ({ auto: [], deferred: [] }),
-		saveDesktopQueues: async (_cwd, _path, queues) => {
-			if (failDigestCopy && queues.auto.length > 0) throw new Error("queue write failed");
-		},
-	});
-	t.after(() => rm(cwd, { recursive: true, force: true }));
-	try {
-		await connectAs(harness.adapter, "pix-desktop", async (cx) => {
-			await cx.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "pix-desktop", version: "test" } });
-			const open = async (fresh?: boolean) => parseSupervisorOpenResponse(await cx.request("pix/supervisor/open", { cwd, fresh }));
-			const take = (sessionId: string) => cx.request(PIX_TAKE_AUTO_MESSAGE_METHOD, { sessionId });
-			const mandate = "pix/supervisor/mandate";
-			const old = await open();
-			const worker = await cx.request("session/new", { cwd, mcpServers: [] }) as { sessionId: string };
-			await cx.request("pix/supervisor/handover", { cwd, sessionId: worker.sessionId, supervised: true });
-			await cx.request(mandate, { cwd, patch: { enabled: true, policy: "Keep working" } });
-			const pending = cx.request("session/prompt", { sessionId: worker.sessionId, prompt: [{ type: "text", text: SUPERVISOR_WORKER_PREAMBLE }] });
-			const pi = harness.clients[1]!;
-			await waitFor(() => pi.promptCalls.length === 1);
-			pi.emit({ type: "agent_start" });
-			pi.emit({ type: "agent_end", messages: [], willRetry: false } as unknown as JsonAgentSessionEvent);
-			pi.emit({ type: "agent_settled", aborted: false });
-			await pending;
-			const queue = (id: string) => harness.adapter.getSession(id)!.autoUserMessages;
-			await waitFor(() => queue(old.sessionId).length === 1);
-			const wake = queue(old.sessionId)[0]!;
-			const map = new SessionMapStore(harness.sessionMapPath, TEST_LOGGER);
-			const oldRecord = (await map.get(old.sessionId))!;
-			const transcript = join(cwd, "old.jsonl");
-			const spent = `${JSON.stringify({ type: "message", id: "spent", message: {
-				role: "assistant", timestamp: Date.now(), usage: { totalTokens: 40 },
-			} })}\n`;
-			await writeFile(transcript, spent);
-			await map.put({ ...oldRecord, piSessionPath: transcript });
-			await cx.request(mandate, { cwd, patch: { budgetTokens: 40 } });
-			assert.deepEqual(await take(old.sessionId), {});
-			const before = await store.readRegistry(cwd);
-
-			failDigestCopy = true;
-			await assert.rejects(open(true), /queue write failed/);
-			assert.deepEqual(await store.readRegistry(cwd), before);
-			assert.deepEqual(queue(old.sessionId), [wake]);
-			assert.deepEqual(await open(), { sessionId: old.sessionId, created: false });
-			failDigestCopy = false;
-
-			const [fresh, duplicate] = await Promise.all([open(true), open(true)]);
-			assert.notEqual(fresh.sessionId, old.sessionId);
-			assert.equal(fresh.previousSessionId, old.sessionId);
-			assert.deepEqual(duplicate, fresh);
-			assert.deepEqual(await open(), { sessionId: fresh.sessionId, created: false });
-			assert.deepEqual((await store.readRegistry(cwd)).sessions, before.sessions);
-			assert.equal(await readFile(transcript, "utf8"), spent);
-			assert.equal(harness.clients.at(-1)!.promptCalls.length, 0, "the new conversation has no prompt history");
-			const { sessions } = await cx.request("session/list", { cwd }) as { sessions: Array<{ sessionId: string; _meta?: Record<string, unknown> }> };
-			assert.ok(sessions.some((row) => row.sessionId === old.sessionId));
-			assert.deepEqual(sessions.filter((row) => row._meta?.["pix.supervisor"] === true).map((row) => row.sessionId), [fresh.sessionId]);
-			const replies: Array<{ error?: string; result?: unknown }> = [];
-			for (const boss of [harness.clients[0]!, harness.clients.at(-1)!]) {
-				Object.assign(boss, { respondToSupervisor: async (_id: string, reply: typeof replies[number]) => { replies.push(reply); } });
-				boss.emit({ type: "pix_supervisor_request", requestId: "read-status", request: { op: "status" } } as PiEvent);
-				await waitFor(() => replies.length === (boss === harness.clients[0] ? 1 : 2));
-			}
-			assert.match(replies[0]!.error ?? "", /not the project supervisor/);
-			assert.ok(replies[1]!.result);
-			assert.deepEqual(queue(fresh.sessionId), [wake]);
-			assert.deepEqual(queue(old.sessionId), []);
-			const current = parseSupervisorMandateResponse(await cx.request(mandate, { cwd }));
-			assert.equal(current.policy, "Keep working");
-			assert.equal(current.budgetUsedTokens, 40);
-			assert.equal(current.budgetHeld, true);
-			assert.deepEqual(await take(fresh.sessionId), {});
-			await cx.request(mandate, { cwd, patch: { budgetTokens: null } });
-			const { message } = await take(fresh.sessionId) as { message?: DesktopQueuedUserMessage };
-			assert.deepEqual(message, wake);
-			const successor = await open(true);
-			const prompt = [{ type: "text", text: wake.promptText }];
-			await assert.rejects(cx.request("session/prompt", { sessionId: fresh.sessionId, prompt }), /conversation changed/);
-			await cx.request(PIX_QUEUE_MESSAGE_METHOD, {
-				sessionId: fresh.sessionId, prompt, displayText: wake.displayText, _meta: { "pix.restoreSupervisorDigest": wake.id },
-			});
-			assert.deepEqual(queue(successor.sessionId), [wake], "an in-flight take restored to the retired ID follows the supervisor");
-			await cx.request("pix/supervisor/handover", { cwd, sessionId: worker.sessionId, supervised: false });
-			await waitFor(() => queue(successor.sessionId).length === 0);
-		});
-	} finally {
-		await harness.adapter.dispose();
-	}
-});
-
-test("project supervisor: Desktop mandate gates sends, and user takeover wins a racing send", async (t) => {
-	const agentDir = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-mandate-agent-"));
-	const cwd = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-mandate-"));
-	t.after(() => Promise.all([rm(agentDir, { recursive: true, force: true }), rm(cwd, { recursive: true, force: true })]).then(() => undefined));
-	const store = createSupervisorStore();
-	const harness = createTestAdapter({
-		agentDir,
-		supervisorStore: store,
-		supervisorExtensionPath: "/opt/pix/supervisor.js",
-		supervisorWakeDebounceMs: 60_000,
-		loadDesktopQueues: async () => ({ auto: [], deferred: [] }),
-		saveDesktopQueues: async () => {},
-	});
-	try {
-		await connectAs(harness.adapter, "pix-desktop", async (cx) => {
-			await cx.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "pix-desktop", version: "test" } });
-			await cx.request("pix/supervisor/open", { cwd });
-			const worker = await cx.request("session/new", { cwd, mcpServers: [] }) as { sessionId: string };
-			await cx.request("pix/supervisor/handover", { cwd, sessionId: worker.sessionId, supervised: true });
-
-			const replies: Array<{ result?: any; error?: string }> = [];
-			for (const pi of harness.clients) {
-				(pi as unknown as { respondToSupervisor: unknown }).respondToSupervisor = async (_requestId: string, response: { result?: unknown; error?: string }) => {
-					replies.push(response);
-				};
-			}
-			let requests = 0;
-			const ask = async (request: Record<string, unknown>) => {
-				const index = replies.length;
-				harness.clients[0]!.emit({ type: "pix_supervisor_request", requestId: `r${++requests}`, request } as unknown as PiEvent);
-				await waitFor(() => replies.length > index);
-				return replies[index]!;
-			};
-			const send = { op: "send", sessionId: worker.sessionId, text: "please add tests", kind: "rework" };
-
-			const initial = await cx.request("pix/supervisor/mandate", { cwd }) as Record<string, unknown>;
-			assert.equal(initial["enabled"], true, "first supervisor creation enables the default mandate");
-			assert.equal(initial["managed"], 1);
-			await cx.request("pix/supervisor/mandate", { cwd, patch: { enabled: false } });
-			assert.match((await ask(send)).error ?? "", /not enabled/);
-
-			await assert.rejects(cx.request("pix/supervisor/mandate", { cwd, patch: { maxConcurrent: "3" } }), /Invalid supervisor mandate maxConcurrent/);
-			const enabled = await cx.request("pix/supervisor/mandate", { cwd, patch: { enabled: true, maxConcurrent: 99 } }) as Record<string, unknown>;
-			assert.equal(enabled["enabled"], true);
-			assert.equal(enabled["maxConcurrent"], 20, "ACP clamps limits");
-			await cx.request("pix/supervisor/mandate", { cwd, patch: { paused: true } });
-			assert.match((await ask(send)).error ?? "", /paused/);
-			assert.equal((await ask({ op: "escalate", sessionId: worker.sessionId, text: "need a call" })).result?.escalated, true);
-			await cx.request("pix/supervisor/mandate", { cwd, patch: { paused: false } });
-
-			const sent = await ask(send);
-			assert.equal(sent.result?.disposition, "queued");
-			const workerSession = harness.adapter.getSession(worker.sessionId)!;
-			assert.deepEqual(workerSession.autoUserMessages.map((item) => item.promptText), [`${SUPERVISOR_WORKER_PREAMBLE}\n\n[Supervisor rework] please add tests`]);
-			assert.equal((await cx.request("pix/supervisor/mandate", { cwd }) as Record<string, unknown>)["reworkRounds"], 1);
-
-			// Hold the real prompt's takeover inside ACP's project lock, before the
-			// registry write, and let the supervisor bridge preflight see "managed".
-			const takeoverEntered = Promise.withResolvers<void>();
-			const releaseTakeover = Promise.withResolvers<void>();
-			const sendPreflight = Promise.withResolvers<string | undefined>();
-			let takeoverHeld = false;
-			let observeSend = false;
-			let earlyMandateReads = 0;
-			const updateRegistry = store.updateRegistry;
-			const readRegistry = store.readRegistry;
-			const readMandate = store.readMandate;
-			t.mock.method(store, "updateRegistry", async (...args: Parameters<typeof updateRegistry>) => {
-				if (!takeoverHeld) return updateRegistry(...args);
-				takeoverEntered.resolve();
-				await releaseTakeover.promise;
-				return updateRegistry(...args);
-			});
-			t.mock.method(store, "readRegistry", async (...args: Parameters<typeof readRegistry>) => {
-				const snapshot = await readRegistry(...args);
-				if (observeSend) sendPreflight.resolve(snapshot.sessions[worker.sessionId]?.mode);
-				return snapshot;
-			});
-			t.mock.method(store, "readMandate", (...args: Parameters<typeof readMandate>) => {
-				if (takeoverHeld) earlyMandateReads += 1;
-				return readMandate(...args);
-			});
-			const pi = harness.clients[1]!;
-			let modeAtDispatch: string | undefined;
-			pi.promptHook = async () => { modeAtDispatch = (await readRegistry(cwd)).sessions[worker.sessionId]?.mode; };
-			takeoverHeld = true;
-			const pending = cx.request("session/prompt", { sessionId: worker.sessionId, prompt: [{ type: "text", text: "I'll take it from here" }] });
-			let racingSend: ReturnType<typeof ask>;
-			try {
-				await takeoverEntered.promise;
-				observeSend = true;
-				racingSend = ask(send);
-				assert.equal(await sendPreflight.promise, "managed");
-				// Drain the bridge's promise continuation while takeover still holds
-				// the lock. A send bypassing it would start reading the mandate now.
-				await nextImmediate();
-				assert.equal(earlyMandateReads, 0);
-				assert.equal(pi.promptCalls.length, 0);
-			} finally {
-				observeSend = false;
-				takeoverHeld = false;
-				releaseTakeover.resolve();
-			}
-			assert.match((await racingSend).error ?? "", /taken over by the user/);
-			await waitFor(() => modeAtDispatch !== undefined);
-			assert.equal(modeAtDispatch, "manual");
-			pi.emit({ type: "agent_start" });
-			pi.emit({ type: "agent_end", messages: [{ role: "assistant", content: [], stopReason: "stop" }], willRetry: false } as unknown as JsonAgentSessionEvent);
-			pi.emit({ type: "agent_settled" });
-			await pending;
-			const registry = JSON.parse(await readFile(join(cwd, ".pi/supervisor/registry.json"), "utf8")) as { sessions: Record<string, { mode: string }> };
-			assert.equal(registry.sessions[worker.sessionId]?.mode, "manual");
-			assert.deepEqual(workerSession.autoUserMessages, [], "pending supervisor deliveries are dropped");
-			const counts = await cx.request("pix/supervisor/mandate", { cwd }) as Record<string, unknown>;
-			assert.deepEqual([counts["managed"], counts["manual"]], [0, 1]);
-			const ledger = await readFile(join(cwd, ".pi/supervisor/ledger.jsonl"), "utf8");
-			for (const kind of ["mandate_changed", "escalated", "sent", "manual_takeover"]) assert.match(ledger, new RegExp(`"kind":"${kind}"`));
-			assert.equal(ledger.match(/"kind":"sent"/gu)?.length, 1, "the racing send was never recorded or delivered");
-			assert.equal(harness.clients[0]!.promptCalls.length, 0);
-		});
-	} finally {
-		await harness.adapter.dispose();
-	}
-
-	const other = createTestAdapter({ agentDir, supervisorExtensionPath: "/opt/pix/supervisor.js" });
-	try {
-		await connectAs(other.adapter, "zed", async (cx) => {
-			await cx.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "zed", version: "test" } });
-			await assert.rejects(cx.request("pix/supervisor/mandate", { cwd, patch: { enabled: true } }), /requires Pix Desktop/);
-		});
-	} finally {
-		await other.adapter.dispose();
-	}
-});
-
-test("project supervisor: answers the live Pi questionnaire once and relays a question-specific user decision", async (t) => {
-	const agentDir = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-answer-agent-"));
-	const cwd = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-answer-"));
-	t.after(() => Promise.all([rm(agentDir, { recursive: true, force: true }), rm(cwd, { recursive: true, force: true })]).then(() => undefined));
-	const { adapter, clients } = createTestAdapter({ agentDir, supervisorExtensionPath: "/opt/pix/supervisor.js" });
-	const dialogs: { id: string; resolve: (response: CreateElicitationResponse) => void }[] = [];
-	const dismissals: unknown[] = [];
-	try {
-		await connectAs(adapter, "pix-desktop", async (cx) => {
-			await cx.request("initialize", { protocolVersion: PROTOCOL_VERSION, ...ELICITATION_CAPS, clientInfo: { name: "pix-desktop", version: "test" } });
-			const supervisor = await cx.request("pix/supervisor/open", { cwd }) as { sessionId: string };
-			const { sessionId } = await cx.buildSession(cwd).start();
-			await cx.request("pix/supervisor/handover", { cwd, sessionId, supervised: true });
-			await cx.request("pix/supervisor/mandate", { cwd, patch: { enabled: true } });
-			const [boss, worker] = clients as [FakePiClient, FakePiClient];
-			const replies: { result?: Record<string, unknown>; error?: string }[] = [];
-			(boss as unknown as { respondToSupervisor: unknown }).respondToSupervisor = async (_id: string, response: typeof replies[number]) => { replies.push(response); };
-			const ask = async (op: string, data: Record<string, unknown> = {}) => {
-				const index = replies.length;
-				boss.emit({ type: "pix_supervisor_request", requestId: `r${index}`, request: { op, sessionId, ...data } } as PiEvent);
-				await waitFor(() => replies.length > index);
-				return replies[index]!;
-			};
-			const emitQuestion = async (id: string) => {
-				const index = dialogs.length;
-				worker.emit({ type: "extension_ui_request", id, method: "editor", title: PIX_QUESTION_EDITOR_TITLE,
-					prefill: JSON.stringify({ version: 1, questions: [{ id: "scope", label: "Scope", prompt: "Which scope?",
-						choices: [{ value: "small", label: "Small" }, { value: "large", label: "Large" }] }] }) });
-				await waitFor(() => dialogs.length > index);
-				return dialogs[index]!;
-			};
-			const state = adapter.getSession(sessionId)!;
-			const desktop = await emitQuestion("desktop-question");
-			desktop.resolve({ action: "cancel" });
-			await waitFor(() => worker.uiResponses.length === 1);
-			const current = await emitQuestion("supervisor-question");
-			const digest = await ask("read");
-			assert.deepEqual(digest.result?.questions, [{ questionId: current.id, questions: [{ id: "scope", label: "Scope", prompt: "Which scope?",
-				choices: [{ value: "small", label: "Small" }, { value: "large", label: "Large" }] }] }]);
-			const selection = { id: "scope", choiceValue: "small" };
-			const answer = { questionId: current.id, authority: "mandate", rationale: "Routine local change", selections: [selection] };
-			assert.match((await ask("answer", { ...answer, questionId: desktop.id })).error ?? "", /stale/);
-			assert.equal((await ask("escalate", { questionId: current.id, text: "Confirm the product scope" })).result?.escalated, true);
-			assert.match((await ask("answer", answer)).error ?? "", /was escalated/);
-			const relay = { ...answer, authority: "user", rationale: "The user chose the small scope" };
-			assert.match((await ask("answer", relay)).error ?? "", /subsequent user prompt/);
-			const prompt = (text: string) => cx.request("session/prompt", { sessionId: supervisor.sessionId, prompt: [{ type: "text", text }] });
-			const finish = async (run: Promise<unknown>) => {
-				boss.emit({ type: "agent_end", messages: [{ role: "assistant", content: [], stopReason: "stop" }], willRetry: false } as unknown as JsonAgentSessionEvent);
-				boss.emit({ type: "agent_settled" });
-				await run;
-			};
-			const wake = prompt("[Supervisor digest] Worker session events since the last digest:");
-			await waitFor(() => boss.promptCalls.length === 1);
-			boss.emit({ type: "agent_start" });
-			assert.match((await ask("answer", relay)).error ?? "", /subsequent user prompt/);
-			await finish(wake);
-			const user = prompt("Use the small scope for this worker.");
-			await waitFor(() => boss.promptCalls.length === 2);
-			boss.emit({ type: "agent_start" });
-			assert.deepEqual((await ask("answer", relay)).result, { answered: true, questionId: current.id });
-			await finish(user);
-			assert.deepEqual(worker.uiResponses[1], { type: "extension_ui_response", id: "supervisor-question", value: JSON.stringify({ version: 1, selections: [selection] }) });
-			await waitFor(() => dismissals.length === 1);
-			assert.deepEqual(dismissals, [{ sessionId, channel: SUPERVISOR_QUESTION_RESOLVED_CHANNEL, data: { questionId: current.id } }]);
-			current.resolve({ action: "cancel" }); // a late Desktop result must not go to Pi
-			assert.match((await ask("answer", relay)).error ?? "", /stale/);
-			assert.equal(state.pendingQuestionIds.size, 0);
-			assert.equal(worker.uiResponses.length, 2);
-			assert.deepEqual(worker.steerCalls, []);
-			assert.deepEqual(state.autoUserMessages, []);
-
-			const interrupted = await emitQuestion("interrupted-question");
-			interrupted.resolve({ action: "cancel", _meta: { "_pix/question-interrupted": true } });
-			await waitFor(() => state.pendingDialogIds.size === 0);
-			assert.match((await ask("answer", { ...answer, questionId: interrupted.id })).error ?? "", /stale/);
-			assert.equal(worker.uiResponses.length, 2);
-		}, (app) => {
-			app.onRequest("elicitation/create", (ctx) => new Promise<CreateElicitationResponse>((resolve) => {
-				dialogs.push({ id: (ctx.params as unknown as { elicitationId: string }).elicitationId, resolve });
-			}));
-			(app as unknown as { onNotification: (method: string, parse: (value: unknown) => unknown,
-				handle: (ctx: { params: unknown }) => void) => void }).onNotification(PIX_SESSION_STATE_METHOD, (value) => value, ({ params }) => {
-				if ((params as { channel?: string }).channel === SUPERVISOR_QUESTION_RESOLVED_CHANNEL) dismissals.push(params);
-			});
-		});
-	} finally {
-		await adapter.dispose();
-	}
-});
-
-test("project supervisor: mandate ignores legacy worker model and keeps token budget editing", async (t) => {
-	const agentDir = mkdtempSync(join(tmpdir(), "pix-acp-worker-model-agent-"));
-	const cwd = mkdtempSync(join(tmpdir(), "pix-acp-worker-model-"));
-	t.after(() => Promise.all([rm(agentDir, { recursive: true, force: true }), rm(cwd, { recursive: true, force: true })]).then(() => undefined));
-	const { adapter } = createTestAdapter({ agentDir });
-	try {
-		await connectAs(adapter, "pix-desktop", async (cx) => {
-			await cx.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "pix-desktop", version: "test" } });
-			const method = "pix/supervisor/mandate";
-			const readSaved = async () => JSON.parse(await readFile(join(cwd, ".pi/supervisor/mandate.json"), "utf8"));
-			assert.equal(Object.hasOwn(parseSupervisorMandateResponse(await cx.request(method, { cwd })), "workerModelRef"), false);
-
-			const mandatePath = join(cwd, ".pi/supervisor/mandate.json");
-			await cx.request(method, { cwd, patch: { maxConcurrent: 3 } });
-			await writeFile(mandatePath, JSON.stringify({ ...await readSaved(), workerModelRef: "provider/legacy:high" }));
-			const reread = parseSupervisorMandateResponse(await cx.request(method, { cwd }));
-			assert.equal(Object.hasOwn(reread, "workerModelRef"), false);
-			await cx.request(method, { cwd, patch: { policy: "legacy migration" } });
-			assert.equal(Object.hasOwn(await readSaved(), "workerModelRef"), false);
-			assert.equal(reread.maxConcurrent, 3);
-			assert.equal(reread.budgetTokens, undefined);
-			for (const invalid of [0, -1, 1.5, "100"]) {
-				await assert.rejects(cx.request(method, { cwd, patch: { budgetTokens: invalid } }), /Invalid supervisor mandate budgetTokens/);
-			}
-			const limited = parseSupervisorMandateResponse(await cx.request(method, { cwd, patch: { budgetTokens: 1e20 } }));
-			assert.equal(limited.budgetTokens, Number.MAX_SAFE_INTEGER);
-			assert.equal(limited.budgetUsedTokens, 0);
-			assert.equal((await readSaved()).budgetTokens, Number.MAX_SAFE_INTEGER);
-			const kept = parseSupervisorMandateResponse(await cx.request(method, { cwd, patch: { policy: "unrelated" } }));
-			assert.equal(kept.budgetTokens, Number.MAX_SAFE_INTEGER);
-			assert.equal(parseSupervisorMandateResponse(await cx.request(method, { cwd, patch: { budgetTokens: null } })).budgetTokens, undefined);
-			assert.equal(Object.hasOwn(await readSaved(), "budgetTokens"), false);
-		});
-	} finally {
-		await adapter.dispose();
-	}
-});
-
-test("project supervisor: start rejects a foreign receipt and invalidates Desktop's catalog after registration", async (t) => {
-	const agentDir = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-start-agent-"));
-	const cwd = mkdtempSync(join(tmpdir(), "pix-acp-supervisor-start-"));
-	t.after(() => Promise.all([rm(agentDir, { recursive: true, force: true }), rm(cwd, { recursive: true, force: true })]).then(() => undefined));
-	const harness = createTestAdapter({
-		agentDir,
-		nativeSessionRevision: async () => "stable-test-catalog",
-		supervisorExtensionPath: "/opt/pix/supervisor.js",
-		supervisorWakeDebounceMs: 5,
-		loadDesktopQueues: async () => ({ auto: [], deferred: [] }),
-		saveDesktopQueues: async () => {},
-	});
-	const launches: Array<Record<string, unknown>> = [];
-	const catalogChanges: string[] = [];
-	let launched = "";
-	let readMarker: () => Promise<unknown>;
-	try {
-		await connectAs(harness.adapter, "pix-desktop", async (cx) => {
-			await cx.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "pix-desktop", version: "test" } });
-			await cx.request("pix/supervisor/open", { cwd });
-			const worker = await cx.request("session/new", { cwd, mcpServers: [] }) as { sessionId: string };
-			// Let the initial native scan notify once, so only registration can
-			// invalidate the catalog during the subsequent launch.
-			await cx.request("session/list", { cwd, _meta: { "pix.waitForDiscovery": true } });
-			await waitFor(() => catalogChanges.length > 0);
-			catalogChanges.length = 0;
-			readMarker = async () => {
-				const list = await cx.request("session/list", { cwd }) as { sessions: Array<{ sessionId: string; _meta?: Record<string, unknown> }> };
-				const row = list.sessions.find((session) => session.sessionId === worker.sessionId);
-				assert.ok(row, "Desktop can see the new session before registration");
-				return row._meta?.["pix.supervisorManaged"];
-			};
-			await cx.request("pix/supervisor/mandate", { cwd, patch: { enabled: true } });
-
-			const replies: Array<{ result?: any; error?: string }> = [];
-			for (const pi of harness.clients) {
-				(pi as unknown as { respondToSupervisor: unknown }).respondToSupervisor = async (_requestId: string, response: { result?: unknown; error?: string }) => {
-					replies.push(response);
-				};
-			}
-			let requests = 0;
-			const ask = async (request: Record<string, unknown>) => {
-				const index = replies.length;
-				harness.clients[0]!.emit({ type: "pix_supervisor_request", requestId: `r${++requests}`, request } as unknown as PiEvent);
-				await waitFor(() => replies.length > index);
-				return replies[index]!;
-			};
-
-			launched = "foreign-session";
-			assert.match((await ask({ op: "start", text: "fix the flaky test" })).error ?? "", /not a work session of this project/);
-			assert.deepEqual(catalogChanges, [], "a failed launch never invalidates for registration");
-			launched = worker.sessionId;
-			const started = await ask({ op: "start", planPath: ".pi/plans/p.md" });
-			assert.equal(started.error, undefined);
-			assert.equal(started.result?.sessionId, worker.sessionId);
-			await waitFor(() => catalogChanges.length > 0);
-			assert.deepEqual(catalogChanges, [cwd]);
-			assert.equal(await readMarker(), "managed");
-			assert.deepEqual(launches.at(-1)?.["item"], { kind: "plan", path: ".pi/plans/p.md" });
-			assert.equal(launches.at(-1)?.["modelRef"], undefined, "no mandate default and no explicit model");
-			assert.equal(launches.at(-1)?.["sourceSessionId"], launches[0]?.["sourceSessionId"]);
-			assert.equal(launches.at(-1)?.["cwd"], cwd);
-			const registry = JSON.parse(await readFile(join(cwd, ".pi/supervisor/registry.json"), "utf8")) as { sessions: Record<string, { mode: string; briefed?: boolean }> };
-			assert.deepEqual([registry.sessions[worker.sessionId]?.mode, registry.sessions[worker.sessionId]?.briefed], ["managed", true]);
-			assert.match((await ask({ op: "start", planPath: ".pi/plans/p.md" })).error ?? "", /Already registered/);
-
-			// The launch prompt carries the worker rules, so it is not a user takeover.
-			const pi = harness.clients[1]!;
-			const pending = cx.request("session/prompt", { sessionId: worker.sessionId, prompt: [{ type: "text", text: `${SUPERVISOR_WORKER_PREAMBLE}\n\nRun the plan` }] });
-			await waitFor(() => pi.promptCalls.length === 1);
-			pi.emit({ type: "agent_start" });
-			pi.emit({ type: "agent_end", messages: [{ role: "assistant", content: [], stopReason: "stop" }], willRetry: false } as unknown as JsonAgentSessionEvent);
-			pi.emit({ type: "agent_settled" });
-			await pending;
-			const after = JSON.parse(await readFile(join(cwd, ".pi/supervisor/registry.json"), "utf8")) as { sessions: Record<string, { mode: string }> };
-			assert.equal(after.sessions[worker.sessionId]?.mode, "managed");
-			assert.match(await readFile(join(cwd, ".pi/supervisor/ledger.jsonl"), "utf8"), /"kind":"started"/);
-		}, (app) => {
-			app.onNotification(PIX_SESSION_CATALOG_CHANGED_METHOD as never, ((params: unknown) => params) as never,
-				(({ params }: { params: { cwd: string } }) => { catalogChanges.push(params.cwd); }) as never);
-			app.onRequest("pix/supervisor/start" as never, ((params: unknown) => params) as never, (async (ctx: { params: Record<string, unknown> }) => {
-				launches.push(ctx.params);
-				if (launched !== "foreign-session") {
-					assert.equal(await readMarker(), undefined, "Desktop's launch refresh can finish before returning its receipt");
-					assert.deepEqual(catalogChanges, [], "registration must not notify before Desktop returns its receipt");
-				}
-				return { sessionId: launched };
-			}) as never);
-		});
-	} finally {
-		await harness.adapter.dispose();
-	}
-});

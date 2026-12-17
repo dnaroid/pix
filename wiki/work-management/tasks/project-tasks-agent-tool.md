@@ -55,9 +55,7 @@ status: active
   - `create` with type and content, **only at an explicit user request**;
   - `update` with id and at least one of status/priority/title/description.
 - The tool cannot launch tasks or list launch models. Users launch a task with
-  Desktop **Tasks → Run**; the only agent launch path is the project
-  supervisor's `start` op (see [project supervisor](../project-supervisor.md)),
-  so ordinary sessions cannot start tasks or plans.
+  Desktop **Tasks → Run**; ordinary sessions cannot start tasks or plans.
 - Tool schema **does not expose delete, bulk modification, reorder, arbitrary
   SQL, project-root override, attachment write, raw file write or storage
   reset**. Unsupported fields are errors. Type, id, links, sessionId and
@@ -67,7 +65,6 @@ status: active
   when the named task cannot be completed. That one-task authorization grants
   no access to other tasks. Report persistence failures; never silently
   create replacement tasks.
-- Supervisor-managed tasks change status only through the supervisor `close` op inside the supervisor session; `update` is not an exception for them.
 - These are restrictions on this tool, not an OS sandbox: a separately
   privileged shell/file tool could still modify SQLite directly if its
   permissions allow it. Agent system guidance must prohibit bypassing the

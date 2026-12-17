@@ -1,7 +1,9 @@
+import { commitLibraryPaths } from "./library/writer.js";
+import { openRegistryLibrary } from "./library/open.js";
 import { RegistryContext, RegistryExecutor, confirmOverwrite, notify } from "./context.js";
 import { PROJECT_PLANS_DIR, PROJECT_TASKS_FILE, PROJECT_WORKSPACE_FILE, ProjectArtifact, ProjectScope, REGISTRY_PROJECTS_DIR } from "./model.js";
 import { loadRuntimeConfig } from "./config.js";
-import { ensureRegistryCache, projectArtifactRevision, resolveProjectKey, runGit } from "./git.js";
+import { projectArtifactRevision, resolveProjectKey, runGit } from "./git.js";
 import { projectArtifacts } from "./status.js";
 import { clearProjectProvenanceEntries, readProvenance, recordProjectProvenance } from "./provenance.js";
 import { hasTrackableFiles, pathExists, projectArtifactDisplayName, projectArtifactLocalPath, projectArtifactRegistryPath } from "./paths.js";
@@ -14,7 +16,7 @@ import { DIVERGED_GUIDANCE } from "./merge.js";
 
 export async function pushProjectState(executor: RegistryExecutor, ctx: RegistryContext, scope: ProjectScope, silent = false): Promise<void> {
 	const runtime = loadRuntimeConfig(ctx.cwd);
-	await ensureRegistryCache(executor, runtime);
+	await openRegistryLibrary(executor, runtime, { fetch: true });
 	const projectKey = await resolveProjectKey(executor, ctx.cwd);
 	const requested = projectArtifacts(scope);
 	const provenance = await readProvenance(ctx);
@@ -31,7 +33,7 @@ export async function pushProjectState(executor: RegistryExecutor, ctx: Registry
 				// Only a previously tracked plan set can be deleted by an empty
 				// canonical plan directory. A scratch-only scaffold must not
 				// delete an unrelated remote publication on background sync.
-				if (tracked && await pathExists(projectArtifactRegistryPath(runtime.cacheDir, projectKey, artifact))) {
+				if (tracked && await pathExists(projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact))) {
 					targets.push({ artifact, deleteRemote: true });
 				} else {
 					alreadyAbsent.push(artifact);
@@ -57,7 +59,7 @@ export async function pushProjectState(executor: RegistryExecutor, ctx: Registry
 	const localHashes = new Map<ProjectArtifact, string>();
 	const overwriteConflicts: ProjectArtifact[] = [];
 	for (const { artifact, deleteRemote } of targets) {
-		const remotePath = projectArtifactRegistryPath(runtime.cacheDir, projectKey, artifact);
+		const remotePath = projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact);
 		const tracked = provenance.projectResources[artifact];
 		if (tracked && (tracked.remote !== runtime.remote || tracked.branch !== runtime.branch || tracked.projectKey !== projectKey)) {
 			throw new Error(`${artifact} state is tracked under another registry/branch/project key. Check Registry before pushing.`);
@@ -91,21 +93,16 @@ export async function pushProjectState(executor: RegistryExecutor, ctx: Registry
 
 	for (const { artifact, deleteRemote } of targets) {
 		const localPath = projectArtifactLocalPath(ctx.cwd, artifact);
-		const remotePath = projectArtifactRegistryPath(runtime.cacheDir, projectKey, artifact);
+		const remotePath = projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact);
 		if (deleteRemote) await fs.rm(remotePath, { recursive: true, force: true });
 		else if (artifact === "tasks") await replaceRemoteTaskBundle(ctx.cwd, runtime, projectKey, localHashes.get(artifact));
 		else await replaceResource(localPath, remotePath, artifact === "plans" ? "plans" : "resource");
 	}
 	const projectRel = `${REGISTRY_PROJECTS_DIR}/${projectKey}`;
-	await runGit(executor, runtime.cacheDir, ["add", "-A", "--", projectRel]);
-	const changed = (await runGit(executor, runtime.cacheDir, ["status", "--porcelain", "--", projectRel])).stdout.trim();
+	await runGit(executor, runtime.libraryDir, ["add", "-A", "--", projectRel]);
+	const changed = (await runGit(executor, runtime.libraryDir, ["status", "--porcelain", "--", projectRel])).stdout.trim();
 	if (changed) {
-		await runGit(executor, runtime.cacheDir, ["commit", "-m", `Sync project state ${projectKey}`, "--", projectRel]);
-		try {
-			await runGit(executor, runtime.cacheDir, ["push", "-u", "origin", runtime.branch], { timeout: 180_000 });
-		} catch (error) {
-			throw new Error(`Project-state commit was created in the disposable cache but push failed; local .pi state is unchanged. ${error instanceof Error ? error.message : String(error)}`);
-		}
+		await commitLibraryPaths(executor, runtime, [projectRel], `Sync project state ${projectKey}`);
 	}
 
 	const removedArtifacts = [...alreadyAbsent];
@@ -125,12 +122,12 @@ export async function pushProjectState(executor: RegistryExecutor, ctx: Registry
 
 export async function pullProjectState(executor: RegistryExecutor, ctx: RegistryContext, scope: ProjectScope): Promise<void> {
 	const runtime = loadRuntimeConfig(ctx.cwd);
-	await ensureRegistryCache(executor, runtime);
+	await openRegistryLibrary(executor, runtime, { fetch: true });
 	const projectKey = await resolveProjectKey(executor, ctx.cwd);
 	const requested = projectArtifacts(scope);
 	const targets: ProjectArtifact[] = [];
 	for (const artifact of requested) {
-		if (await pathExists(projectArtifactRegistryPath(runtime.cacheDir, projectKey, artifact))) targets.push(artifact);
+		if (await pathExists(projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact))) targets.push(artifact);
 		else if (scope !== "project") throw new Error(`Registry has no ${artifact} state for project ${projectKey}.`);
 	}
 	if (targets.length === 0) {
@@ -176,7 +173,7 @@ export async function pullProjectState(executor: RegistryExecutor, ctx: Registry
 
 	for (const artifact of targets) {
 		const localPath = projectArtifactLocalPath(ctx.cwd, artifact);
-		const remotePath = projectArtifactRegistryPath(runtime.cacheDir, projectKey, artifact);
+		const remotePath = projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact);
 		let installedWorkspaceHash: string | undefined;
 		if (artifact === "tasks") await replaceLocalTaskBundle(ctx.cwd, runtime, projectKey,
 			observedLocalHashes.get(artifact), metadata.get(artifact)?.remoteHash);

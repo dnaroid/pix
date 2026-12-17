@@ -1,3 +1,4 @@
+import { openRegistryLibrary } from "./library/open.js";
 import { promises as fs } from "node:fs";
 import { resolve } from "node:path";
 import type { RegistryPropagateRequest, RegistryPropagationReport } from "../acp/registry-propagation-contract.js";
@@ -5,7 +6,7 @@ import { acpFileLogger } from "../logging.js";
 import { loadRegistryConfig } from "./config-reader.js";
 import { loadRuntimeConfig } from "./config.js";
 import { headlessRegistryContext, type RegistryExecutor } from "./context.js";
-import { ensureRegistryCache } from "./git.js";
+
 import type { ResourceType } from "./model.js";
 import { projectResourcePath } from "./paths.js";
 import { hashResource } from "./resource-files.js";
@@ -46,7 +47,7 @@ export async function propagateCleanUpdates(
 ): Promise<PropagationReport> {
 	const report: Mutable<PropagationReport> = { updated: [], conflicts: [], failures: [], unavailable: [] };
 	const source = loadRuntimeConfig(request.cwd);
-	await ensureRegistryCache(executor, source);
+	await openRegistryLibrary(executor, source);
 	const wanted = request.resources
 		? new Set(request.resources.map(({ type, name }) => `${type}:${name}`))
 		: undefined;

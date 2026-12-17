@@ -261,54 +261,6 @@ test("onboarding Registry install only uses global publications and never replac
 	assert.equal(h.confirmations.length, 0);
 });
 
-test("supervisor Registry confirmation binds an exact publication and preserves local copies", { timeout: GIT_INTEGRATION_TIMEOUT_MS }, async () => {
-	const { project, seed, h } = await scopeFixture();
-	const svc = service();
-	const signal = new AbortController();
-	const execute = (action: "install" | "update", current = signal.signal) => svc.confirmedResource(
-		{ action, type: "skill", name: "demo" }, h.ctx, current, async () => {}, (run) => run());
-	const destination = path.join(project, ".pi", "skills", "demo", "SKILL.md");
-	const publish = (body: string) => {
-		fs.writeFileSync(path.join(seed, "skills", "demo", "SKILL.md"), body);
-		git(seed, ["commit", "-am", "Update demo"]);
-		git(seed, ["push"]);
-	};
-	h.setConfirm(async () => false);
-	await assert.rejects(execute("install"), /not approved/);
-	assert.equal(fs.existsSync(destination), false);
-	h.setConfirm(async () => {
-		// A second window can refresh while the dialog is open.
-		assert.equal((await act(project, { action: "refresh" }, h.ctx, svc)).error, undefined);
-		publish("v2\n");
-		return true;
-	});
-	await assert.rejects(execute("install"), /changed after confirmation/);
-	assert.equal(fs.existsSync(destination), false);
-	h.setConfirm(async () => true);
-	assert.equal(await execute("install"), "installed");
-	assert.equal(fs.readFileSync(destination, "utf8"), "v2\n");
-	assert.match(h.confirmations.at(-1)!.message, /Scope: Global\nRevision: [a-f0-9]{40}/);
-	assert.ok(h.confirmations.at(-1)!.message.includes(project));
-	publish("v3\n");
-	h.setConfirm(async () => { fs.appendFileSync(destination, "edited during confirmation\n"); return true; });
-	await assert.rejects(execute("update"), /local changes|changed after confirmation/);
-	assert.equal(fs.readFileSync(destination, "utf8"), "v2\nedited during confirmation\n");
-	fs.writeFileSync(destination, "v2\n");
-	let active = true;
-	h.setConfirm(async () => { active = false; return true; });
-	await assert.rejects(svc.confirmedResource({ action: "update", type: "skill", name: "demo" }, h.ctx,
-		signal.signal, async () => { if (!active) throw new Error("supervisor paused"); }, (run) => run()), /supervisor paused/);
-	assert.equal(fs.readFileSync(destination, "utf8"), "v2\n");
-	h.setConfirm(async () => { signal.abort(); return true; });
-	await assert.rejects(execute("update"), { name: "AbortError" });
-	assert.equal(fs.readFileSync(destination, "utf8"), "v2\n");
-	h.setConfirm(async () => true);
-	assert.equal(await execute("update", new AbortController().signal), "updated");
-	fs.appendFileSync(destination, "local change\n");
-	await assert.rejects(execute("update", new AbortController().signal), /local changes/);
-	assert.equal(fs.readFileSync(destination, "utf8"), "v3\nlocal change\n");
-});
-
 test("installed agent model choices are isolated from authored files and publication, and reset uses current original", { timeout: GIT_INTEGRATION_TIMEOUT_MS }, async () => {
 	const { project, seed, h } = await scopeFixture();
 	const svc = service();
@@ -623,12 +575,11 @@ test("background project sync silently saves Local-only skills/agents under the 
 	for (const file of ["tasks.sqlite", "workspace.jsonc", "plans/plan.md"]) {
 		assert.ok(files.includes(`projects/background-project/${file}`), `registry tracks ${file}`);
 	}
-	assert.ok(files.includes("projects/background-project/skills/draft/SKILL.md"));
 	assert.ok(!files.includes("TODO.md"), "TODO is not published");
-	assert.ok(files.includes("projects/background-project/agents/draft.md"));
-	assert.equal(files.split("\n").some((file) => file.startsWith("skills/draft") || file.startsWith("agents/draft")), false);
-	assert.equal(item(snapshot, "skill:draft").publicationScope, "project");
-	assert.equal(item(snapshot, "agent:draft").status, "up-to-date");
+	// Background sync never publishes skills/agents (library migration, plan phase 1).
+	assert.equal(files.split("\n").some((file) => file.includes("skills/draft") || file.includes("agents/draft")), false);
+	assert.equal(item(snapshot, "skill:draft").status, "local-only");
+	assert.equal(item(snapshot, "agent:draft").status, "local-only");
 	assert.deepEqual(h.notices, []);
 	assert.equal(h.confirmations.length, 0);
 
@@ -668,6 +619,8 @@ test("project auto-sync publishes canonical files only and does not react to ser
 	fs.writeFileSync(path.join(agents, "README.md"), "# This is not an agent\n");
 	fs.writeFileSync(path.join(agents, "draft.md"), "---\nname: draft\n---\nAgent\n");
 
+	assert.equal((await act(project, { action: "push", type: "skill", name: "draft" }, h.ctx)).error, undefined);
+	assert.equal((await act(project, { action: "push", type: "agent", name: "draft" }, h.ctx)).error, undefined);
 	const initial = await act(project, { action: "sync-project", scope: "project" }, h.ctx);
 	assert.equal(initial.error, undefined);
 	assert.equal(item(initial, "project:plans").status, "up-to-date");
@@ -728,12 +681,11 @@ test("resource background saving preserves companions, private edits, scope togg
 	fs.writeFileSync(path.join(localSkill, "example.txt"), "Skill asset\n");
 	fs.writeFileSync(`${localAgent}.md`, "---\ndescription: Author\nmodels: [test/model]\n---\nAuthor\n");
 	fs.writeFileSync(path.join(localAgent, "rules.md"), "Agent asset\n");
-	const snapshots = await Promise.all([
-		act(project, { action: "sync-project", scope: "project" }, h.ctx),
-		act(project, { action: "sync-project", scope: "project" }, h.ctx),
-	]);
+	const snapshots = [
+		await act(project, { action: "push", type: "skill", name: "draft" }, h.ctx),
+		await act(project, { action: "push", type: "agent", name: "author" }, h.ctx),
+	];
 	assert.ok(snapshots.every((snapshot) => snapshot.error === undefined));
-	assert.deepEqual(h.notices, []);
 	assert.deepEqual(h.confirmations, []);
 	assert.equal(git(root, ["--git-dir", remote, "show", "main:projects/alpha/skills/draft/example.txt"]), "Skill asset");
 	assert.equal(git(root, ["--git-dir", remote, "show", "main:projects/alpha/agents/author/rules.md"]), "Agent asset");
@@ -813,7 +765,8 @@ test("bulk push syncs only changed Project publications, preserving Global, conf
 	fs.mkdirSync(path.join(agents, "author"), { recursive: true });
 	fs.writeFileSync(path.join(agents, "author.md"), "---\ndescription: Author\nmodels: [test/model]\n---\nOriginal\n");
 	fs.writeFileSync(path.join(agents, "author", "guide.md"), "Original asset\n");
-	assert.equal((await act(project, { action: "sync-project", scope: "project" }, h.ctx)).error, undefined);
+	for (const name of ["draft", "unchanged", "conflict"]) assert.equal((await act(project, { action: "push", type: "skill", name }, h.ctx)).error, undefined);
+	assert.equal((await act(project, { action: "push", type: "agent", name: "author" }, h.ctx)).error, undefined);
 	await act(project, { action: "install", type: "skill", name: "demo" }, h.ctx);
 	fs.appendFileSync(path.join(skills, "demo", "SKILL.md"), "Global local edit\n");
 	fs.appendFileSync(path.join(skills, "draft", "SKILL.md"), "Project local edit\n");
@@ -862,7 +815,7 @@ test("bulk project push stops on failure and retry retains earlier published res
 		fs.mkdirSync(dir, { recursive: true });
 		fs.writeFileSync(path.join(dir, "SKILL.md"), `---\ndescription: ${name}\n---\nOriginal\n`);
 	}
-	await act(project, { action: "sync-project", scope: "project" }, h.ctx);
+	for (const name of ["a", "b", "c"]) await act(project, { action: "push", type: "skill", name }, h.ctx);
 	for (const name of ["a", "b", "c"]) fs.appendFileSync(path.join(project, ".pi", "skills", name, "SKILL.md"), "Edited\n");
 	let pushes = 0;
 	const executor: RegistryExecutor = { exec: async (command, args, options) => {
@@ -889,7 +842,7 @@ test("Local-only resource publication uses the automatic project key and skips u
 	fs.writeFileSync(path.join(local, "SKILL.md"), "---\ndescription: Draft\n---\nDraft\n");
 	delete process.env.PI_RESOURCE_REGISTRY_PROJECT_KEY;
 	fs.writeFileSync(path.join(project, ".pi", "pi-tools-suite.jsonc"), JSON.stringify({ resourceRegistry: { projectKey: null } }));
-	const published = await act(project, { action: "sync-project", scope: "project" }, h.ctx);
+	const published = await act(project, { action: "push", type: "skill", name: "draft" }, h.ctx);
 	assert.equal(published.error, undefined);
 	assert.match(published.projectKey ?? "", /^local-[0-9a-f]{32}$/);
 	assert.equal(item(published, "skill:draft").publicationScope, "project");

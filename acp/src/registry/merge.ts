@@ -59,20 +59,20 @@ export async function withMergeWorkspace<T>(operation: (directory: string) => Pr
  */
 export async function materializeRevision(
 	executor: RegistryExecutor,
-	cacheDir: string,
+	libraryDir: string,
 	revision: string,
 	paths: readonly string[],
 	destination: string,
 ): Promise<void> {
 	if (!/^[0-9a-f]{7,64}$/i.test(revision)
-		|| (await runGit(executor, cacheDir, ["cat-file", "-e", `${revision}^{commit}`], { allowFailure: true })).code !== 0) {
+		|| (await runGit(executor, libraryDir, ["cat-file", "-e", `${revision}^{commit}`], { allowFailure: true })).code !== 0) {
 		throw new Error(`Baseline revision ${revision.slice(0, 8)} is not in the registry history, so a merge base cannot be reconstructed. Review Compare and choose Mark as merged if the local copy already includes the registry changes.`);
 	}
 	await fs.mkdir(destination, { recursive: true });
-	const listed = (await runGit(executor, cacheDir, ["ls-tree", "--name-only", revision, "--", ...paths])).stdout
+	const listed = (await runGit(executor, libraryDir, ["ls-tree", "--name-only", revision, "--", ...paths])).stdout
 		.split("\n").map((line) => line.trim()).filter(Boolean);
 	if (listed.length === 0) return;
-	await runGit(executor, cacheDir, ["--work-tree", destination, "restore", "--source", revision, "--worktree", "--", ...listed]);
+	await runGit(executor, libraryDir, ["--work-tree", destination, "restore", "--source", revision, "--worktree", "--", ...listed]);
 }
 
 async function readSide(root: string, rel: string): Promise<Buffer | undefined> {

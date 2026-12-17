@@ -1,9 +1,10 @@
+import { openRegistryLibrary } from "./library/open.js";
 import { join } from "node:path";
 import { RegistryContext, RegistryExecutor, notify } from "./context.js";
 import { PROJECT_DIR, REGISTRY_AGENTS_DIR, REGISTRY_SKILLS_DIR, RegistryRuntime, ResourceType, ProvenanceEntry } from "./model.js";
 import { pathExists, projectResourcePath, registryResourceNamespace, registryResourcePath, registryResourceRelativePath, resourceKey, validateName } from "./paths.js";
 import { hashResource } from "./resource-files.js";
-import { ensureRegistryCache, resourceRevision } from "./git.js";
+import { resourceRevision } from "./git.js";
 import { readProvenance, recordProvenance } from "./provenance.js";
 import { loadRuntimeConfig } from "./config.js";
 import { samePublication, selectPublicationRuntime } from "./publication-location.js";
@@ -30,14 +31,14 @@ function resourceRoots(type: ResourceType, name: string): string[] {
 async function resourceSides(executor: RegistryExecutor, ctx: RegistryContext, type: ResourceType, name: string): Promise<ResourceSides> {
 	validateName(name);
 	let runtime = loadRuntimeConfig(ctx.cwd);
-	await ensureRegistryCache(executor, runtime);
+	await openRegistryLibrary(executor, runtime, { fetch: true });
 	runtime = await selectPublicationRuntime(executor, ctx, runtime, type, name);
 	const tracked = (await readProvenance(ctx)).resources[resourceKey(type, name)];
 	if (!tracked) throw new Error(`${type} "${name}" is not tracked by the registry, so it has no baseline to merge from.`);
 	if (!samePublication(tracked, runtime)) {
 		throw new Error(`${type} "${name}" was installed from ${tracked.remote} (${tracked.branch}); current registry is ${runtime.remote} (${runtime.branch}).`);
 	}
-	const remotePath = registryResourcePath(runtime.cacheDir, type, name, runtime);
+	const remotePath = registryResourcePath(runtime.libraryDir, type, name, runtime);
 	if (!(await pathExists(remotePath))) throw new Error(`${type} "${name}" was removed from the registry.`);
 	const localPath = projectResourcePath(ctx, type, name);
 	if (!(await pathExists(localPath))) throw new Error(`Project ${type} "${name}" does not exist.`);
@@ -58,7 +59,7 @@ async function computeResourceMerge(executor: RegistryExecutor, ctx: RegistryCon
 	const { runtime, tracked, type, name } = sides;
 	const rel = registryResourceRelativePath(type, name, runtime);
 	const baseDir = join(work, "base");
-	await materializeRevision(executor, runtime.cacheDir, tracked.revision, type === "agent" ? [rel, rel.slice(0, -3)] : [rel], baseDir);
+	await materializeRevision(executor, runtime.libraryDir, tracked.revision, type === "agent" ? [rel, rel.slice(0, -3)] : [rel], baseDir);
 	const namespace = registryResourceNamespace(runtime);
 	const baseRoot = namespace ? join(baseDir, ...namespace.split("/")) : baseDir;
 	const roots = resourceRoots(type, name);
@@ -72,7 +73,7 @@ async function computeResourceMerge(executor: RegistryExecutor, ctx: RegistryCon
 		roots,
 		base: baseRoot,
 		ours: join(ctx.cwd, PROJECT_DIR),
-		theirs: namespace ? join(runtime.cacheDir, ...namespace.split("/")) : runtime.cacheDir,
+		theirs: namespace ? join(runtime.libraryDir, ...namespace.split("/")) : runtime.libraryDir,
 	}, work);
 }
 

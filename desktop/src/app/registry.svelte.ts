@@ -15,11 +15,9 @@ import {
 import type { SessionStateNotification } from "../lib/session-state";
 import {
   RegistryBackgroundSyncCoordinator,
-  RegistryResourceAutoPushCoordinator,
   type RegistryBackgroundSyncState,
   type RegistryProjectSyncScope,
   type RegistryResourceRef,
-  type RegistryResourceAutoPushState,
 } from "../lib/registry-background-sync";
 import { createRegistryProjectStorage } from "./registry-project-storage.svelte";
 import { createDiagnosticLogger } from "../lib/diagnostic-logging";
@@ -54,10 +52,6 @@ export function createRegistryStore(options: RegistryStoreOptions) {
     phase: "idle",
     dirtyScopes: [],
   });
-  let resourceAutoPushState = $state<RegistryResourceAutoPushState>({
-    phase: "idle",
-    dirtyCount: 0,
-  });
 
   const backgroundSync = new RegistryBackgroundSyncCoordinator({
     canSync: () => Boolean(
@@ -67,7 +61,6 @@ export function createRegistryStore(options: RegistryStoreOptions) {
       && !options.operationRunning()
       && actionId === null
       && !storage.batchCleaning
-      && resourceAutoPushState.phase !== "syncing"
     ),
     sync: async (scope) => {
       const requestClient = options.client();
@@ -85,38 +78,6 @@ export function createRegistryStore(options: RegistryStoreOptions) {
       }
     },
     onChange: (state) => { backgroundSyncState = state; releaseIfIdle(); },
-    shouldRetryError: registryActionBusyError,
-  });
-
-  // Auto-pushes project-scope skill/agent local edits so they do not need a
-  // manual Push; global-scope publications stay manual (shared across projects).
-  const resourceAutoPush = new RegistryResourceAutoPushCoordinator({
-    canSync: () => Boolean(
-      snapshot?.configured
-      && options.client()
-      && options.workspace()
-      && !options.operationRunning()
-      && actionId === null
-      && !storage.batchCleaning
-      && backgroundSyncState.phase !== "syncing"
-    ),
-    push: async (ref) => {
-      const requestClient = options.client();
-      const workspace = options.workspace();
-      const requestGeneration = lifecycleGeneration;
-      if (!requestClient || !workspace) throw new Error("Registry resource auto-push has no active workspace.");
-      const next = await requestClient.registryAction(workspace, { action: "push", type: ref.type, name: ref.name });
-      if (
-        requestGeneration === lifecycleGeneration
-        && options.workspace() === workspace
-        && options.client() === requestClient
-      ) {
-        snapshot = next;
-        if (next.error) throw new Error(next.error);
-      }
-      if (!next.error) propagator.request([ref]);
-    },
-    onChange: (state) => { resourceAutoPushState = state; releaseIfIdle(); },
     shouldRetryError: registryActionBusyError,
   });
 
@@ -186,7 +147,7 @@ export function createRegistryStore(options: RegistryStoreOptions) {
   }
 
   function syncInFlight(): boolean {
-    return backgroundSyncState.phase === "syncing" || resourceAutoPushState.phase === "syncing";
+    return backgroundSyncState.phase === "syncing";
   }
 
   function releaseIfIdle(): void {
@@ -287,7 +248,6 @@ export function createRegistryStore(options: RegistryStoreOptions) {
         waitingForSync = false;
         actionId = null;
         backgroundSync.retry();
-        resourceAutoPush.retry();
       }
     }
   }
@@ -374,30 +334,14 @@ export function createRegistryStore(options: RegistryStoreOptions) {
       // A poll must not mark an outstanding RPC idle and release its waiter.
       if (syncInFlight()) return;
       backgroundSync.reset();
-      resourceAutoPush.reset();
       return;
     }
     if (backgroundSyncState.phase !== "syncing" && backgroundSyncState.phase !== "error") {
+      // Skills/agents are never published in the background (library migration, plan phase 1).
       for (const item of snapshot.items) {
-        if (item.type !== "project" && item.local && item.status === "local-only") {
-          backgroundSync.observe("project");
-        }
         if (item.type === "project" && item.artifact && item.local
           && (item.status === "local-only" || item.status === "local-changes")) {
           backgroundSync.observe(item.artifact);
-        }
-      }
-    }
-    if (resourceAutoPushState.phase !== "syncing" && resourceAutoPushState.phase !== "error") {
-      for (const item of snapshot.items) {
-        if (
-          item.type !== "project"
-          && item.local
-          && item.remote
-          && item.status === "local-changes"
-          && registryPublicationScope(item) === "project"
-        ) {
-          resourceAutoPush.observe({ type: item.type, name: item.name });
         }
       }
     }
@@ -414,7 +358,6 @@ export function createRegistryStore(options: RegistryStoreOptions) {
     actionId = null;
     diff = undefined;
     backgroundSync.reset();
-    resourceAutoPush.reset();
     storage.reset();
   }
 
@@ -440,7 +383,6 @@ export function createRegistryStore(options: RegistryStoreOptions) {
       return null;
     },
     get backgroundSyncState() { return backgroundSyncState; },
-    get resourceAutoPushState() { return resourceAutoPushState; },
     get diff() { return diff; },
     handleSessionState,
     refreshProjectInitialization: () => storage.refresh(),

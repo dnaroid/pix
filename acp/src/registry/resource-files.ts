@@ -106,12 +106,12 @@ export async function scanAgents(dir: string): Promise<ResourceEntry[]> {
 export async function scanRegistry(runtime: RegistryRuntime): Promise<ResourceEntry[]> {
 	await assertPublicationDirectories(runtime);
 	const global = [
-		...(await scanSkills(join(runtime.cacheDir, REGISTRY_SKILLS_DIR))),
-		...(await scanAgents(join(runtime.cacheDir, REGISTRY_AGENTS_DIR))),
+		...(await scanSkills(join(runtime.libraryDir, REGISTRY_SKILLS_DIR))),
+		...(await scanAgents(join(runtime.libraryDir, REGISTRY_AGENTS_DIR))),
 	].map((entry): ResourceEntry => ({ ...entry, publicationScope: "global" }));
 	if (!runtime.projectKey) return global;
 	const scopedRuntime: RegistryRuntime = { ...runtime, publicationScope: "project" };
-	const root = join(runtime.cacheDir, registryResourceNamespace(scopedRuntime));
+	const root = join(runtime.libraryDir, registryResourceNamespace(scopedRuntime));
 	const scoped = [
 		...(await scanSkills(join(root, REGISTRY_SKILLS_DIR))),
 		...(await scanAgents(join(root, REGISTRY_AGENTS_DIR))),
@@ -253,8 +253,8 @@ export async function hashResource(type: ResourceType, path: string): Promise<st
 export async function agentGitPaths(executor: RegistryExecutor, runtime: RegistryRuntime, name: string): Promise<string[]> {
 	const file = registryResourceRelativePath("agent", name, runtime);
 	const dir = file.slice(0, -3);
-	const tracked = await runGit(executor, runtime.cacheDir, ["ls-files", "--", dir]);
-	return (await pathExists(join(runtime.cacheDir, dir))) || tracked.stdout.trim() ? [file, dir] : [file];
+	const tracked = await runGit(executor, runtime.libraryDir, ["ls-files", "--", dir]);
+	return (await pathExists(join(runtime.libraryDir, dir))) || tracked.stdout.trim() ? [file, dir] : [file];
 }
 
 export async function hashPath(path: string, mode: "resource" | "plans" = "resource"): Promise<string> {

@@ -67,6 +67,7 @@ errors, not invent or approve decisions.
 
 ## Records
 
+- [0082 — Retire project supervision without replaying queued work](0082-retire-project-supervisor.md)
 - [0079 — Opt-in tool search with project_search kept active](0079-opt-in-tool-search.md)
 - [0078 — Remove AST agent tools](0078-remove-ast-tools.md)
 - [0072 — Session-native sub-agents without run directories](0072-session-native-subagents.md)
@@ -119,7 +120,7 @@ errors, not invent or approve decisions.
 - [0057 — Canonical LSP reuse and bounded idle retention](0057-lsp-reuse-idle-cleanup.md)
 - [0075 — Pause-ready adopted continuations](0075-pause-ready-adopted-continuations.md)
 - [0076 — Scoped file-operation reservations](0076-scoped-file-operation-reservations.md)
-- [0077 — Project supervisor session on autopilot](0077-project-supervisor-session.md)
+- [0077 — Project supervisor session on autopilot](0077-project-supervisor-session.md) (superseded by 0082)
 
 Workflow contract: [repository knowledge workflow](../search/repo-knowledge-agent-workflow.md).
 

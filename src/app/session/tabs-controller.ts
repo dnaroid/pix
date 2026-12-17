@@ -1,7 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, open as openFile, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { open as openFile, readdir, stat, unlink } from "node:fs/promises";
+import { basename, extname, join, resolve } from "node:path";
+import { logPixEvent } from "../logger.js";
+import { readRecoveredSnapshot, snapshotMessages } from "./tab-snapshot.js";
+import { TuiSnapshotWriter } from "./tui-snapshot-writer.js";
 import {
 	getAgentDir,
 	type AgentSession,
@@ -126,6 +129,8 @@ export class AppTabsController {
 	private lifecycleGenerationValue = 0;
 	private lifecycleMutationRunning = false;
 	private saveTabsWriteTail: Promise<void> = Promise.resolve();
+	private readonly snapshotWriter = new TuiSnapshotWriter();
+	private snapshotBlocked = false;
 	private startupSavedTabs: PersistedTabState | null | undefined;
 	private startupPrepared = false;
 	private startupRuntimePlan: { sessionPath?: string } | null | undefined;
@@ -283,9 +288,10 @@ export class AppTabsController {
 		await this.saveTabs();
 	}
 
-	persistActiveDeferredUserMessages(): void {
+	async persistActiveDeferredUserMessages(): Promise<boolean> {
 		this.storeActiveDeferredUserMessages();
-		void this.saveTabs();
+		await this.saveTabs();
+		return !this.snapshotBlocked;
 	}
 
 	requeueAutoUserMessageForSession(session: AgentSession, message: SubmittedUserMessage): void {
@@ -438,8 +444,9 @@ export class AppTabsController {
 
 		this.replaceTabs(restoredTabs, desiredPath);
 		this.restorePersistedInputStates(saved);
-		this.restorePersistedQueuedUserMessages(saved);
 		if (explicitSessionPath && currentPath) this.ensureCurrentSessionTab(startupSession);
+		this.restorePersistedQueuedUserMessages(saved);
+		this.snapshotWriter.rememberLoaded(this.tabItems.flatMap(tab => tab.sessionPath ? [tab.sessionPath] : []));
 
 		if (!desiredPath) {
 			this.clearStartupTabPlaceholders();
@@ -485,8 +492,16 @@ export class AppTabsController {
 				}
 				this.host.showToast("Could not restore the previous active tab", "warning");
 				this.replaceTabs([this.tabFromSession(startupSession), ...restoredTabs], currentPath);
+				this.restorePersistedInputStates(saved);
+				this.restorePersistedScrollStates(saved);
+				this.restorePersistedQueuedUserMessages(saved);
+				this.snapshotWriter.rememberLoaded(this.tabItems.flatMap(tab => tab.sessionPath ? [tab.sessionPath] : []));
 				this.storeActiveRuntime(runtime);
 				this.clearStartupTabPlaceholders();
+				if (this.activeTabId) {
+					this.restoreInputState(this.activeTabId);
+					this.restoreDeferredUserMessages(this.activeTabId);
+				}
 				await this.saveTabs();
 				this.scheduleRestoredTabTitleRefresh(restoredSessionPaths, generation);
 				this.scheduleProjectSessionRetention();
@@ -1820,8 +1835,9 @@ export class AppTabsController {
 	}
 
 	private restoreDeferredUserMessages(tabId: string): void {
-		this.host.restoreAutoUserMessages?.(this.autoUserMessagesByTabId.get(tabId) ?? []);
 		this.host.restoreDeferredUserMessages?.(this.deferredUserMessagesByTabId.get(tabId) ?? []);
+		// Auto restoration may synchronously capture both queues for its first take.
+		this.host.restoreAutoUserMessages?.(this.autoUserMessagesByTabId.get(tabId) ?? []);
 	}
 
 	private async runtimeForTab(tab: SessionTab): Promise<AgentSessionRuntime | undefined> {
@@ -2170,17 +2186,17 @@ export class AppTabsController {
 
 	private async loadTabs(): Promise<PersistedTabState | undefined> {
 		try {
-			const raw = await readFile(this.filePath(), "utf8");
-			const parsed: unknown = JSON.parse(raw);
-			if (!isRecord(parsed) || (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3 && parsed.version !== TAB_STATE_VERSION) || !Array.isArray(parsed.tabs)) return undefined;
+			const parsed = await readRecoveredSnapshot(this.filePath());
+			this.snapshotWriter.remember(parsed?.tabs ?? []);
+			if (!parsed) return undefined;
 
 			const tabs: PersistedTab[] = [];
 			for (const value of parsed.tabs) {
 				if (!isRecord(value) || typeof value.path !== "string") continue;
 				const input = this.parsePersistedInputState(value.input);
 				const scrollState = this.parsePersistedScrollState(value.scrollState);
-				const autoUserMessages = this.parsePersistedSubmittedUserMessages(value.autoUserMessages);
-				const deferredUserMessages = this.parsePersistedSubmittedUserMessages(value.deferredUserMessages);
+				const autoUserMessages = snapshotMessages(value, "autoUserMessages");
+				const deferredUserMessages = snapshotMessages(value, "deferredUserMessages");
 				tabs.push({
 					path: value.path,
 					...(typeof value.title === "string" ? { title: value.title } : {}),
@@ -2197,10 +2213,17 @@ export class AppTabsController {
 				tabs,
 				...(typeof parsed.activePath === "string" ? { activePath: parsed.activePath } : {}),
 			};
-		} catch (error) {
-			if (isRecord(error) && error.code === "ENOENT") return undefined;
+		} catch {
+			this.blockSnapshot("restore");
 			return undefined;
 		}
+	}
+
+	private blockSnapshot(operation: "restore" | "save"): void {
+		if (this.snapshotBlocked) return;
+		this.snapshotBlocked = true;
+		logPixEvent("warn", "tabs:snapshot-blocked", { operation });
+		this.host.showToast(`Could not safely ${operation} tab queues. Auto-send and tab saving paused. Check the snapshot and reopen.`, "warning");
 	}
 
 	private parsePersistedInputState(value: unknown): TabInputState | undefined {
@@ -2226,30 +2249,8 @@ export class AppTabsController {
 		};
 	}
 
-	private parsePersistedSubmittedUserMessages(value: unknown): PersistedSubmittedUserMessage[] {
-		if (!Array.isArray(value)) return [];
-		const messages: PersistedSubmittedUserMessage[] = [];
-		for (const item of value) {
-			if (!isRecord(item) || typeof item.promptText !== "string" || typeof item.displayText !== "string") continue;
-			const images = Array.isArray(item.images)
-				? item.images.flatMap((image): Array<{ type: "image"; data: string; mimeType: string }> => (
-					isRecord(image) && typeof image.data === "string" && typeof image.mimeType === "string"
-						? [{ type: "image", data: image.data, mimeType: image.mimeType }]
-						: []
-				))
-				: [];
-			messages.push({
-				id: typeof item.id === "string" ? item.id : createId("queued-user"),
-				promptText: item.promptText,
-				displayText: item.displayText,
-				images,
-			});
-		}
-		return messages;
-	}
-
 	private saveTabs(): Promise<void> {
-		if (this.host.options.noSession) return Promise.resolve();
+		if (this.host.options.noSession || this.snapshotBlocked) return Promise.resolve();
 
 		try {
 			const tabs: PersistedTab[] = [];
@@ -2292,26 +2293,20 @@ export class AppTabsController {
 			const filePath = this.filePath();
 			const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
 			const write = this.saveTabsWriteTail.then(async () => {
-				await this.writeTabsSnapshot(filePath, tempPath, payload);
+				if (!this.snapshotBlocked) await this.writeTabsSnapshot(filePath, tempPath, payload);
 			}).catch(() => {
-				// Tab state should never interrupt the terminal UI.
+				this.blockSnapshot("save");
 			});
 			this.saveTabsWriteTail = write;
 			return write;
 		} catch {
-			// Tab state should never interrupt the terminal UI.
+			this.blockSnapshot("save");
 			return Promise.resolve();
 		}
 	}
 
 	private async writeTabsSnapshot(filePath: string, tempPath: string, payload: string): Promise<void> {
-		try {
-			await mkdir(dirname(filePath), { recursive: true });
-			await writeFile(tempPath, payload, "utf8");
-			await rename(tempPath, filePath);
-		} finally {
-			await unlink(tempPath).catch(() => undefined);
-		}
+		await this.snapshotWriter.save(filePath, tempPath, JSON.parse(payload));
 	}
 
 	private filePath(): string {

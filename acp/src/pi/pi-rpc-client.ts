@@ -11,7 +11,6 @@ import type { ChildProcess } from "node:child_process";
 import { rpcStartupFailure } from "./startup-diagnostics.js";
 import { startRpcClient } from "./rpc-stdout.js";
 import { parseBtwState, type BtwCommand, type BtwEvent, type BtwState } from "../btw/contract.js";
-import { SUPERVISOR_RESPONSE_PREFIX } from "../acp/supervisor-contract.js";
 import {
 	RpcClient,
 	type JsonAgentSessionEvent,
@@ -52,9 +51,7 @@ export interface PiImageContent {
 export type PiEvent = ((JsonAgentSessionEvent | RpcExtensionUIRequest) & {
 	readonly pixForkLeafId?: string | null;
 	readonly pixForkSessionPath?: string;
-}) | { readonly type: "pix_btw_event"; readonly data: BtwEvent }
-  | { readonly type: "pix_supervisor_request"; readonly requestId: string; readonly request: unknown }
-  | { readonly type: "pix_supervisor_setup_cancel"; readonly requestId: string };
+}) | { readonly type: "pix_btw_event"; readonly data: BtwEvent };
 
 export type PiEventListener = (event: PiEvent) => void;
 
@@ -224,8 +221,6 @@ export interface PiClient {
 	start(): Promise<void>;
 	stop(): Promise<void>;
 	onEvent(listener: PiEventListener): () => void;
-  /** Reply to a `supervisor` tool request of the project supervisor runtime (0077). */
-  respondToSupervisor?(requestId: string, response: { result?: unknown; error?: string }): Promise<void>;
 	/**
 	 * Observe the pi process dying (crash or graceful exit). The listener is
 	 * invoked at most once, after which no further events can arrive; it lets
@@ -403,15 +398,6 @@ export class PiRpcClient implements PiClient {
 		const response = await rawClient.send({ type: "prompt", message: "\u0000pix:clear-todos" });
 		rawClient.getData<Record<string, never>>(response);
 	}
-
-  async respondToSupervisor(requestId: string, response: { result?: unknown; error?: string }): Promise<void> {
-    const client = this.requireClient() as unknown as {
-      send(command: { type: "prompt"; message: string }): Promise<unknown>;
-      getData<T>(response: unknown): T;
-    };
-    const reply = await client.send({ type: "prompt", message: SUPERVISOR_RESPONSE_PREFIX + JSON.stringify({ requestId, ...response }) });
-    client.getData<Record<string, never>>(reply);
-  }
 
 	async lspControl(action: "status", id?: string, root?: string): Promise<PiLspControlSnapshot> {
 		if (action !== "status") throw new Error("LSP monitoring only supports status");
