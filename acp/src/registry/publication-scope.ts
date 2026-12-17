@@ -11,6 +11,7 @@ import { pathExists, registryResourcePath, registryResourceRelativePath, resourc
 import { assertOtherProjectsAbsent, samePublication, selectPublicationRuntime } from "./publication-location.js";
 import { readProvenance, recordProvenance } from "./provenance.js";
 import { agentCompanion, agentCompanionStat, hashResource } from "./resource-files.js";
+import { linkLocationOf, planLinkMoves, withLinkMoves } from "./links.js";
 
 async function assertDestinationAbsent(runtime: RegistryRuntime, type: ResourceType, name: string): Promise<void> {
 	const path = registryResourcePath(runtime.libraryDir, type, name, runtime);
@@ -38,15 +39,22 @@ export async function togglePublicationScope(executor: RegistryExecutor, ctx: Re
 	await hashResource(type, source); // Reject symlinked definitions/assets/companions before moving.
 	const sourceRevision = await resourceRevision(executor, sourceRuntime, type, name);
 	const companion = type === "agent" && await agentCompanionStat(source);
+	// Preflight before confirming: every project link to this publication must be intact.
+	const sourceTarget = registryResourceRelativePath(type, name, sourceRuntime);
+	const linkMoves = await planLinkMoves(ctx.cwd,
+		(entry) => entry.type === type && entry.name === name && entry.target === sourceTarget,
+		() => linkLocationOf(destinationRuntime), sourceRuntime.libraryDir);
 	if (!await confirmOverwrite(ctx, "Change publication scope", `Move ${type} "${name}" to ${destinationRuntime.publicationScope === "project" ? `Project (${sourceRuntime.projectKey})` : "Global"} scope? Local copies and local edits stay unchanged.`)) return;
-	await fs.mkdir(dirname(destination), { recursive: true });
-	await fs.rename(source, destination);
-	if (companion) await fs.rename(agentCompanion(source), agentCompanion(destination));
-	const sourceRelative = registryResourceRelativePath(type, name, sourceRuntime);
 	const destinationRelative = registryResourceRelativePath(type, name, destinationRuntime);
-	const paths = [sourceRelative, destinationRelative, ...(companion ? [sourceRelative.slice(0, -3), destinationRelative.slice(0, -3)] : [])];
-	await runGit(executor, sourceRuntime.libraryDir, ["add", "-A", "--", ...paths]);
-	await commitLibraryPaths(executor, sourceRuntime, paths, `Move ${type} ${name} to ${destinationRuntime.publicationScope} scope`);
+	const paths = [sourceTarget, destinationRelative, ...(companion ? [sourceTarget.slice(0, -3), destinationRelative.slice(0, -3)] : [])];
+	// Links are journaled in every linking project and settled by where the bytes ended up.
+	await withLinkMoves(linkMoves, async () => {
+		await fs.mkdir(dirname(destination), { recursive: true });
+		await fs.rename(source, destination);
+		if (companion) await fs.rename(agentCompanion(source), agentCompanion(destination));
+		await runGit(executor, sourceRuntime.libraryDir, ["add", "-A", "--", ...paths]);
+		await commitLibraryPaths(executor, sourceRuntime, paths, `Move ${type} ${name} to ${destinationRuntime.publicationScope} scope`);
+	}, sourceRuntime.libraryDir);
 	const tracked = (await readProvenance(ctx)).resources[resourceKey(type, name)];
 	if (tracked && samePublication(tracked, sourceRuntime)) {
 		const revision = await resourceRevision(executor, destinationRuntime, type, name);

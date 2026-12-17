@@ -12,6 +12,13 @@ import { promises as fs } from "node:fs";
 import { assertOtherProjectsAbsent, samePublication, selectPublicationRuntime } from "./publication-location.js";
 import { acpFileLogger } from "../logging.js";
 import { DIVERGED_GUIDANCE } from "./merge.js";
+import { loadRegistryConfig } from "./config-reader.js";
+import { inspectLink, linkLocationOf, linkResource, linkedEntry, projectsLinking, recoverPendingLinkTransaction, unlinkResource } from "./links.js";
+
+/** Explicit false keeps the legacy copy model for new publications. */
+function linkPublications(cwd: string): boolean {
+	return loadRegistryConfig(cwd).linkPublications !== false;
+}
 
 export async function installResourceWithRuntime(
 	executor: RegistryExecutor,
@@ -23,6 +30,7 @@ export async function installResourceWithRuntime(
 	allowOverwrite = true,
 ): Promise<void> {
 	validateName(name);
+	if (await linkedEntry(ctx, type, name)) throw new Error("Cannot overwrite a managed link. Resolve or unlink it first.");
 	const source = registryResourcePath(runtime.libraryDir, type, name, runtime);
 	if (!(await pathExists(source))) throw new Error(`${type} "${name}" does not exist in the registry.`);
 	if (type === "skill" && !(await pathExists(join(source, SKILL_FILE)))) throw new Error(`Registry skill "${name}" is missing ${SKILL_FILE}.`);
@@ -195,15 +203,42 @@ export async function pushResourceWithRuntime(
 export async function pushResource(executor: RegistryExecutor, ctx: RegistryContext, type: ResourceType, name: string): Promise<void> {
 	let runtime = loadRuntimeConfig(ctx.cwd);
 	await openRegistryLibrary(executor, runtime, { fetch: true });
+	await recoverPendingLinkTransaction(ctx, runtime.libraryDir);
+	const link = await linkedEntry(ctx, type, name);
+	if (link) {
+		const state = await inspectLink(ctx, link, runtime.libraryDir);
+		if (state !== "ok") throw new Error(`Cannot publish: managed link is ${state}. Resolve the conflict first.`);
+		notify(ctx, `${type} "${name}" is linked to the library; edits through the link are committed by library sync.`);
+		return;
+	}
 	runtime = await selectPublicationRuntime(executor, ctx, runtime, type, name, "project");
 	const result = await pushResourceWithRuntime(executor, ctx, runtime, type, name);
+	const linked = linkPublications(ctx.cwd) && await adoptPublishedCopy(executor, ctx, runtime, type, name);
+	const suffix = linked ? " The project copy is now a library link." : "";
 	if (!result.changed) {
-		notify(ctx, `${type} "${name}" already matches the registry.`);
+		notify(ctx, `${type} "${name}" already matches the registry.${suffix}`);
 		return;
 	}
 	const revision = result.revision;
 	if (!revision) throw new Error(`Cannot determine pushed registry revision for ${type} "${name}".`);
-	notify(ctx, `Pushed ${type} "${name}" to ${runtime.remote} (${runtime.branch}) at ${revision.slice(0, 8)}.`);
+	notify(ctx, `Pushed ${type} "${name}" to ${runtime.remote} (${runtime.branch}) at ${revision.slice(0, 8)}.${suffix}`);
+}
+
+/**
+ * Replace the just-published project copy with a library link. The publish
+ * itself already succeeded, so a refusal (hash drift, Git guard, foreign path)
+ * keeps the copy and is reported as a warning rather than failing the push.
+ */
+async function adoptPublishedCopy(executor: RegistryExecutor, ctx: RegistryContext, runtime: RegistryRuntime, type: ResourceType, name: string): Promise<boolean> {
+	try {
+		await linkResource(executor, ctx, type, name, linkLocationOf(runtime), runtime.libraryDir, { adopt: true });
+		return true;
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		void acpFileLogger.log("warn", "registry:link-after-publish-failed", { type, name, error: message }).catch(() => undefined);
+		if (ctx.hasUI) ctx.ui.notify(`Published ${type} "${name}", but kept the project copy: ${message}`, "warning");
+		return false;
+	}
 }
 
 export async function removeResourceWithRuntime(
@@ -226,6 +261,11 @@ export async function removeResourceWithRuntime(
 		if (!confirmed) throw new Error(`Registry ${type} "${name}" removal cancelled.`);
 	}
 
+	// Removing a linked publication would leave broken links in other projects.
+	const linking = await projectsLinking(ctx.cwd, type, name, linkLocationOf(runtime), runtime.libraryDir);
+	if (linking.length) {
+		throw new Error(`Registry ${type} "${name}" is linked by ${linking.length} project(s) (${linking.join(", ")}). Make it local or uninstall it there first; nothing was removed.`);
+	}
 	const rel = registryResourceRelativePath(type, name, runtime);
 	const paths = type === "agent" ? await agentGitPaths(executor, runtime, name) : [rel];
 	await fs.rm(target, { recursive: type === "skill", force: false });
@@ -250,6 +290,15 @@ export async function makeResourceLocal(executor: RegistryExecutor, ctx: Registr
 	await openRegistryLibrary(executor, runtime, { fetch: true });
 	runtime = await selectPublicationRuntime(executor, ctx, runtime, type, name);
 	if (!(await pathExists(registryResourcePath(runtime.libraryDir, type, name, runtime)))) throw new Error(`${type} "${name}" is not published.`);
+	await recoverPendingLinkTransaction(ctx, runtime.libraryDir);
+	if (await linkedEntry(ctx, type, name)) {
+		// Library model: materialize a project copy; the publication stays for other projects.
+		if (!await confirmOverwrite(ctx, "Make resource local", `Replace the library link for ${type} "${name}" with a project copy? The publication stays in the library.`)) throw new Error("Make local cancelled.");
+		await unlinkResource(ctx, type, name, runtime.libraryDir, { materialize: true });
+		await clearResourceProvenance(ctx, type, name);
+		notify(ctx, `Made ${type} "${name}" local. The library publication was kept.`);
+		return;
+	}
 	const confirmed = await confirmOverwrite(ctx, "Make resource local", `Unpublish ${type} "${name}" from the shared Git registry? A copy will be kept in this project. Other project copies are unchanged.`);
 	if (!confirmed) throw new Error("Make local cancelled.");
 	// Never remove the last copy: install first if this project has none.
@@ -275,6 +324,17 @@ export async function uninstallResource(
 ): Promise<void> {
 	validateName(name);
 	const target = projectResourcePath(ctx, type, name);
+	await recoverPendingLinkTransaction(ctx);
+	if (await linkedEntry(ctx, type, name)) {
+		if (options.confirm !== false && ctx.hasUI
+			&& !await confirmOverwrite(ctx, "Uninstall local resource", `Remove the library link for ${type} "${name}" from this project? The library copy will be kept.`)) {
+			throw new Error(`Local ${type} "${name}" uninstall cancelled.`);
+		}
+		await unlinkResource(ctx, type, name); // Removes only exact links, never library content.
+		await clearResourceProvenance(ctx, type, name);
+		notify(ctx, `Uninstalled linked ${type} "${name}". Registry copy was kept.`);
+		return;
+	}
 	if (!(await pathExists(target))) throw new Error(`Project ${type} "${name}" is not installed locally.`);
 	if (options.confirm !== false && ctx.hasUI) {
 		const confirmed = await confirmOverwrite(

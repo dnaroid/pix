@@ -189,7 +189,7 @@ status: active
   `${XDG_CACHE_HOME:-~/.cache}/pi/resource-registry-desktop` is adopted (renamed)
   on first open when its origin matches and no Git operation is in progress;
   otherwise the library is cloned. A library bound to another remote/branch, or
-  a non-Git directory, is moved to `~/.pi/registry-backups/<ts>-<id>`, never deleted.
+  a non-Git directory, is moved to `~/.pi/registry-backups/<ts>-<id>`, never deleted. Replacement is refused, leaving the library in place, while any project indexed in `~/.pi/registry-index/projects.json` has managed links or a pending link transaction.
 - Remote changes are accepted only by fast-forward. ACP fetches on explicit
   Refresh, on the first library open in a process, and before publishing. It
   fast-forwards only a clean library without unpushed commits. Ordinary
@@ -224,7 +224,18 @@ status: active
   operation's lock wait and Git children. Diverged resolution uses
   `pix/registry/action` with `merge` / `mark-merged` (type + name; `merge` takes
   an optional `writeConflictMarkers` boolean) and `merge-project` /
-  `mark-merged-project` (scope `tasks|plans|workspace`). `pix/registry/diff`
+  `mark-merged-project` (scope `tasks|plans|workspace`). `pix/registry/action`
+  with `restore` (type + name + `revision` + `generation`) restores a published
+  resource to an earlier library revision; see [project state](resource-registry-project-state.md).
+- Desktop catalog **History** (`pix/registry/action` `history`) lists up to 30
+  commits touching the resource's publication paths, only when those paths are
+  clean; pending library edits refuse history. Selecting an entry returns a diff
+  preview against the current publication. **Restore** is offered only for a
+  previewed revision. ACP asks for confirmation via Desktop elicitation before
+  applying the restore, and refuses it as stale if
+  the `generation` (hash of remote, branch, paths and latest path commit) changed.
+  The catalog shows library sync state from the snapshot (`librarySync`).
+- `pix/registry/diff`
   takes `mode: compare|merge` and `type: "project"` with `artifact`; its file
   entries may carry `conflict: true`.
 - On a graceful ACP shutdown (connection closed) the Registry service aborts lock
@@ -247,6 +258,10 @@ status: active
 - Editing preserves unrelated YAML/body, rejects malformed/duplicate tag
   frontmatter and symlinked paths, and refuses stale file contents after an
   asynchronous dialog. Cancellation and failures must not overwrite newer work.
+- A resource linked into the project is edited at its verified canonical
+  library target, never through the symlink. A link that fails validation is
+  refused with an error. The resulting library edit is committed by library
+  sync like any other library edit.
 - Actions remain workspace-scoped and validate resource type and safe name.
   The ACP build must include the standalone Registry service for live verification.
 

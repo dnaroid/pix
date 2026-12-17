@@ -169,6 +169,16 @@
       : "Published to the shared Git registry for every project";
   }
 
+  function historyAction(item: RegistryItem, revision?: string, restore = false) {
+    if (item.type === "project") return;
+    const target = { type: item.type, name: item.name };
+    if (!revision) return onAction({ action: "history", ...target }, item.id + ":history");
+    const history = snapshot?.history;
+    if (history?.id !== item.id) return;
+    onAction({ action: restore ? "restore" : "history", ...target, revision, generation: history.generation }, item.id + (restore ? ":restore" : ":history"));
+  }
+
+  let closed = $state<RegistrySnapshot["history"]>();
   function emptyCatalogLabel(): string {
     if (query.trim()) return "No matching registry resources.";
     let noun = "resources";
@@ -241,6 +251,9 @@
       onChange={(value) => filter = value as RegistryFilter}
     />
   </div>
+  {#if snapshot?.librarySync}
+    <p class="text-xs text-muted-foreground" role="status">Library · {snapshot.librarySync}</p>
+  {/if}
   {#if catalogSection === "installed" && snapshot?.configured}
     <div class="flex flex-wrap gap-1.5" role="group" aria-label="Bulk Registry actions">
       {#each bulkActions as { action, label, title, icon: Icon, count } (action)}
@@ -334,6 +347,38 @@
                 onDiff={() => onDiff(item)} />
             {/if}
           </div>
+          {#if item.remote && snapshot?.configured}
+            {@const history = snapshot.history}
+            <div class="space-y-1 text-xs">
+              {#if history?.id === item.id && closed !== history}
+                <button type="button" class="rounded px-1 py-1 hover:bg-panel-hover" onclick={() => closed = history}>Close history</button>
+                <p class="break-all font-mono text-muted-foreground">{history.path}</p>
+                <div class="max-h-36 overflow-auto">
+                  {#each history.entries as entry (entry.revision)}
+                    <button type="button" disabled={remoteBusy} aria-pressed={history.preview?.revision === entry.revision}
+                      class="block w-full truncate rounded px-1 py-1 text-left hover:bg-panel-hover aria-pressed:bg-panel-selected disabled:opacity-50"
+                      title={entry.subject} onclick={() => historyAction(item, entry.revision)}>
+                      <span class="font-mono text-muted-foreground">{entry.date} {entry.revision.slice(0,8)}</span> {entry.subject}
+                    </button>
+                  {/each}
+                </div>
+                {#if history.preview}
+                  {@const preview = history.preview}
+                  {#if preview.diff}
+                    <pre class="max-h-56 overflow-auto rounded bg-panel p-2 text-xs">{preview.diff}</pre>
+                    <p class="text-muted-foreground">Creates a new commit for all projects linked to this publication.</p>
+                    <button type="button" disabled={remoteBusy} class="rounded border border-input px-2 py-1 text-tool-warning hover:bg-panel-hover disabled:opacity-50"
+                      onclick={() => historyAction(item, preview.revision, true)}>Restore {preview.revision.slice(0,8)}…</button>
+                  {:else}
+                    <p class="text-muted-foreground">Matches the current publication.</p>
+                  {/if}
+                {/if}
+              {:else}
+                <button type="button" disabled={remoteBusy} class="rounded px-1 py-1 text-muted-foreground hover:bg-panel-hover hover:text-foreground disabled:opacity-50"
+                  onclick={() => historyAction(item)}>{actionId === item.id + ":history" ? "Loading…" : "History"}</button>
+              {/if}
+            </div>
+          {/if}
         </article>
         {/each}
       </div>

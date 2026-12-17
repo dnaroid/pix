@@ -1484,6 +1484,10 @@
         "projectKey": {
           "type": "string",
           "description": "Optional explicit key for this project's projects/<key>/tasks.sqlite, plans/, and workspace.jsonc state. Normally derived from the current Git origin."
+        },
+        "linkPublications": {
+          "type": "boolean",
+          "description": "Publishing links the project copy to the local Registry library by default. Set false to keep copies. Make local turns a link back into a copy."
         }
       },
       "description": "Private Git-backed registry for reusable skills/agents and project-scoped tasks/plans state."

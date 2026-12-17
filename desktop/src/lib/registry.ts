@@ -40,7 +40,17 @@ export interface RegistryItem {
   readonly actions: RegistryItemAction[];
 }
 
+export interface RegistryHistory {
+  id: string;
+  generation: string;
+  path: string;
+  entries: { revision: string; date: string; subject: string }[];
+  preview?: { revision: string; diff: string };
+}
+
 export interface RegistrySnapshot {
+  readonly history?: RegistryHistory;
+  readonly librarySync?: string;
   readonly version: 1;
   readonly configured: boolean;
   readonly remote?: string;
@@ -85,6 +95,8 @@ export type RegistryDiffState =
   | { readonly phase: "error"; readonly target: RegistryDiffTarget; readonly error: string };
 
 export type RegistryActionRequest =
+  | { action: "history"; type: "skill" | "agent"; name: string; revision?: string; generation?: string }
+  | { action: "restore"; type: "skill" | "agent"; name: string; revision: string; generation: string }
   | { readonly action: "set-agent-model"; readonly type: "agent"; readonly name: string; readonly model: string }
   | { readonly action: "reset-agent-model"; readonly type: "agent"; readonly name: string }
   | { readonly action: "refresh" | "configure" | "project-key" | "push-project-resources" | "keep-project-key" | "migrate-project-key" }
@@ -160,7 +172,7 @@ export function registryAttentionCount(items: readonly RegistryItem[]): number {
 
 export function registryCatalogSection(item: RegistryItem): RegistryCatalogSection | undefined {
   if (item.type === "project") return undefined;
-  if (item.local || item.inContext) return "installed";
+  if (item.local || item.inContext || item.statusLabel.startsWith("LINK:")) return "installed";
   if (item.remote) return "available";
   return undefined;
 }
@@ -250,6 +262,7 @@ export function registryPublicationBadge(item: RegistryItem): string {
  * compare, and project-sync artifacts use their own review flow.
  */
 export function registryDiffAvailable(item: RegistryItem): boolean {
+  if (item.statusLabel.startsWith("LINK:")) return false;
   return item.type !== "project"
     && item.local
     && item.remote
@@ -296,6 +309,7 @@ export function registryActionLabel(action: RegistryItemAction): string {
 }
 
 export function registryFriendlyStatusLabel(item: RegistryItem): string {
+  if (item.statusLabel.startsWith("LINK:")) return item.statusLabel === "LINK: OK" ? "Linked" : item.statusLabel;
   if (item.inContext && !item.local) return "In context";
   switch (item.status) {
     case "up-to-date": return "Synced";
@@ -312,6 +326,9 @@ export function registryFriendlyStatusLabel(item: RegistryItem): string {
 }
 
 export function registryFriendlyStatusDescription(item: RegistryItem): string {
+  if (item.statusLabel.startsWith("LINK:")) return item.statusLabel === "LINK: OK"
+    ? "Edits change the shared library. Reload skills with /reload; agents update on next spawn."
+    : "Check the project path. Registry will not overwrite a conflicting link.";
   if (item.inContext && !item.local) return "Available to the active session; no project installation is needed.";
   switch (item.status) {
     case "up-to-date": return "Installed here and matches the registry.";
@@ -391,6 +408,16 @@ function registryStatusRank(status: RegistryStatus): number {
   }
 }
 
+function validHistory(h: unknown): h is RegistryHistory {
+  return isRecord(h) && typeof h.id === "string" && typeof h.path === "string"
+    && typeof h.generation === "string" && /^[a-f0-9]{64}$/.test(h.generation)
+    && Array.isArray(h.entries) && h.entries.every(e => isRecord(e)
+      && typeof e.revision === "string" && /^[a-f0-9]{40,64}$/.test(e.revision)
+      && typeof e.date === "string" && typeof e.subject === "string")
+    && (h.preview === undefined || (isRecord(h.preview) && typeof h.preview.diff === "string"
+      && typeof h.preview.revision === "string"));
+}
+
 export function parseRegistrySnapshot(value: unknown): RegistrySnapshot | undefined {
   if (!isRecord(value) || value.version !== 1 || typeof value.configured !== "boolean") return undefined;
   if (typeof value.branch !== "string" || !Array.isArray(value.items) || typeof value.checkedAt !== "string") return undefined;
@@ -399,6 +426,7 @@ export function parseRegistrySnapshot(value: unknown): RegistrySnapshot | undefi
   if (value.projectIssue !== undefined && typeof value.projectIssue !== "string") return undefined;
   if (value.error !== undefined && typeof value.error !== "string") return undefined;
 
+  if (value.history !== undefined && !validHistory(value.history)) return undefined;
   const items: RegistryItem[] = [];
   for (const candidate of value.items) {
     const item = parseRegistryItem(candidate);
@@ -408,6 +436,8 @@ export function parseRegistrySnapshot(value: unknown): RegistrySnapshot | undefi
   return {
     version: 1,
     configured: value.configured,
+    ...(value.history ? { history: value.history } : {}),
+    ...(typeof value.librarySync === "string" ? { librarySync: value.librarySync } : {}),
     ...(typeof value.remote === "string" ? { remote: value.remote } : {}),
     branch: value.branch,
     ...(typeof value.projectKey === "string" ? { projectKey: value.projectKey } : {}),

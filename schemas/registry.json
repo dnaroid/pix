@@ -10,8 +10,151 @@
       "description": "JSON Schema URL for editor validation and autocomplete."
     },
     "version": {
-      "type": "number",
-      "const": 1
+      "anyOf": [
+        {
+          "type": "number",
+          "const": 1
+        },
+        {
+          "type": "number",
+          "const": 2
+        }
+      ],
+      "description": "2 exactly when the manifest records library links."
+    },
+    "links": {
+      "type": "object",
+      "patternProperties": {
+        "^.*$": {
+          "type": "object",
+          "required": [
+            "type",
+            "name",
+            "scope",
+            "target"
+          ],
+          "properties": {
+            "type": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "skill"
+                },
+                {
+                  "type": "string",
+                  "const": "agent"
+                }
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "scope": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "global"
+                },
+                {
+                  "type": "string",
+                  "const": "project"
+                }
+              ]
+            },
+            "projectKey": {
+              "type": "string"
+            },
+            "target": {
+              "type": "string",
+              "description": "Library-relative target derived from scope, project key and name."
+            },
+            "companion": {
+              "type": "boolean",
+              "description": "Agent companion directory is linked separately."
+            }
+          }
+        }
+      },
+      "description": "Project symlinks into the shared Registry library."
+    },
+    "pending": {
+      "type": "object",
+      "required": [
+        "id",
+        "op",
+        "key",
+        "entry"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "op": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "link"
+            },
+            {
+              "type": "string",
+              "const": "unlink"
+            }
+          ]
+        },
+        "key": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "object",
+          "required": [
+            "type",
+            "name",
+            "scope",
+            "target"
+          ],
+          "properties": {
+            "type": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "skill"
+                },
+                {
+                  "type": "string",
+                  "const": "agent"
+                }
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "scope": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "global"
+                },
+                {
+                  "type": "string",
+                  "const": "project"
+                }
+              ]
+            },
+            "projectKey": {
+              "type": "string"
+            },
+            "target": {
+              "type": "string",
+              "description": "Library-relative target derived from scope, project key and name."
+            },
+            "companion": {
+              "type": "boolean",
+              "description": "Agent companion directory is linked separately."
+            }
+          }
+        }
+      },
+      "description": "Recovery journal of an unfinished link transaction."
     },
     "resources": {
       "type": "object",

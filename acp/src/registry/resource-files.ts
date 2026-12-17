@@ -77,7 +77,10 @@ export async function scanSkills(dir: string): Promise<ResourceEntry[]> {
 		if (!SAFE_NAME.test(entry.name) || entry.name.includes("..")) continue;
 		const skillPath = join(dir, entry.name);
 		const skillFile = join(skillPath, SKILL_FILE);
-		if (!(await pathExists(skillFile))) continue;
+		if (!(await fs.lstat(skillFile).catch((error: NodeJS.ErrnoException) => {
+			if (error.code !== "ENOENT") throw error;
+			return undefined;
+		}))?.isFile()) continue;
 		resources.push({ type: "skill", name: entry.name, path: skillPath, description: await readDescription(skillFile), tags: await readResourceTagsFile(skillFile) });
 	}
 	return resources.sort((a, b) => a.name.localeCompare(b.name));
@@ -124,10 +127,20 @@ export async function scanRegistry(runtime: RegistryRuntime): Promise<ResourceEn
 }
 
 export async function scanProject(project: ProjectContext): Promise<ResourceEntry[]> {
-	const cwd = projectCwd(project);
+	const root = join(projectCwd(project), PROJECT_DIR);
+	async function directory(path: string) {
+		try { return (await fs.lstat(path)).isDirectory(); }
+		catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+			throw error;
+		}
+	}
+	if (!await directory(root)) return [];
+	const skills = join(root, PROJECT_SKILLS_DIR);
+	const agents = join(root, PROJECT_AGENTS_DIR);
 	return [
-		...(await scanSkills(join(cwd, PROJECT_DIR, PROJECT_SKILLS_DIR))),
-		...(await scanAgents(join(cwd, PROJECT_DIR, PROJECT_AGENTS_DIR))),
+		...await directory(skills) ? await scanSkills(skills) : [],
+		...await directory(agents) ? await scanAgents(agents) : [],
 	];
 }
 

@@ -743,6 +743,36 @@ promptOverride: Review prompt for {task}
 	});
 
 	describe("project agent definitions (.pi/agents)", () => {
+		test.serial("loads only managed exact registry links with safe companions", () => {
+			const cwd = tempDir();
+			const home = process.env.HOME;
+			try {
+				process.env.HOME = cwd;
+				const dir = path.join(cwd, ".pi/agents");
+				fs.mkdirSync(dir, { recursive: true });
+				const target = path.join(cwd, ".pi/registry/agents/demo");
+				const local = path.join(dir, "demo");
+				writeFile(target + ".md", "---\nname: demo\ndescription: Demo\n---\nBody");
+				writeFile(path.join(target, "notes"), "ok");
+				fs.symlinkSync(target + ".md", local + ".md");
+				fs.symlinkSync(target, local);
+				expect(projectAgentDefinitionFiles(cwd)).toEqual([]);
+				const link = { type: "agent", name: "demo", scope: "global", target: "agents/demo.md", companion: true };
+				writeFile(path.join(cwd, ".pi/registry.jsonc"), JSON.stringify({ version: 2, resources: {}, links: { "agent:demo": link } }));
+				expect(readProjectAgentDefinitions(cwd).demo?.raw.description).toBe("Demo");
+				expect(readAgentDefinitionsFromDir(dir)).toEqual({});
+				fs.symlinkSync(cwd, path.join(target, "escape"));
+				expect(projectAgentDefinitionFiles(cwd)).toEqual([]);
+				fs.unlinkSync(path.join(target, "escape"));
+				fs.unlinkSync(local + ".md");
+				writeFile(local + ".md", "replacement");
+				expect(projectAgentDefinitionFiles(cwd)).toEqual([]);
+			} finally {
+				if (home === undefined) delete process.env.HOME;
+				else process.env.HOME = home;
+			}
+		});
+
 		test.serial("loads .pi/agents/*.md as local sub-agent types", () => {
 			const cwd = tempDir();
 			writeFile(path.join(cwd, ".pi", "agents", "local-reviewer.md"), `---

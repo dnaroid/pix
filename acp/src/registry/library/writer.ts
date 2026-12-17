@@ -19,14 +19,20 @@ export async function pushLibrary(executor: RegistryExecutor, runtime: RegistryR
  * library refuses before committing. A failed push keeps the commit in the
  * library (the source of truth); the next explicit sync pushes it.
  */
-export async function commitLibraryPaths(executor: RegistryExecutor, runtime: RegistryRuntime, paths: readonly string[], message: string): Promise<string> {
+export async function commitLibraryPaths(
+	executor: RegistryExecutor, runtime: RegistryRuntime, paths: readonly string[], message: string,
+	options: { push?: boolean } = {},
+): Promise<string> {
 	if (libraryState(runtime.libraryDir)?.diverged) {
 		throw new Error("The Registry library and its remote have diverged; nothing was published. Resolve the divergence before publishing.");
 	}
 	await runGit(executor, runtime.libraryDir, ["commit", "-m", message, "--", ...paths]);
-	try { await pushLibrary(executor, runtime); }
-	catch (error) {
-		throw new Error(`The change was committed to the Registry library, but pushing it to the remote failed; the next sync retries it. ${error instanceof Error ? error.message : String(error)}`);
+	// An intermediate commit (restore checkpoint) is pushed together with the final one.
+	if (options.push !== false) {
+		try { await pushLibrary(executor, runtime); }
+		catch (error) {
+			throw new Error(`The change was committed to the Registry library, but pushing it to the remote failed; the next sync retries it. ${error instanceof Error ? error.message : String(error)}`);
+		}
 	}
 	return (await runGit(executor, runtime.libraryDir, ["rev-parse", "HEAD"])).stdout.trim();
 }

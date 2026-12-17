@@ -20,13 +20,21 @@ async function waitForTurn(previous: Promise<void>, signal?: AbortSignal): Promi
 }
 
 /**
- * The library writer lock: owns the library working tree and provenance
- * through the entire operation, including reads.
+ * The library writer lock (level 1): owns the library working tree through the
+ * entire operation, including reads. A project manifest lock (level 2) may be
+ * taken inside it, never the reverse.
  * An aborted signal stops waiting for the lock and is checked again once it is
  * held, so shutdown never starts new work under the lock.
  */
-export async function withRegistryLibrary<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-	const key = registryLibraryDir();
+export function withRegistryLibrary<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+	return withPathLock(registryLibraryDir(), task, signal);
+}
+
+/**
+ * Exclusive section keyed by `key` across this process (queue) and other
+ * processes (`<key>.lock` via proper-lockfile). The key path itself need not exist.
+ */
+export async function withPathLock<T>(key: string, task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
 	const previous = queues.get(key) ?? Promise.resolve();
 	let releaseTurn!: () => void;
 	const turn = new Promise<void>((resolve) => { releaseTurn = resolve; });
@@ -49,7 +57,7 @@ export async function withRegistryLibrary<T>(task: () => Promise<T>, signal?: Ab
 }
 
 /**
- * The sibling lock (`~/.pi/registry.lock`) survives retiring the library on a
+ * The sibling lock (e.g. `~/.pi/registry.lock`) survives retiring the library on a
  * remote change. No target is required before the first clone. Heartbeats recover a crashed
  * owner after the stale window; a compromised lock uses the library's
  * fail-stop default rather than allowing unlocked Git mutations to continue.

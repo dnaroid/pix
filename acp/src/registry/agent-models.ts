@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import { join } from "node:path";
 import { parseAgentMarkdown } from "./agent-markdown.js";
 import { validateName } from "./paths.js";
+import { verifiedLinkTarget } from "./linked-resources.js";
 import type { RegistryUiItem } from "./model.js";
 
 const OVERRIDES_FILE = "agent-model-overrides.json";
@@ -56,7 +57,9 @@ export async function setAgentModelOverride(cwd: string, name: string, model?: s
 	validateName(name);
 	if (model !== undefined && !validAgentModelRef(model)) throw new Error("Expected a provider/model reference");
 	const directory = join(cwd, ".pi");
-	const agent = join(directory, "agents", `${name}.md`);
+	// A linked agent's model profile is read from its verified library target;
+	// the override itself always stays in this project.
+	const agent = await verifiedLinkTarget(cwd, "agent", name) ?? join(directory, "agents", `${name}.md`);
 	const stat = await fs.lstat(agent);
 	if (!stat.isFile() || stat.isSymbolicLink() || !await readAgentModelState(agent)) {
 		throw new Error(`Agent ${name} must be installed with an explicit model profile`);

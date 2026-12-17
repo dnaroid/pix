@@ -59,7 +59,7 @@ test("malformed canonical state never falls back to legacy or gets overwritten",
   for (const source of ["{", "[]", '{"version":2,"resources":{}}', '{"version":1,"resources":[]}']) {
     await fs.writeFile(canonical, source);
     await assert.rejects(readProvenance(ctx), /Invalid Registry provenance/);
-    await assert.rejects(writeProvenance(ctx, { version: 1, resources: {}, projectResources: {} }), /Invalid Registry provenance/);
+    await assert.rejects(writeProvenance(ctx, { version: 1, resources: {}, projectResources: {}, links: {} }), /Invalid Registry provenance/);
     assert.equal(await fs.readFile(canonical, "utf8"), source);
   }
 });
@@ -67,9 +67,9 @@ test("malformed canonical state never falls back to legacy or gets overwritten",
 test("missing provenance starts in JSONC with schema metadata", async (t) => {
   const { ctx, canonical } = await fixture(t);
   const provenance = await readProvenance(ctx);
-  assert.deepEqual(provenance, { version: 1, resources: {}, projectResources: {} });
+  assert.deepEqual(provenance, { version: 1, resources: {}, projectResources: {}, links: {} });
   await writeProvenance(ctx, provenance);
-  assert.deepEqual(parse(await fs.readFile(canonical, "utf8")), { $schema: REGISTRY_SCHEMA_URL, ...provenance });
+  assert.deepEqual(parse(await fs.readFile(canonical, "utf8")), { $schema: REGISTRY_SCHEMA_URL, version: 1, resources: {}, projectResources: {} });
 });
 
 test("retired TODO provenance is ignored on read and removed on the next write", async (t) => {

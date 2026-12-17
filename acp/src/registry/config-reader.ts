@@ -9,6 +9,8 @@ export interface ResourceRegistryConfig {
 	projectKey?: string;
 	/** `false` opts this project (or user) out of automatic clean-update propagation. */
 	autoApplyUpdates?: boolean;
+	/** Defaults to true; false keeps project copies on publish. */
+	linkPublications?: boolean;
 }
 
 export function getPiToolsSuiteUserConfigPath(): string {
@@ -31,6 +33,7 @@ export function loadRegistryConfig(cwd: string): ResourceRegistryConfig {
 		}
 		config.branch = nonempty(raw.branch) ?? config.branch;
 		if (typeof raw.autoApplyUpdates === "boolean") config.autoApplyUpdates = raw.autoApplyUpdates;
+		if (typeof raw.linkPublications === "boolean") config.linkPublications = raw.linkPublications;
 		if (Object.hasOwn(raw, "projectKey")) {
 			const key = nonempty(raw.projectKey);
 			if (key) config.projectKey = key;

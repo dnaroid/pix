@@ -98,6 +98,7 @@ mod qa_profile;
 mod release_smoke;
 mod search_index_status;
 mod sidebar_registry_resource_hash;
+mod sidebar_registry_links;
 mod startup_theme;
 mod subagent_retention;
 mod window_geometry;
@@ -151,6 +152,8 @@ const PROJECT_PI_CANONICAL_DIRECTORIES: &[&str] = &[
     "plans",
     "search",
     "workspace.jsonc.lock",
+    // Project Registry manifest lock (proper-lockfile directory).
+    "registry.jsonc.lock",
     "skills",
     "subagents",
     "task-attachments",
@@ -837,6 +840,9 @@ struct SidebarRegistryIndicatorState {
 #[serde(rename_all = "camelCase")]
 struct SidebarRegistryProvenance {
     version: u32,
+    #[serde(default)]
+    links: HashMap<String, sidebar_registry_links::Link>,
+    pending: Option<serde_json::Value>,
     #[serde(default)]
     resources: HashMap<String, SidebarRegistryProvenanceEntry>,
     #[serde(default)]
@@ -4249,7 +4255,7 @@ fn sidebar_registry_indicator_state_inner(
                     .map_err(|error| format!("invalid {}: {error}", provenance_path.display()))?;
                 let provenance = serde_json::from_str::<SidebarRegistryProvenance>(&normalized)
                     .map_err(|error| format!("invalid {}: {error}", provenance_path.display()))?;
-                if provenance.version != 1 {
+                if provenance.version != 1 && provenance.version != 2 {
                     return Err(format!(
                         "unsupported Registry provenance version {}",
                         provenance.version
@@ -4259,6 +4265,13 @@ fn sidebar_registry_indicator_state_inner(
             }
         };
 
+    if provenance.pending.is_some() {
+        return Ok(SidebarRegistryIndicatorState::default());
+    }
+    let mut remaining = MAX_SIDEBAR_REGISTRY_ENTRIES;
+    let link_conflict = provenance.links.iter().any(|(key, link)| {
+        provenance.version != 2 || !link.valid(key, root, home, &mut remaining)
+    });
     let local_resources = sidebar_registry_local_resources(root)?;
     // Provenance churn must not retain every resource ever observed. Eviction
     // only loses cached work; it does not change the current sample verdict.
@@ -4273,7 +4286,7 @@ fn sidebar_registry_indicator_state_inner(
         }
     }
     let mut hash_budget = MAX_SIDEBAR_REGISTRY_HASH_BYTES;
-    let mut local_changes = configured_before
+    let mut local_changes = link_conflict || configured_before
         && local_resources
             .keys()
             .any(|key| !provenance.resources.contains_key(key));
@@ -4282,6 +4295,9 @@ fn sidebar_registry_indicator_state_inner(
         let mut tracked_resources = provenance.resources.iter().collect::<Vec<_>>();
         tracked_resources.sort_by(|(left, _), (right, _)| left.cmp(right));
         for (key, tracked) in tracked_resources {
+            if provenance.links.contains_key(key) {
+                continue; // Library bytes are not project changes.
+            }
             let Some(path) = sidebar_registry_resource_path(root, tracked) else {
                 continue;
             };
@@ -4553,7 +4569,7 @@ fn sidebar_registry_local_resources(root: &Path) -> Result<HashMap<String, PathB
     let mut resources = HashMap::new();
     let mut count = 0usize;
     let skills = root.join(".pi/skills");
-    if skills.exists() {
+    if skills.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
         for entry in fs::read_dir(&skills)
             .map_err(|error| format!("failed to read {}: {error}", skills.display()))?
         {
@@ -4573,13 +4589,13 @@ fn sidebar_registry_local_resources(root: &Path) -> Result<HashMap<String, PathB
                 continue;
             }
             let path = entry.path();
-            if path.join("SKILL.md").is_file() {
+            if path.join("SKILL.md").symlink_metadata().is_ok_and(|meta| meta.is_file()) {
                 resources.insert(format!("skill:{name}"), path);
             }
         }
     }
     let agents = root.join(".pi/agents");
-    if agents.exists() {
+    if agents.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
         for entry in fs::read_dir(&agents)
             .map_err(|error| format!("failed to read {}: {error}", agents.display()))?
         {
@@ -7659,6 +7675,7 @@ fn project_pi_cleanup_targets(project_directory: &Path) -> Result<Vec<PathBuf>, 
                 // Never recurse into this durable subtree during Manual/TTL Clean.
                 if name.eq_ignore_ascii_case("file-history")
                     || name.eq_ignore_ascii_case("workspace.jsonc.lock")
+                    || name.eq_ignore_ascii_case("registry.jsonc.lock")
                     || project_pi_directory_is_registry_library(&name)
                 {
                     continue;
@@ -7846,7 +7863,9 @@ fn project_pi_is_cleanup_candidate(
     artifacts_directory: &Path,
     now: SystemTime,
 ) -> bool {
-    if path.starts_with(project_directory.join("workspace.jsonc.lock")) {
+    if path.starts_with(project_directory.join("workspace.jsonc.lock"))
+        || path.starts_with(project_directory.join("registry.jsonc.lock"))
+    {
         return false;
     }
     let generated_log = current_directory == artifacts_directory

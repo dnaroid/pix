@@ -107,6 +107,10 @@ function isolate(root: string): { home: string; cache: string } {
 	process.env.HOME = home;
 	process.env.XDG_CACHE_HOME = cache;
 	delete process.env.PI_CONFIG_DIR;
+	// These v1 lifecycle scenarios require independent project copies after push.
+	process.env.PI_CONFIG_DIR = path.join(home, "copy-config");
+	fs.mkdirSync(process.env.PI_CONFIG_DIR, { recursive: true });
+	fs.writeFileSync(path.join(process.env.PI_CONFIG_DIR, "pi-tools-suite.jsonc"), JSON.stringify({ resourceRegistry: { linkPublications: false } }));
 	delete process.env.PI_RESOURCE_REGISTRY_REMOTE;
 	delete process.env.PI_RESOURCE_REGISTRY_BRANCH;
 	delete process.env.PI_RESOURCE_REGISTRY_PROJECT_KEY;

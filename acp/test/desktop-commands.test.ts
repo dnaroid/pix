@@ -175,6 +175,15 @@ test("desktop registry actions are workspace-scoped and validate resource/projec
 		}
 	}
 	assert.throws(() => parseDesktopRegistryActionRequest({ cwd: "/workspace", action: "remove", type: "skill", name: "../bad" }));
+	const restore = { cwd: "/workspace", action: "restore", type: "agent", name: "helper", revision: "0123abcd" };
+	assert.deepEqual(parseDesktopRegistryActionRequest({ ...restore, extra: true }), restore);
+	const preview = { ...restore, action: "history", generation: "f".repeat(64) };
+	assert.deepEqual(parseDesktopRegistryActionRequest(preview), preview);
+	assert.throws(() => parseDesktopRegistryActionRequest({ ...preview, generation: undefined }));
+	assert.throws(() => parseDesktopRegistryActionRequest({ ...restore, generation: "bad" }));
+	for (const revision of [undefined, "", "HEAD~1", "main", "0123", "--force", "0123abcd ".repeat(2)]) {
+		assert.throws(() => parseDesktopRegistryActionRequest({ ...restore, revision }));
+	}
 	assert.throws(() => parseDesktopRegistryActionRequest({ cwd: "/workspace", action: "pull-project", scope: "skills" }));
 });
 

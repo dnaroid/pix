@@ -7,7 +7,10 @@ import { runGit } from "../git.js";
 import { REGISTRY_GIT_NETWORK_TIMEOUT_MS } from "../lock-timing.js";
 import { canonicalRegistryEntryName, type RegistryRuntime } from "../model.js";
 import { pathExists } from "../paths.js";
+import { readLinkedProjects } from "../link-index.js";
+import { readProvenance } from "../provenance.js";
 import { legacyRegistryCacheDir, registryBackupsDir } from "./location.js";
+import { recoverInterruptedRestore } from "./restore-journal.js";
 
 /** Library position relative to `origin/<branch>` after the last open. */
 export type LibrarySyncState = {
@@ -71,6 +74,13 @@ export async function dirtyLibraryPaths(executor: RegistryExecutor, dir: string)
 
 /** A library bound to another remote/branch is moved aside, never deleted. */
 async function retire(dir: string, reason: string): Promise<void> {
+	// Reusing this absolute path for another checkout would silently retarget live links.
+	for (const cwd of await readLinkedProjects(dir)) {
+		const manifest = await readProvenance(cwd);
+		if (manifest.pending || Object.keys(manifest.links).length) {
+			throw new Error("Cannot replace the Registry library while projects have managed links. Check the remote and branch.");
+		}
+	}
 	const backups = registryBackupsDir();
 	const target = join(backups, `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`);
 	await fs.mkdir(backups, { recursive: true });
@@ -183,6 +193,8 @@ export async function openRegistryLibrary(
 		}
 	}
 	await runGit(executor, dir, ["config", "core.autocrlf", "false"]);
+	// Before anything reads dirty paths: a half-applied restore is never an edit to commit.
+	await recoverInterruptedRestore(executor, dir);
 
 	const key = `${dir}\0${runtime.remote}\0${runtime.branch}`;
 	let offline = false;

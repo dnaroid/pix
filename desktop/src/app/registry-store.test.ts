@@ -236,6 +236,18 @@ describe("manual bulk project resource sync", () => {
     f.store.reset();
   });
 
+  it("discards late history and preview after switching projects", async () => {
+    let finish!: (value: unknown) => void;
+    const f = syncFixture(vi.fn(() => new Promise(resolve => { finish = resolve; })));
+    const pending = f.store.runAction({ action: "history", type: "skill", name: "demo" }, "skill:demo:history");
+    f.switchWorkspace();
+    finish({ ...f.snapshot, history: { id: "skill:demo", preview: { diff: "old project" } } });
+    await pending;
+    expect(f.store.snapshot?.history).toBeUndefined();
+    expect(f.store.actionId).toBeNull();
+    f.store.reset();
+  });
+
   it("discards a bulk sync completion after switching projects", async () => {
     let finish!: (value: unknown) => void;
     const registryAction = vi.fn(() => new Promise((resolve) => { finish = resolve; }));

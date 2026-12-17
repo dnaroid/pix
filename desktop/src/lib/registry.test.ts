@@ -24,6 +24,30 @@ import {
 } from "./registry";
 
 describe("registry session state", () => {
+  it("keeps broken links visible even without a local or library definition", () => {
+    const item: RegistryItem = {
+      id: "skill:demo", name: "demo", type: "skill", status: "diverged", statusLabel: "LINK: BROKEN",
+      local: false, remote: false, actions: [], icon: "!",
+    };
+    expect(registryCatalogSection(item)).toBe("installed");
+    expect(registryFriendlyStatusLabel(item)).toBe("LINK: BROKEN");
+    expect(registryDiffAvailable(item)).toBe(false);
+  });
+
+  it("parses History previews and rejects malformed generations", () => {
+    const revision = "a".repeat(40);
+    const history = {
+      id: "skill:demo", path: "skills/demo", generation: "b".repeat(64),
+      entries: [{ revision, date: "2026-01-01", subject: "Demo" }], preview: { revision, diff: "+demo" },
+    };
+    const parse = () => registrySnapshotFromSessionState({
+      sessionId: "s", channel: REGISTRY_STATE_CHANNEL,
+      data: { version: 1, configured: true, branch: "main", checkedAt: "now", items: [], history },
+    });
+    expect(parse()?.history).toEqual(history);
+    history.generation = "";
+    expect(parse()).toBeUndefined();
+  });
   it("retains installed agent model metadata without changing status and rejects malformed metadata", () => {
     const agent = {
       id: "agent:reviewer", type: "agent", name: "reviewer", status: "up-to-date",

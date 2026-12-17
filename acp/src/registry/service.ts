@@ -1,3 +1,4 @@
+import { registryBatch } from "./batch.js";
 import { openRegistryLibrary } from "./library/open.js";
 import { join } from "node:path";
 import type { DesktopRegistryActionRequest, DesktopRegistryDiffRequest } from "../acp/desktop-commands.js";
@@ -12,6 +13,8 @@ import { collectRegistryDiff } from "./diff-service.js";
 import { registryExecutor } from "./executor.js";
 import { resourceRevision } from "./git.js";
 import { editResourceTags } from "./metadata.js";
+import { verifiedLinkTarget } from "./linked-resources.js";
+import { registryLibraryDir } from "./library/location.js";
 import { SKILL_FILE, type RegistryUiSnapshot } from "./model.js";
 import { pathExists, projectResourcePath, registryResourcePath, validateName } from "./paths.js";
 import { keepProjectKey, migrateProjectKey } from "./project-key-migration.js";
@@ -21,6 +24,7 @@ import { collectRegistryUiSnapshot } from "./status.js";
 import { publishResourceTags } from "./tag-publication.js";
 import { selectPublicationRuntime } from "./publication-location.js";
 import { togglePublicationScope } from "./publication-scope.js";
+import { resourceHistory, restoreResource } from "./resource-restore.js";
 import { pushProjectResourceChanges, syncInstalledResources } from "./project-resource-sync.js";
 import { setAgentModelOverride } from "./agent-models.js";
 import { markResourceMerged, mergeResource, previewResourceMerge } from "./resource-merge.js";
@@ -62,6 +66,18 @@ async function projectKey(ctx: RegistryContext): Promise<void> {
 /** No new publication: remember the published revision BEFORE opening the editor. */
 async function tags(request: Extract<DesktopRegistryActionRequest, { type: unknown }>, ctx: RegistryContext, executor: RegistryExecutor, signal: AbortSignal): Promise<void> {
 	validateName(request.name);
+	// A linked resource is edited at its verified canonical library target, never
+	// through the symlink; library sync commits the edit like any other link edit.
+	const linked = await withRegistryLibrary(() => verifiedLinkTarget(ctx.cwd, request.type, request.name), signal);
+	if (linked) {
+		const file = request.type === "skill" ? join(linked, SKILL_FILE) : linked;
+		await editResourceTags({ ...ctx, cwd: registryLibraryDir() }, file, `Tags for ${request.type} ${request.name}`, undefined,
+			(write) => withRegistryLibrary(async () => {
+				if (await verifiedLinkTarget(ctx.cwd, request.type, request.name) !== linked) throw new Error("Link changed while editing tags.");
+				await write();
+			}, signal));
+		return;
+	}
 	let publicationError: unknown;
 	const published = await withRegistryLibrary(async () => {
 		if (!loadRegistryConfig(ctx.cwd).remote) return undefined;
@@ -166,6 +182,8 @@ export class DesktopRegistryService {
 		executor: RegistryExecutor,
 	): Promise<RegistryUiSnapshot> {
 		let error: string | undefined;
+		let batch: RegistryUiSnapshot["batch"];
+		let history: RegistryUiSnapshot["history"];
 		// Editors/dialogs must not hold the checkout lock or block background refreshes.
 		try {
 			if (request.action === "configure") await configure(ctx);
@@ -190,6 +208,9 @@ export class DesktopRegistryService {
 					case "remove": await removeResource(executor, ctx, request.type, request.name); break;
 					case "make-local": await makeResourceLocal(executor, ctx, request.type, request.name); break;
 					case "toggle-scope": await togglePublicationScope(executor, ctx, request.type, request.name); break;
+					case "batch": batch = await registryBatch(executor, ctx, request); break;
+					case "history": history = await resourceHistory(executor, ctx, request.type, request.name, request.revision, request.generation); break;
+					case "restore": await restoreResource(executor, ctx, request.type, request.name, request.revision, request.generation); break;
 					case "merge": await mergeResource(executor, ctx, request.type, request.name, { writeConflictMarkers: request.writeConflictMarkers === true }); break;
 					case "mark-merged": await markResourceMerged(executor, ctx, request.type, request.name); break;
 					case "merge-project": await mergeProjectArtifact(executor, ctx, request.scope, { writeConflictMarkers: request.writeConflictMarkers === true }); break;
@@ -204,13 +225,17 @@ export class DesktopRegistryService {
 			} catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
 			// A cancelled request gets no snapshot; rejecting releases the lock now.
 			signal.throwIfAborted();
-			try { return await collectRegistryUiSnapshot(executor, ctx.cwd, error, { fetch: request.action === "refresh" }); }
+			try {
+				const snapshot = await collectRegistryUiSnapshot(executor, ctx.cwd, error, { fetch: request.action === "refresh" });
+				if (batch) return { ...snapshot, batch };
+				return history ? { ...snapshot, history } : snapshot;
+			}
 			catch (cause) {
 				// Cancellation/shutdown rejects instead of returning a fallback snapshot.
 				signal.throwIfAborted();
 				const config = loadRegistryConfig(ctx.cwd);
 				return {
-					version: 1, configured: Boolean(config.remote), branch: config.branch,
+					...(batch ? { batch } : {}), version: 1, configured: Boolean(config.remote), branch: config.branch,
 					...(config.remote ? { remote: config.remote } : {}), items: [], checkedAt: new Date().toISOString(),
 					error: error ?? (cause instanceof Error ? cause.message : String(cause)),
 				};

@@ -8,6 +8,7 @@ import { projectArtifactRevision, resolveProjectKey, resourceRevision, runGit } 
 import { REGISTRY_PROJECTS_DIR, type RegistryRuntime } from "./model.js";
 import { pathExists, projectKeyFromGitRemote, validateName } from "./paths.js";
 import { readProvenance, writeProvenance } from "./provenance.js";
+import { planLinkMoves, withLinkMoves } from "./links.js";
 
 /** Keys under which this project's current publications are tracked, for the active remote/branch. */
 async function trackedKeys(ctx: RegistryContext, runtime: RegistryRuntime): Promise<{ keys: Set<string>; provenance: Awaited<ReturnType<typeof readProvenance>> }> {
@@ -55,12 +56,18 @@ export async function migrateProjectKey(executor: RegistryExecutor, ctx: Registr
 	const newDir = join(runtime.libraryDir, REGISTRY_PROJECTS_DIR, target);
 	if (!await pathExists(oldDir)) throw new Error(`Registry has no state under ${previous}.`);
 	if (await pathExists(newDir)) throw new Error(`Registry already has state under ${target}; resolve it before migrating.`);
-	await fs.mkdir(dirname(newDir), { recursive: true });
-	await fs.rename(oldDir, newDir);
+	// Every project linking a publication under the old key follows it (preflight refuses broken links).
+	const linkMoves = await planLinkMoves(ctx.cwd,
+		(entry) => entry.scope === "project" && entry.projectKey === previous,
+		() => ({ scope: "project", projectKey: target }), runtime.libraryDir);
 	const oldRel = `${REGISTRY_PROJECTS_DIR}/${previous}`;
 	const newRel = `${REGISTRY_PROJECTS_DIR}/${target}`;
-	await runGit(executor, runtime.libraryDir, ["add", "-A", "--", oldRel, newRel]);
-	await commitLibraryPaths(executor, runtime, [oldRel, newRel], `Migrate project key ${previous} to ${target}`);
+	await withLinkMoves(linkMoves, async () => {
+		await fs.mkdir(dirname(newDir), { recursive: true });
+		await fs.rename(oldDir, newDir);
+		await runGit(executor, runtime.libraryDir, ["add", "-A", "--", oldRel, newRel]);
+		await commitLibraryPaths(executor, runtime, [oldRel, newRel], `Migrate project key ${previous} to ${target}`);
+	}, runtime.libraryDir);
 
 	// Registry content is identical, so hashes stay; only key and revision change.
 	const scoped: RegistryRuntime = { ...runtime, publicationScope: "project", projectKey: target };

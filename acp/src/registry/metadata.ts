@@ -52,8 +52,10 @@ export async function readResourceTagsFile(file: string): Promise<string[]> {
 	catch { return []; }
 }
 
+type TagWriteGuard = (write: () => Promise<void>) => Promise<void>;
+
 async function updateTags(
-	cwd: string, file: string, selectTags: (source: string) => Promise<string[]>,
+	cwd: string, file: string, selectTags: (source: string) => Promise<string[]>, guard?: TagWriteGuard,
 ): Promise<string[] | undefined> {
 	const parents = [file];
 	let parent = dirname(file);
@@ -71,7 +73,16 @@ async function updateTags(
 	const tags = normalizeTags(await selectTags(source));
 	const updated = writeResourceTags(source, tags);
 	if (updated === source) return undefined;
-	await checkLinks();
+	const write = async () => {
+		await checkLinks();
+		await writeCheckedTags(file, source, updated);
+	};
+	if (guard) await guard(write);
+	else await write();
+	return tags;
+}
+
+async function writeCheckedTags(file: string, source: string, updated: string): Promise<void> {
 	const handle = await fs.open(file, constants.O_RDWR | constants.O_NOFOLLOW);
 	try {
 		if (await handle.readFile("utf8") !== source) throw new Error("Resource changed while editing tags. Retry with the current copy.");
@@ -79,19 +90,18 @@ async function updateTags(
 		await handle.write(updated, 0, "utf8");
 		await handle.truncate(Buffer.byteLength(updated));
 	} finally { await handle.close(); }
-	return tags;
 }
 
 /** Prefilled Desktop editor; expose only tags that were actually written safely. */
 export async function editResourceTags(
-	ctx: RegistryContext, file: string, title: string, onSaved?: (tags: string[]) => void,
+	ctx: RegistryContext, file: string, title: string, onSaved?: (tags: string[]) => void, guard?: TagWriteGuard,
 ): Promise<boolean> {
 	if (!ctx.hasUI) throw new Error("Editing tags requires an interactive UI.");
 	const tags = await updateTags(ctx.cwd, file, async (source) => {
 		const input = await ctx.ui.editor(`${title} (comma-separated; blank clears)`, readResourceTags(source).join(", "));
 		if (input === undefined) throw new Error("Tag edit cancelled.");
 		return input.split(",");
-	});
+	}, guard);
 	if (tags === undefined) return false;
 	onSaved?.(tags);
 	return true;

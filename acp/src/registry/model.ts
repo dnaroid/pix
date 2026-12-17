@@ -32,6 +32,9 @@ export const REGISTRY_SCHEMA_URL = "https://unpkg.com/pi-ui-extend/schemas/regis
 
 export const PROVENANCE_VERSION = 1;
 
+/** Manifest version used exactly when `.pi/registry.jsonc` records library links. */
+export const LINKS_MANIFEST_VERSION = 2;
+
 export const DESC_MAX = 90;
 
 export const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -73,6 +76,19 @@ export type ProjectScope = ProjectArtifact | "project";
 
 export type RegistryAction = "install" | "push" | "pull" | "remove" | "uninstall" | "status" | "update" | "configure" | "remote" | "project-key" | "make-local" | "tags";
 
+export type LinkPathState =
+	| "ok"
+	/** Nothing at the project path. */
+	| "missing"
+	/** Exact link, but the library target is absent or of the wrong kind. */
+	| "broken"
+	/** A symlink to anything other than the expected target. */
+	| "foreign"
+	/** A regular file/directory, e.g. after an editor's atomic save. */
+	| "replaced"
+	/** `.pi`, `.pi/skills` or `.pi/agents` is itself a symlink. */
+	| "unsafe-parent";
+
 export type ResourceEntry = {
 	type: ResourceType;
 	name: string;
@@ -81,6 +97,12 @@ export type ResourceEntry = {
 	tags: string[];
 	publicationScope?: PublicationScope;
 	projectKey?: string;
+	/**
+	 * Project entries recorded as library links. `ok`: `path` is the verified
+	 * canonical library target; `replaced`: `path` is the project copy that
+	 * replaced the link; any other state has no readable `path`.
+	 */
+	linkState?: LinkPathState;
 };
 
 export type ProvenanceEntry = {
@@ -94,10 +116,40 @@ export type ProvenanceEntry = {
 	projectKey?: string;
 };
 
+/**
+ * A project symlink into the Registry library. `target` is library-relative and
+ * must equal the path derived from scope, project key and name.
+ */
+export type LinkEntry = {
+	type: ResourceType;
+	name: string;
+	scope: PublicationScope;
+	projectKey?: string;
+	target: string;
+	/** Agent companion directory linked by its own symlink. */
+	companion?: boolean;
+};
+
+/** One link moved to a new library target by a scope or project-key change. */
+export type LinkMove = { key: string; from: LinkEntry; to: LinkEntry };
+
+/**
+ * Recovery journal of an unfinished link transaction, stored in the manifest
+ * itself. `staged`: project copies sit in `.registry-<id>/` beside the link —
+ * the adopted copy (link; restored on rollback, discarded on completion) or
+ * the materialized copy (unlink; moved into place).
+ */
+export type LinkTransaction =
+	| { id: string; op: "link" | "unlink"; key: string; entry: LinkEntry; staged?: boolean }
+	| { id: string; op: "relink"; moves: LinkMove[] };
+
+/** Manifest `.pi/registry.jsonc`; version 2 exactly when it records links or a pending transaction. */
 export type Provenance = {
-	version: 1;
+	version: 1 | 2;
 	resources: Record<string, ProvenanceEntry>;
 	projectResources: Partial<Record<ProjectArtifact, ProjectProvenanceEntry>>;
+	links: Record<string, LinkEntry>;
+	pending?: LinkTransaction;
 };
 
 export type ProjectProvenanceEntry = {
@@ -122,6 +174,7 @@ export type RegistryStatusKind =
 	| "registry-changed";
 
 export type RegistryStatus = {
+	linkState?: LinkPathState;
 	type: ResourceType;
 	name: string;
 	kind: RegistryStatusKind;
@@ -173,7 +226,20 @@ export interface RegistryUiItem {
 	readonly actions: readonly RegistryUiAction[];
 }
 
+export interface RegistryHistory {
+	id: string;
+	generation: string;
+	path: string;
+	entries: { revision: string; date: string; subject: string }[];
+	preview?: { revision: string; diff: string };
+}
+
 export interface RegistryUiSnapshot {
+	readonly generation?: string;
+	readonly batch?: import("../acp/registry-batch-contract.js").BatchResult[];
+	readonly linksEnabled?: boolean;
+	readonly history?: RegistryHistory;
+	readonly librarySync?: string;
 	readonly version: 1;
 	readonly configured: boolean;
 	readonly remote?: string;

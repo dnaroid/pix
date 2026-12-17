@@ -63,14 +63,17 @@ export function projectResourcePath(ctx: RegistryContext, type: ResourceType, na
 		: join(ctx.cwd, PROJECT_DIR, PROJECT_AGENTS_DIR, `${name}.md`);
 }
 
-export function registryResourceNamespace(runtime?: RegistryRuntime): string {
+/** Only scope and key decide a publication location. */
+export type PublicationLocation = Pick<RegistryRuntime, "publicationScope" | "projectKey">;
+
+export function registryResourceNamespace(runtime?: PublicationLocation): string {
 	if (runtime?.publicationScope !== "project") return "";
 	if (!runtime.projectKey) throw new Error("Project publication requires a project key.");
 	validateName(runtime.projectKey);
 	return `${REGISTRY_PROJECTS_DIR}/${runtime.projectKey}`;
 }
 
-export function registryResourceRelativePath(type: ResourceType, name: string, runtime?: RegistryRuntime): string {
+export function registryResourceRelativePath(type: ResourceType, name: string, runtime?: PublicationLocation): string {
 	validateName(name);
 	const resource = type === "skill" ? `${REGISTRY_SKILLS_DIR}/${name}` : `${REGISTRY_AGENTS_DIR}/${name}.md`;
 	const namespace = registryResourceNamespace(runtime);

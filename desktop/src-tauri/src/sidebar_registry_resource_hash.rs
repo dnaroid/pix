@@ -126,6 +126,31 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn managed_agent_skips_library_hash_but_checks_companion_link() {
+        use std::os::unix::fs::symlink;
+        let fixture = Fixture::new();
+        let home = fixture.0.join("home");
+        let base = home.join(".pi/registry/agents");
+        fs::create_dir_all(&base).unwrap();
+        for name in ["demo.md", "demo"] {
+            let path = fixture.0.join(".pi/agents").join(name);
+            fs::rename(&path, base.join(name)).unwrap();
+            symlink(base.join(name), path).unwrap();
+        }
+        fs::write(fixture.0.join(".pi/registry.jsonc"), r#"{"version":2,"resources":{"agent:demo":{"type":"agent","name":"demo","hash":"old"}},"links":{"agent:demo":{"type":"agent","name":"demo","scope":"global","target":"agents/demo.md","companion":true}}}"#).unwrap();
+        let state = SidebarIndicatorState::default();
+        let poll = || sidebar_registry_indicator_state(&state, &fixture.0, &home);
+        fs::write(base.join("demo/scripts/check.ts"), "changed").unwrap();
+        let snapshot = poll();
+        assert!(snapshot.stable && !snapshot.local_changes, "{snapshot:?}");
+        let companion = fixture.agent().with_extension("");
+        fs::remove_file(&companion).unwrap();
+        symlink(&home, companion).unwrap();
+        assert!(poll().local_changes);
+    }
+
+    #[test]
     fn agent_package_hash_matches_acp_and_clears_indicator_after_sync() {
         let fixture = Fixture::new();
         fixture.provenance(SYNCED);

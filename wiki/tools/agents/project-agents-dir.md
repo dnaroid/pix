@@ -33,7 +33,11 @@ Bundled built-in roles use the same Markdown definition format and parser under
    `.pi/agents` directory found wins (same walk-up semantics as
    `findProjectConfig` for `<project>/.pi/pi-tools-suite.jsonc`).
 2. Only top-level `*.md` files (non-recursive) are loaded, dotfiles excluded,
-   sorted by filename for deterministic merge order.
+   sorted by filename for deterministic merge order. A Registry-managed project
+   link is loaded only when the project manifest records it and it validates
+   (exact symlink into the Registry library; companion folder checked). Any other
+   symlink or non-file entry, and an invalid managed link, is skipped, never
+   followed.
 3. Type name = filename without the `.md` extension. Valid names:
    `^[a-zA-Z0-9][a-zA-Z0-9._-]*$`; anything else is a load error.
 4. Files **without** YAML frontmatter are skipped silently (so a `README.md`

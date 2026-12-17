@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
+import { runGit } from "./git.js";
 import { openRegistryLibrary } from "./library/open.js";
 import { RegistryExecutor } from "./context.js";
 import { ProjectContext, hasTrackableFiles, pathExists, projectArtifactDisplayName, projectArtifactLocalPath, projectArtifactRegistryPath, projectCwd, resourceKey } from "./paths.js";
 import { PROJECT_DIR, ProjectArtifact, ProjectArtifactStatus, ProjectScope, ProjectStatusBundle, RegistryRuntime, RegistryStatus, RegistryStatusKind, RegistryUiAction, RegistryUiItem, RegistryUiSnapshot } from "./model.js";
-import { hashResource, scanProject, scanRegistry } from "./resource-files.js";
+import { hashResource, scanRegistry } from "./resource-files.js";
+import { scanProjectResources } from "./linked-resources.js";
 import { readProvenance } from "./provenance.js";
 import { projectArtifactRevision, resolveProjectKey, resourceRevision } from "./git.js";
 import { hashProjectArtifactLocal } from "./task-bundle.js";
@@ -27,19 +30,26 @@ async function withAgentModels(cwd: string, statuses: RegistryStatus[], items: R
 export async function collectStatuses(executor: RegistryExecutor, project: ProjectContext, runtime: RegistryRuntime): Promise<RegistryStatus[]> {
 	const projectKey = await resolvePublicationProjectKey(executor, project);
 	runtime = { ...runtime, ...(projectKey ? { projectKey } : {}) };
-	const [remoteResources, localResources, provenance] = await Promise.all([
+	const [remoteResources, { entries: localResources, linkIssues }, provenance] = await Promise.all([
 		scanRegistry(runtime),
-		scanProject(project),
+		scanProjectResources(project, runtime.libraryDir),
 		readProvenance(project),
 	]);
 	const remoteMap = new Map(remoteResources.map((entry) => [resourceKey(entry.type, entry.name), entry]));
 	const localMap = new Map(localResources.map((entry) => [resourceKey(entry.type, entry.name), entry]));
-	const keys = new Set([...remoteMap.keys(), ...localMap.keys(), ...Object.keys(provenance.resources)]);
+	const keys = new Set([...linkIssues.keys(), ...remoteMap.keys(), ...localMap.keys(), ...Object.keys(provenance.resources)]);
 	const statuses: RegistryStatus[] = [];
 
 	for (const key of [...keys].sort()) {
 		const remote = remoteMap.get(key);
 		const local = localMap.get(key);
+		const issue = linkIssues.get(key);
+		if (issue || local?.linkState) {
+			const { type, name } = issue?.link ?? local!;
+			const linkState = issue?.state ?? local!.linkState!;
+			statuses.push({ type, name, local, remote, linkState, kind: linkState === "ok" ? "up-to-date" : "diverged" });
+			continue;
+		}
 		const tracked = provenance.resources[key];
 		const type = remote?.type ?? local?.type ?? tracked?.type;
 		const name = remote?.name ?? local?.name ?? tracked?.name;
@@ -190,6 +200,11 @@ export function registryStatusRank(kind: RegistryStatusKind): number {
 }
 
 export function reusableUiActions(status: RegistryStatus, remoteConfigured = true): RegistryUiAction[] {
+	if (status.linkState) {
+		if (status.linkState !== "ok") return [];
+		return remoteConfigured && status.remote?.path === status.local?.path
+			? ["tags", "uninstall", "toggle-scope", "make-local"] : ["tags", "uninstall"];
+	}
 	const actions: RegistryUiAction[] = [];
 	if (remoteConfigured) {
 		switch (status.kind) {
@@ -281,7 +296,7 @@ export function registryUiItems(
 			type: status.type,
 			name: status.name,
 			status: status.kind,
-			statusLabel: statusLabel(status.kind),
+			statusLabel: status.linkState ? `LINK: ${status.linkState.toUpperCase()}` : statusLabel(status.kind),
 			icon: statusIcon(status.kind),
 			...(status.local?.description || status.remote?.description
 				? { description: status.local?.description || status.remote?.description }
@@ -314,12 +329,25 @@ export function registryUiItems(
 }
 
 export async function collectLocalRegistryStatuses(project: ProjectContext): Promise<RegistryStatus[]> {
-	return (await scanProject(project)).map((local) => ({
-		type: local.type,
-		name: local.name,
-		kind: "local-only",
-		local,
+	const { entries, linkIssues } = await scanProjectResources(project);
+	const statuses = entries.map((local): RegistryStatus => ({
+		type: local.type, name: local.name, local,
+		...(local.linkState ? { linkState: local.linkState, kind: local.linkState === "ok" ? "up-to-date" : "diverged" } : { kind: "local-only" }),
 	}));
+	for (const { link, state } of linkIssues.values()) {
+		statuses.push({ type: link.type, name: link.name, kind: "diverged", linkState: state });
+	}
+	return statuses;
+}
+
+export async function catalogGeneration(executor: RegistryExecutor, cwd: string, runtime: RegistryRuntime, statuses: RegistryStatus[], key?: string) {
+	const head = await runGit(executor, runtime.libraryDir, ["rev-parse", "--verify", "HEAD"], { allowFailure: true });
+	const rows = [];
+	for (const s of statuses) {
+		rows.push([s.type, s.name, s.kind, s.linkState, s.remote?.publicationScope,
+			s.kind === "local-only" && s.local ? await hashResource(s.type, s.local.path) : null]);
+	}
+	return createHash("sha256").update(JSON.stringify([cwd, runtime.remote, runtime.branch, key, head.stdout, rows])).digest("hex");
 }
 
 export async function collectRegistryUiSnapshot(
@@ -344,7 +372,10 @@ export async function collectRegistryUiSnapshot(
 	}
 	const runtime = loadRuntimeConfig(cwd);
 	// Only an explicit Refresh goes to the network; other snapshots read the library.
-	await openRegistryLibrary(executor, runtime, options);
+	const state = await openRegistryLibrary(executor, runtime, options);
+	const librarySync = state.diverged ? "Diverged · resolve before syncing"
+		: state.offline ? "Offline" : state.behind ? `${state.behind} behind`
+		: state.dirty ? "Local edits pending" : state.ahead ? `${state.ahead} awaiting push` : "Up to date";
 	const [statuses, projectStatus] = await Promise.all([
 		collectStatuses(executor, cwd, runtime),
 		collectProjectStatuses(executor, cwd, runtime),
@@ -354,6 +385,9 @@ export async function collectRegistryUiSnapshot(
 	return {
 		version: 1,
 		configured: true,
+		generation: await catalogGeneration(executor, cwd, runtime, statuses, projectStatus.projectKey),
+		linksEnabled: config.linkPublications !== false,
+		librarySync,
 		remote: runtime.remote,
 		branch: runtime.branch,
 		...(projectStatus.projectKey ? { projectKey: projectStatus.projectKey } : {}),

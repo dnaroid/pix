@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { projectDefinitionPaths } from "./registry-agent-links.js";
 
 /**
  * Project-local sub-agent definitions from `.pi/agents/*.md`.
@@ -80,14 +81,17 @@ const NUMERIC_PATTERN = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
 /** Discover and parse `.pi/agents/*.md` for the project containing `cwd`. */
 export function readProjectAgentDefinitions(cwd: string): Record<string, ProjectAgentDefinition> {
-	const dir = projectAgentsDir(cwd);
-	return dir ? readAgentDefinitionsFromDir(dir) : {};
+	return definitionsFromFiles(projectAgentDefinitionFiles(cwd));
 }
 
 /** Discover and parse top-level `*.md` agent definitions in one directory. */
 export function readAgentDefinitionsFromDir(dir: string): Record<string, AgentDefinition> {
+	return definitionsFromFiles(agentDefinitionFiles(dir));
+}
+
+function definitionsFromFiles(files: string[]): Record<string, AgentDefinition> {
 	const definitions: Record<string, AgentDefinition> = {};
-	for (const file of agentDefinitionFiles(dir)) {
+	for (const file of files) {
 		const name = agentNameFromFilename(path.basename(file), file);
 		const raw = parseAgentMarkdownFile(file);
 		if (!raw) continue; // no frontmatter: not an agent definition (e.g. README.md)
@@ -103,7 +107,7 @@ export function readAgentDefinitionsFromDir(dir: string): Record<string, AgentDe
  */
 export function projectAgentDefinitionFiles(cwd: string): string[] {
 	const dir = projectAgentsDir(cwd);
-	return dir ? agentDefinitionFiles(dir) : [];
+	return dir ? projectDefinitionPaths(dir) : [];
 }
 
 /** Top-level non-dot Markdown files in deterministic filename order. */

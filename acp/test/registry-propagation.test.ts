@@ -50,6 +50,10 @@ async function fixture(targetNames: string[]) {
 		GIT_COMMITTER_NAME: "Registry Test", GIT_COMMITTER_EMAIL: "registry@example.test",
 	});
 	for (const key of ["PI_CONFIG_DIR", "PI_RESOURCE_REGISTRY_REMOTE", "PI_RESOURCE_REGISTRY_BRANCH", "PI_RESOURCE_REGISTRY_PROJECT_KEY"]) delete process.env[key];
+	// These v1 lifecycle scenarios require independent project copies after push.
+	process.env.PI_CONFIG_DIR = path.join(home, "copy-config");
+	fs.mkdirSync(process.env.PI_CONFIG_DIR, { recursive: true });
+	fs.writeFileSync(path.join(process.env.PI_CONFIG_DIR, "pi-tools-suite.jsonc"), JSON.stringify({ resourceRegistry: { linkPublications: false } }));
 	const seed = path.join(root, "seed");
 	const remote = path.join(root, "registry.git");
 	fs.mkdirSync(path.join(seed, "skills", "demo"), { recursive: true });

@@ -1,3 +1,4 @@
+import { validBatch, type RegistryBatch } from "./registry-batch-contract.js";
 import { parseBtwCommand, type BtwCommand } from "../btw/contract.js";
 import {
 	RequestError,
@@ -531,6 +532,7 @@ export type DesktopRegistryProjectArtifact = "tasks" | "plans" | "workspace";
 export type DesktopRegistryProjectScope = DesktopRegistryProjectArtifact | "project";
 
 export type DesktopRegistryActionRequest = { readonly cwd: string } & (
+	| RegistryBatch | { action: "snapshot" }
 	| { readonly action: "set-agent-model"; readonly type: "agent"; readonly name: string; readonly model: string }
 	| { readonly action: "reset-agent-model"; readonly type: "agent"; readonly name: string }
 	| { readonly action: "refresh" | "configure" | "project-key" | "push-project-resources" | "keep-project-key" | "migrate-project-key" }
@@ -539,6 +541,21 @@ export type DesktopRegistryActionRequest = { readonly cwd: string } & (
 		readonly action: "install" | "install-global" | "update" | "push" | "uninstall" | "remove" | "make-local" | "tags" | "toggle-scope" | "mark-merged";
 		readonly type: DesktopRegistryResourceType;
 		readonly name: string;
+	}
+	| {
+		readonly action: "history";
+		readonly type: DesktopRegistryResourceType;
+		readonly name: string;
+		readonly revision?: string;
+		readonly generation?: string;
+	}
+	| {
+		readonly generation?: string;
+		/** Restore a publication to an earlier library commit (new commit, branch not reset). */
+		readonly action: "restore";
+		readonly type: DesktopRegistryResourceType;
+		readonly name: string;
+		readonly revision: string;
 	}
 	| {
 		readonly action: "merge";
@@ -915,6 +932,12 @@ export function parseDesktopRegistryActionRequest(value: unknown): DesktopRegist
 		throw new RequestError(ERROR_INVALID_PARAMS, "registry action request requires an action");
 	}
 	const workspace = { cwd: value.cwd };
+	if (value.action === "snapshot") return { ...workspace, action: "snapshot" };
+	if (value.action === "batch") {
+		if (!validBatch(value)) throw new RequestError(ERROR_INVALID_PARAMS, "invalid registry batch");
+		const batch = value as RegistryBatch;
+		return { ...workspace, action: "batch", generation: batch.generation, items: batch.items };
+	}
 	if (value.action === "set-agent-model" || value.action === "reset-agent-model") {
 		if (value.type !== "agent" || typeof value.name !== "string"
 			|| !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value.name) || value.name.includes("..")) {
@@ -932,7 +955,7 @@ export function parseDesktopRegistryActionRequest(value: unknown): DesktopRegist
 	}
 	if (value.action === "install" || value.action === "install-global" || value.action === "update" || value.action === "push"
 		|| value.action === "uninstall" || value.action === "remove" || value.action === "make-local" || value.action === "tags" || value.action === "toggle-scope"
-		|| value.action === "merge" || value.action === "mark-merged") {
+		|| value.action === "merge" || value.action === "mark-merged" || value.action === "restore" || value.action === "history") {
 		if (
 			(value.type !== "skill" && value.type !== "agent")
 			|| typeof value.name !== "string"
@@ -940,6 +963,19 @@ export function parseDesktopRegistryActionRequest(value: unknown): DesktopRegist
 			|| value.name.includes("..")
 		) {
 			throw new RequestError(ERROR_INVALID_PARAMS, "invalid registry resource action request");
+		}
+		if (value.action === "restore" || value.action === "history") {
+			if (value.action === "history" && value.revision === undefined && value.generation === undefined) {
+				return { ...workspace, action: "history", type: value.type, name: value.name };
+			}
+			if ((value.action === "history" || value.generation !== undefined)
+				&& (typeof value.generation !== "string" || !/^[a-f0-9]{64}$/.test(value.generation))) {
+				throw new RequestError(ERROR_INVALID_PARAMS, "invalid registry history generation");
+			}
+			if (typeof value.revision !== "string" || !/^[0-9a-f]{7,64}$/i.test(value.revision)) {
+				throw new RequestError(ERROR_INVALID_PARAMS, "invalid registry restore revision");
+			}
+			return { ...workspace, action: value.action, type: value.type, name: value.name, revision: value.revision, ...(typeof value.generation === "string" ? { generation: value.generation } : {}) };
 		}
 		if (value.action === "merge") {
 			if (value.writeConflictMarkers !== undefined && typeof value.writeConflictMarkers !== "boolean") {

@@ -53,6 +53,71 @@ JSONC/task overlay import or fallback.
   removes the legacy file only if its contents are unchanged. A failed legacy
   cleanup is logged but does not undo the successful canonical write. Registry
   writes add the Registry editor schema reference only when `$schema` is absent.
+- Manifest version: `.pi/registry.jsonc` is version `2` exactly when it records
+  `links` or a pending link transaction (`pending`); otherwise it is version `1`.
+  Version 1 never carries links. Provenance writes preserve `links` and
+  `pending`; only the link transaction under the project manifest lock changes
+  them.
+- Project links (`acp/src/registry/links.ts`) are symlinks from
+  `.pi/skills/<name>` and `.pi/agents/<name>.md` (plus an optional companion
+  directory) to the library. Link and unlink journal `pending` in the manifest
+  under `.pi/registry.jsonc.lock` (level 2, taken after the library lock).
+  Inside a Git work tree, linking refuses when the project path is tracked or
+  not ignored; `.gitignore` is never edited (non-repositories pass). An
+  interrupted link rolls forward only when all its symlinks exist exactly,
+  otherwise it rolls back; an unlink always rolls forward. Only exact symlinks
+  are removed. Link refuses any existing path (`broken`, `foreign`, `replaced`,
+  `unsafe-parent`) without overwriting it; unlink refuses `replaced`, `foreign`
+  and `unsafe-parent`, but removes a `broken` exact link.
+- Library-link publication (`resourceRegistry.linkPublications`, default `true`;
+  `false` opts out and keeps project copies on publish) connects links to
+  Registry actions. Publish replaces the just-published project copy with a link
+  into the library only after a full match, including hidden and generated files
+  that publication hashes omit (adopt via staging `.registry-<id>/`). Project-only
+  files are never discarded. If linking is refused (Git
+  guard, foreign path, hash drift), the publish still succeeds, the copy is kept
+  and a warning is shown. Push of a linked resource is a no-op. Make-local on a
+  linked resource materializes a copy and keeps the publication. Uninstall of a
+  linked resource removes only the exact link. Remove is refused while any
+  indexed project links the publication. Linking projects are indexed in
+  `~/.pi/registry-index/projects.json`.
+- Scope toggle and project-key migration journal a `relink` pending transaction
+  in every linking project (manifest `pending` op `relink` with
+  `moves: [{key, from, to}]` and optional `staged` flag). Preflight refuses the
+  move if any link is not `ok`; afterwards each link settles by where the
+  library bytes ended up (failed move → old targets). Recovery rolls a relink
+  forward only when every new target exists and every target used only by the
+  old entry is gone; otherwise it rolls back. Links shared by both sides are
+  untouched. Restore of an agent whose companion appears or disappears uses the
+  same journal.
+- Registry ACP action `restore {type, name, revision, generation}`
+  (`acp/src/registry/resource-restore.ts`; the parser in
+  `acp/src/acp/desktop-commands.ts` accepts only hex revisions of 7–64
+  characters). The revision must resolve to a commit that is an ancestor of the
+  library HEAD, and the resource must exist at its current publication path in
+  that revision; otherwise it is refused with no changes. After confirmation,
+  uncommitted library edits to the resource are committed as
+  `Checkpoint <type> <name> before restore` (via `commitLibraryPaths` with
+  `push: false`). The resource, and for agents its companion, is then restored
+  exactly (files added later are removed) and committed as
+  `Restore <type> <name> to <short>`, which is pushed. The branch is never
+  reset. Identical content is a no-op; a checkpoint created in that case is
+  still pushed. Desktop exposes restore through the catalog History action (see [publication tags](resource-registry-publication-tags.md)). A crash journal,
+  `.git/pi-registry-restore.json` in the library, is written after the
+  checkpoint and before `git restore` touches the worktree, and removed once the
+  restore is committed or rolled back. Opening the library recovers an
+  interrupted restore under the library lock: a landed commit is kept, otherwise
+  the journaled paths return to the checkpoint, so a half-applied restore is
+  never committed as an ordinary edit. A corrupt or unreadable journal is never
+  replayed: library open fails with an error and the journal stays in place for
+  inspection. If a rollback finds untracked, non-ignored files under the
+  journaled paths, recovery deletes nothing and publishes nothing; it fails,
+  keeps the journal, and asks the user to move those files aside before
+  retrying. Moving them aside is manual; the library does not do it.
+- Status, project scan (`linked-resources.ts`), agent-model edits and tag edits
+  (through the verified canonical target) validate links, and the Desktop
+  sidebar poll checks them (`sidebar_registry_links.rs`). The flag defaults on;
+  `false` opts out.
 - The package generates and exports TypeBox editor schemas at
   `schemas/workspace.json` and `schemas/registry.json`. Desktop's four workspace
   config writers add the workspace `$schema` reference when absent; they retain
@@ -358,7 +423,7 @@ JSONC/task overlay import or fallback.
   the notification reports processed, skipped and failed counts.
 - Registry cleanup is allowlist-based and never resets project state. The
   canonical top-level project directories are `agents/`, `artifacts/`,
-  `file-history/`, `plans/`, `search/`, `workspace.jsonc.lock/`, `skills/`,
+  `file-history/`, `plans/`, `search/`, `workspace.jsonc.lock/`, `registry.jsonc.lock/`, `skills/`,
   `subagents/`, `task-attachments/`, `translations/` and `explanations/`.
   The retired `supervisor/` archive is separately protected, not canonical.
   Unsupported legacy `tasks.d/` is not canonical and is reclaimable.
