@@ -16,12 +16,17 @@ const ENV_KEYS = ["HOME", "XDG_CACHE_HOME", "GIT_CONFIG_GLOBAL", "GIT_AUTHOR_NAM
 const saved = new Map<string, string | undefined>();
 const syncs: LibrarySync[] = [];
 let root: string;
+// LibrarySync unrefs its debounce/retry timers and watcher so they never hold the
+// ACP process open. A test awaiting only those would let the event loop drain and
+// node:test cancel the file, so each test owns a ref'd keep-alive handle.
+let keepAlive: NodeJS.Timeout | undefined;
 
 function git(cwd: string, args: string[]): string {
 	return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
 beforeEach(() => {
+	keepAlive = setInterval(() => {}, 1_000);
 	for (const key of ENV_KEYS) saved.set(key, process.env[key]);
 	root = fs.mkdtempSync(path.join(os.tmpdir(), "acp-registry-sync-"));
 	const home = path.join(root, "home");
@@ -40,6 +45,8 @@ afterEach(async () => {
 		else process.env[key] = value;
 	}
 	fs.rmSync(root, { recursive: true, force: true });
+	clearInterval(keepAlive);
+	keepAlive = undefined;
 });
 
 /** A bare remote with `skills/demo`, a seed clone, and the opened library. */
