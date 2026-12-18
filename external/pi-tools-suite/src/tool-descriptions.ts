@@ -38,9 +38,7 @@ export function asyncSubagentToolDescriptions(_options: ToolDescriptionSetOption
 				"For credentials, ui-qa must identify the generated project-local template and explicitly ask the user to fill it; the parent relays that request without reading or editing the credential file, and relays Chrome sign-in requests without asking for secrets. Keep every clickable screenshot, terminal capture, video, trace or other evidence link in the report.",
 				SUBAGENT_DELEGATION_GUIDANCE,
 				SUBAGENT_TYPE_SELECTION_GUIDANCE,
-				"Before completing implementation, use the available knowledge-auditor to update affected documentation.",
-				"status/wait/stop default to the latest batch; result/send take agentId. Parent sessions receive completion/failure follow-ups, so spawn can return without polling.",
-				"send continues an agent: live if running (followUp or steer), else resumes it.",
+				"status/wait/stop default to the latest batch; result/send take agentId; send also resumes a finished agent. Parent sessions receive completion/failure follow-ups, so spawn can return without polling.",
 			].join(" "),
 			promptSnippet:
 				"When the user requests independent investigation/review tracks, spawn scoped agents before doing them yourself; a serial parent checklist is not delegation. Real UI QA goes to ui-qa first, keeping evidence links and credential boundaries. Choose a role from the effective catalog; continue independent work after spawning.",
@@ -128,7 +126,7 @@ export const TODO_TOOL_DESCRIPTION: ToolDescription = {
 		"Resync before continuing when scope, requirements, safety, feasibility, approach, dependencies, or order change; reactivate and reuse an equivalent deferred todo instead of duplicating it.",
 		"When blocked, return the blocked task to pending with a recorded blocker and mark only the new current task in_progress. Never use `clear`, `delete` to hide unfinished todos.",
 		"Before a final response, list and reconcile all visible todos, including deferred ones. Do not finish with stale/duplicate deferred todos.",
-		"Persistence: on resume, ask for in-scope ids and run `/todos scope <id...>`.",
+		"Persistence: on resume, ask for in-scope ids; defer others via batch_update.",
 	],
 };
 

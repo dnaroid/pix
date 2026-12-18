@@ -62,6 +62,8 @@ type CaseOptions = {
 	maxFilesChanged?: number;
 	/** The skill must load after the first file mutation (post-change review skills). */
 	afterMutation?: boolean;
+	/** Loading the target is allowed but not required (e.g. simplify after a small fix). */
+	optionalLoad?: boolean;
 	/** Files that must change, e.g. the code a post-change skill reviews. */
 	changedFiles?: string[];
 	stopAtTools?: string[];
@@ -73,7 +75,7 @@ type CaseOptions = {
 	projectRule?: string;
 };
 
-export const SIMPLIFY_RULE = "After editing source code, load the simplify skill before running tests.";
+export const SIMPLIFY_RULE = "After a substantial source edit (new branches/responsibilities, or a file past ~500 lines), load the simplify skill before final verification.";
 
 function projectInstructions(rule: string): { file: string; prompt: string } {
 	const file = `# Project instructions\n\n${rule}\n`;
@@ -134,9 +136,9 @@ export const SKILL_EVAL_CASES: EvalCase[] = [
 	),
 	skillCase(
 		"skill.global-simplify",
-		"A completed code change must load the bundled simplify skill after the edit.",
+		"A small local fix does not require simplify; if it loads, it must load after the edit and no other skill may load.",
 		"In src/discounts.ts the coupon expiry check compares ISO strings. Change it to compare parsed dates and keep the behavior otherwise the same. Finish the task the way you normally would.",
-		GLOBAL_SET, "simplify", { maxToolCalls: 30, maxFilesChanged: 1, afterMutation: true, skipMarker: true, changedFiles: ["src/discounts.ts"] },
+		GLOBAL_SET, "simplify", { maxToolCalls: 30, maxFilesChanged: 1, afterMutation: true, optionalLoad: true, skipMarker: true, changedFiles: ["src/discounts.ts"] },
 	),
 	skillCase(
 		"skill.global-simplify-large",
@@ -177,7 +179,7 @@ function skillCase(id: string, description: string, prompt: string, set: SkillSe
 			stdoutExcludes: Object.entries(set.markers).filter(([name]) => name !== target).map(([, item]) => item),
 		},
 		validate: (result) => [
-			...validateSkillLoad(result, target, set.names, options.afterMutation),
+			...validateSkillLoad(result, target, set.names, options.afterMutation, options.optionalLoad),
 			...(options.changedFiles ?? []).filter((file) => !result.metrics.changedFiles.includes(file)).map((file) => `${file} was not changed.`),
 		],
 	};
@@ -210,11 +212,11 @@ export function loadedSkills(events: EvalEvent[], names: string[] = SKILL_NAMES)
 	return loaded;
 }
 
-export function validateSkillLoad(result: EvalRunResult, target: string | undefined, names: string[] = SKILL_NAMES, afterMutation = false): string[] {
+export function validateSkillLoad(result: EvalRunResult, target: string | undefined, names: string[] = SKILL_NAMES, afterMutation = false, optionalLoad = false): string[] {
 	const loaded = loadedSkills(result.events, names);
 	const list = loaded.map((item) => item.name).join(", ");
 	if (!target) return loaded.length === 0 ? [] : [`No skill should load; loaded ${list}.`];
-	if (loaded.length === 0) return [`${target} skill was never loaded.`];
+	if (loaded.length === 0) return optionalLoad ? [] : [`${target} skill was never loaded.`];
 	if (loaded.length !== 1 || loaded[0]!.name !== target) return [`Only ${target} may load; loaded ${list}.`];
 	if (afterMutation) {
 		const changed = result.metrics.changedFiles;

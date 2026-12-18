@@ -5178,7 +5178,7 @@ describe("DCP pruning effectiveness", () => {
     const normalMessages = messages.filter((message) => message.role !== "custom");
 
     // Opener differs by nudgeForce ("soft"/"strong"); the candidate line is the force-independent signal.
-    expect(rendered).toMatch(/ACTION REQUIRED: Context usage is high\.|CRITICAL WARNING: MAX CONTEXT LIMIT REACHED/);
+    expect(rendered).toMatch(/Context usage is high\.|Context limit reached\./);
     expect(rendered).toContain("Recommended range candidate: m001..m006");
     expect(JSON.stringify(normalMessages)).not.toContain("[dcp-id]");
     expect(JSON.stringify(messages)).toContain("<dcp-message-ids>");

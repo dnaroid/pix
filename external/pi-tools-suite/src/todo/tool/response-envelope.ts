@@ -167,7 +167,7 @@ function appendWorkflowReminder(text: string, op: Op, state: TaskState): string 
 	}
 	if (hasInProgress) {
 		lines.push(
-			"Reminder: before your final response, update any finished todo items to completed. If one todo is the final user-facing report step, mark it completed immediately before sending the report.",
+			"Reminder: before your final response, close finished todos (including the report step).",
 		);
 	}
 	return lines.join("\n\n");

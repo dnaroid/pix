@@ -235,7 +235,7 @@ function getPersistedPlanPrompt(path: string): string | undefined {
 	return [
 		`Persisted todo plan loaded from ${path}.`,
 		"Ask the user which item(s) to continue before implementing. Offer a compact choice list based on these active tasks; do not dump the full plan unless asked.",
-		"After the user chooses a scope, run /todos scope <id...> so out-of-scope active tasks become deferred and stop triggering auto-nudges.",
+		"After the user chooses a scope, set out-of-scope active tasks to deferred with one todo batch_update so they stop triggering auto-nudges.",
 		"Before resuming implementation, synchronize the loaded plan if the user's current goal/scope/requirements changed or discovered facts make it stale/incomplete: update still-relevant items, defer/delete obsolete ones, add new tasks, and adjust blockers/order.",
 		"Use /todos persist off (or clear) when the plan should be discarded; when all visible tasks are completed, persistence will be disabled and the plan file removed automatically.",
 		"",

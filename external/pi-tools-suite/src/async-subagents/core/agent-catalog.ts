@@ -25,7 +25,6 @@ export function buildSubagentCatalogPrompt(config: SubagentConfig, parentModelRe
 		'<available_subagent_types>',
 		"Effective sub-agent types available to the `subagents` tool for this project.",
 		"These names are valid explicit `subagentType` values. Project-local `.pi/agents/*.md` roles are included when enabled by the current config.",
-		SUBAGENT_TYPE_SELECTION_GUIDANCE,
 		...(projectReplacementGuidance ? [projectReplacementGuidance] : []),
 		...(effectiveConfig.types["knowledge-auditor"] ? ["Before completing an implementation task, run `knowledge-auditor` with the final behavior/result and exact task-changed paths to update affected documentation. Obtain its result and resolve concrete documentation questions in the parent. No knowledge dirty checks, acknowledgment or exhaustive dependency review is required."] : []),
 		...entries.map(([name, profile]) => `- ${escapePromptText(name)}: ${catalogDescription(profile.description)}`),

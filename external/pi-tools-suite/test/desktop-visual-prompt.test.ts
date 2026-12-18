@@ -79,7 +79,7 @@ describe("Desktop visual prompt", () => {
 		const input = event();
 		harness("desktop").run(input);
 		expect(input.systemPromptOptions.sections.desktop_visual_guidance).toContain(
-			"Every new or updated image MUST use a unique filename; never overwrite a previously linked image, because Desktop caches images by path.",
+			"Give every new or updated image a unique filename; never overwrite a previously linked image, because Desktop caches images by path.",
 		);
 	});
 

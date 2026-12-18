@@ -61,8 +61,8 @@ Non-positive gain is rejected and does not satisfy a reminder.`
  * nudgeForce = "strong" — emergency recovery tone.
  */
 export const CONTEXT_LIMIT_NUDGE_STRONG = `<dcp-system-reminder>
-CRITICAL WARNING: MAX CONTEXT LIMIT REACHED
-You MUST use the \`compress\` tool now, after any critical atomic step. Prefer one
+Context limit reached.
+Use the \`compress\` tool now, after finishing the current atomic step. Prefer one
 large, older, closed high-yield range; split only for safety/summary quality. Keep
 the newest active slice raw. Preserve user intent exactly and all state needed to
 continue, but not full logs/code/diffs. Use current injected IDs; use \`messages\`
@@ -74,7 +74,7 @@ for one isolated large stale message.
  * nudgeForce = "soft" — high context-pressure tone.
  */
 export const CONTEXT_LIMIT_NUDGE_SOFT = `<dcp-system-reminder>
-ACTION REQUIRED: Context usage is high.
+Context usage is high.
 Before more exploration, compress a high-yield older closed slice if one is safe
 and useful. Keep active/tiny slices raw; understood logs/search/read output are
 good candidates. Batch independent ranges; use message-mode compression for one
@@ -87,7 +87,7 @@ step and re-check later.
  * at the configured nudgeFrequency cadence.
  */
 export const TURN_NUDGE = `<dcp-system-reminder>
-CONTEXT CHECK: Evaluate whether compression would materially improve the live context.
+Context check: evaluate whether compression would materially improve the live context.
 Compress only a non-trivial closed stale slice that no longer needs verbatim text,
 especially before another large tool batch. Do not compress just because a small
 slice closed. Prefer closed ranges; use message-mode compression for an isolated
@@ -98,7 +98,7 @@ large stale message. Keep active context uncompressed.
  * Injected after iterationNudgeThreshold tool calls since the last user message.
  */
 export const ITERATION_NUDGE = `<dcp-system-reminder>
-CONTEXT CHECK: You've been iterating for a while after the last user message.
+Context check: you've been iterating for a while after the last user message.
 Before another large tool batch, compress completed non-trivial work that no longer
 needs raw detail. Prefer closed ranges; use message-mode compression for an
 isolated large stale message. If only small or still-needed ranges are closed,

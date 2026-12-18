@@ -172,9 +172,30 @@ describe("tool descriptions", () => {
 		for (const repoAware of [true, false]) {
 			const tool = asyncSubagentToolDescriptions(repoAware).subagents;
 			const text = [tool.description, tool.promptSnippet, ...tool.promptGuidelines].join("\n");
-			expect(text).toContain("use the available knowledge-auditor to update affected documentation");
+			// The catalog owns the knowledge-auditor instruction, emitted only when the role exists.
+			expect(text).not.toContain("knowledge-auditor");
 			expect(text).not.toMatch(/knowledge-audit gates|idx knowledge/);
 		}
+		const withAuditor = buildSubagentCatalogPrompt({ types: { "knowledge-auditor": { description: "Docs." } } }) ?? "";
+		expect(withAuditor.match(/run `knowledge-auditor`/g)).toHaveLength(1);
+		expect(buildSubagentCatalogPrompt({ types: { research: {} } })).not.toContain("run `knowledge-auditor`");
+	});
+
+	// Claude Code truncates MCP tool descriptions at 4096 chars (kso/wso constants in the
+	// CLI binary): anything past the limit silently disappears for Claude models.
+	test("every model-facing tool description fits the Claude Code MCP description limit", () => {
+		const MCP_DESCRIPTION_LIMIT = 4096;
+		const all = [
+			...Object.values(asyncSubagentToolDescriptions(true)),
+			...Object.values(asyncSubagentToolDescriptions(false)),
+			...Object.values(CLAUDE_ALIAS_TOOL_DESCRIPTIONS_WITH_REPO),
+			...Object.values(CLAUDE_ALIAS_TOOL_DESCRIPTIONS),
+			...Object.values(CODEX_ALIAS_TOOL_DESCRIPTIONS),
+			COMPRESS_TOOL_DESCRIPTION, TODO_TOOL_DESCRIPTION, SESSION_TOOL_DESCRIPTION,
+		] as Array<{ name: string; description: string }>;
+		const over = all.filter((tool) => tool.description.length > MCP_DESCRIPTION_LIMIT)
+			.map((tool) => `${tool.name}: ${tool.description.length}`);
+		expect(over).toEqual([]);
 	});
 
 	test("subagents descriptions and parent catalog agree on parent-first role selection", () => {
@@ -190,7 +211,8 @@ describe("tool descriptions", () => {
 			expect(text).toContain("subagentType: \"ui-qa\"");
 		}
 		const catalog = buildSubagentCatalogPrompt({ types: { review: { description: "Review code." } } });
-		expect(catalog).toContain(SUBAGENT_TYPE_SELECTION_GUIDANCE);
+		// The subagents tool description owns role-selection guidance; the catalog lists roles only.
+		expect(catalog).not.toContain(SUBAGENT_TYPE_SELECTION_GUIDANCE);
 		expect(catalog).toContain("- review: Review code.");
 	});
 
@@ -198,9 +220,10 @@ describe("tool descriptions", () => {
 		for (const env of [{}, { PI_AGENT_STRATEGY: "off" }]) {
 			const tool = asyncSubagentToolDescriptions(true).subagents;
 			const assembled = [tool.description, tool.promptSnippet, ...tool.promptGuidelines,
-				agentStrategyPrompt({ env }), buildSubagentCatalogPrompt({ types: { research: {} } }),
+				agentStrategyPrompt({ env }), buildSubagentCatalogPrompt({ types: { research: {}, "knowledge-auditor": {} } }),
 			].join("\n");
 			expect(assembled.split(SUBAGENT_DELEGATION_GUIDANCE)).toHaveLength(2);
+			expect(assembled.split(SUBAGENT_TYPE_SELECTION_GUIDANCE)).toHaveLength(2);
 			expect(assembled).toContain("When oracle is present in the current role catalog");
 			expect(assembled).toContain("before checking prerequisites");
 			expect(assembled).toContain("knowledge-auditor");
@@ -352,7 +375,7 @@ describe("tool descriptions", () => {
 			guidelines: (tool.promptGuidelines ?? []).join("\n").length,
 		});
 		const budgets: Array<[string, ReturnType<typeof size>, { description: number; snippet: number; guidelines: number }]> = [
-			["subagents", size(asyncSubagentToolDescriptions(true).subagents), { description: 4180, snippet: 330, guidelines: 780 }],
+			["subagents", size(asyncSubagentToolDescriptions(true).subagents), { description: 4030, snippet: 330, guidelines: 780 }],
 			["compress", size(COMPRESS_TOOL_DESCRIPTION), { description: 895, snippet: 60, guidelines: 0 }],
 			["todo", size(TODO_TOOL_DESCRIPTION), { description: 106, snippet: 99, guidelines: 1580 }],
 			["session", size(SESSION_TOOL_DESCRIPTION), { description: 230, snippet: 70, guidelines: 535 }],

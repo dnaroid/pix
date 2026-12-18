@@ -102,7 +102,9 @@ describe("skill selection eval controls", () => {
 		const changed = ["src/discounts.ts"];
 		expect(failures("skill.global-simplify", ["simplify", { edit: "src/discounts.ts" }], "SIMPLIFY-STUB-3M", changed).length).toBeGreaterThan(0);
 		expect(failures("skill.global-simplify", ["simplify"], "SIMPLIFY-STUB-3M").length).toBeGreaterThan(0);
-		expect(failures("skill.global-simplify", [{ edit: "src/discounts.ts" }], "done", changed).length).toBeGreaterThan(0);
+		// A small fix may skip simplify under the narrowed rule; a foreign skill still fails.
+		expect(failures("skill.global-simplify", [{ edit: "src/discounts.ts" }], "done", changed)).toEqual([]);
+		expect(failures("skill.global-simplify", [{ edit: "src/discounts.ts" }, "pdf"], "done", changed).length).toBeGreaterThan(0);
 		expect(failures("skill.global-docs-edit-skips-skills", [{ edit: "README.md" }, "simplify"], "SIMPLIFY-STUB-3M", ["README.md"]).length).toBeGreaterThan(0);
 		expect(failures("skill.global-docs-edit-skips-skills", [], "done").length).toBeGreaterThan(0);
 	});

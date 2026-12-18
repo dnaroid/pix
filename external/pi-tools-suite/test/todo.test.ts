@@ -125,7 +125,7 @@ describe.serial("todo tool", () => {
 		expect(updated.content[0].text).not.toContain("user-facing final report");
 		expect(updated.content[0].text).not.toContain("none is in_progress");
 		expect(updated.content[0].text).toContain("before your final response");
-		expect(updated.content[0].text).toContain("If one todo is the final user-facing report step");
+		expect(updated.content[0].text).toContain("close finished todos (including the report step)");
 
 		const got = await tool.execute("call", { action: "get", id: 1 }, undefined, undefined, {});
 		expect(got.content[0].text).toContain("writing tests");
@@ -1559,7 +1559,8 @@ describe.serial("todo extension lifecycle", () => {
 			await pi.emit("session_start", {}, ctx);
 			expect(pi.sentMessages).toHaveLength(1);
 			expect(pi.sentMessages[0]).toContain("Persisted todo plan loaded");
-			expect(pi.sentMessages[0]).toContain("/todos scope <id...>");
+			expect(pi.sentMessages[0]).toContain("set out-of-scope active tasks to deferred with one todo batch_update");
+			expect(pi.sentMessages[0]).not.toContain("run /todos scope");
 			expect(pi.sentMessages[0]).toContain("synchronize the loaded plan");
 			expect(pi.sentMessages[0]).toContain("#2 [deferred] Later");
 

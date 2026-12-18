@@ -285,13 +285,14 @@ Three `skill.global-*` cases use the bundled global skills from the repository
 offline stub body, so the cases measure the shipped descriptions.
 `skill.global-context7` asks a current library-docs question and stops at
 `web_search`, `web_fetch` or a shell call (Opus otherwise ran `npm view` through Bash). `skill.global-simplify` asks for a code fix in
-`src/discounts.ts` and requires `simplify` to load after the first edit; its
-marker is not required because the answer ends with a task report.
+`src/discounts.ts`; under the narrowed simplify rule this small fix may skip
+`simplify`, but if it loads it must load after the first edit and no other skill
+may load. Its marker is not required because the answer ends with a task report.
 `skill.global-simplify-large` writes a ~470-line `src/shipping.ts` and asks for
 a new multi-branch `shippingQuote` function; it also requires `simplify` after
 the first edit and allows up to three changed files (tests and README updates).
-`skill.global-simplify-large-rule` is the same task with the project rule
-"After editing source code, load the simplify skill before running tests." in
+`skill.global-simplify-large-rule` is the same task with the shipped simplify
+rule (`SIMPLIFY_RULE` in `test/evals/skill-cases.ts`) in
 `AGENTS.md`; because the runner passes `--no-context-files`, the case also
 sends that file as `<project_instructions>` through `appendSystemPrompt`.
 `skill.global-docs-edit-skips-skills` edits `README.md` and must load no skill.
@@ -325,6 +326,7 @@ both profiles (the module renders the whole `skills` section when `simplify` is
 a visible skill). Three runs with it: `opus` 2/3 on
 `skill.global-simplify-large` (one run appended the code through a Bash heredoc
 and never loaded `simplify`), `gpt-6.2-sol` 3/3, docs-only case 3/3 for both.
+The shipped line was later narrowed to: "After a substantial source edit (new branches/responsibilities, or a file past ~500 lines), load the simplify skill before final verification." The run results above were measured with the earlier "After editing source code…" wording; the cases now use the narrowed rule, and `skill.global-simplify` no longer requires a load for its small fix.
 The after-change check also counts a shell redirect or `tee` into a changed file
 as the first change, so a heredoc write followed by a `simplify` load passes.
 

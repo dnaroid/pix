@@ -302,10 +302,10 @@ function registerClaudeAliases(runtime: ModelToolsRuntime, pi: ExtensionAPI, rep
       file_path: Type.String({ description: "Path to the file to edit" }),
       old_string: Type.String({ description: "Exact text to replace" }),
       new_string: Type.String({ description: "Replacement text" }),
-      replace_all: Type.Optional(Type.Boolean({ description: "Not supported by this adapter" })),
     }),
     renderShell: "self",
     toArgs: toEditArgs,
+    // Not advertised in the schema; models that still send it get an explicit error.
     validate: (params: { replace_all?: boolean }) => {
       if (params.replace_all) throw new Error("Edit.replace_all is not supported by the Pi edit adapter");
     },

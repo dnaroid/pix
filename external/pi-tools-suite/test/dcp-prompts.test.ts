@@ -19,7 +19,7 @@ describe("DCP prompt contracts", () => {
 		for (const prompt of [COMPRESS_RANGE_DESCRIPTION, TURN_NUDGE, ITERATION_NUDGE]) {
 			expect(prompt).not.toContain("invalidate prompt caches");
 		}
-		expect(CONTEXT_LIMIT_NUDGE_STRONG).toContain("MUST use the `compress` tool now");
+		expect(CONTEXT_LIMIT_NUDGE_STRONG).toContain("Use the `compress` tool now");
 		expect(MANUAL_MODE_SYSTEM_PROMPT).toMatch(/user\s+explicitly asks/);
 	});
 
@@ -51,7 +51,7 @@ describe("DCP prompt contracts", () => {
 	});
 
 	test("strong and soft reminders preserve their distinct urgency boundaries", () => {
-		expect(CONTEXT_LIMIT_NUDGE_STRONG).toContain("MUST use the `compress` tool now");
+		expect(CONTEXT_LIMIT_NUDGE_STRONG).toContain("Use the `compress` tool now");
 		expect(CONTEXT_LIMIT_NUDGE_STRONG).toMatch(/Prefer one\s+large, older, closed high-yield range/);
 		expect(CONTEXT_LIMIT_NUDGE_STRONG).toContain("Preserve user intent exactly");
 
