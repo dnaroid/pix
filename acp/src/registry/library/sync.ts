@@ -229,7 +229,8 @@ export class LibrarySync {
 				if (!filename || canonicalLibraryPath(String(filename))) {
 					this.request();
 					if (this.disposed || !this.onChange) return;
-					this.changedSkills ||= /^(?:projects\/[^/]+\/)?skills(?:\/|$)/.test(String(filename));
+					// Windows reports backslash-separated names.
+					this.changedSkills ||= /^(?:projects[\\/][^\\/]+[\\/])?skills(?:[\\/]|$)/.test(String(filename));
 					if (!this.changeTimer) this.changeTimer = setTimeout(() => {
 						delete this.changeTimer;
 						this.onChange?.(++this.generation, this.changedSkills);

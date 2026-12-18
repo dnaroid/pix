@@ -134,7 +134,8 @@ process.stdout.write(out);
 		const flow = path.join(agentDir, "ui-qa/flows", `flow-${Date.now()}-${Math.random()}.jsonc`);
 		fs.writeFileSync(flow, JSON.stringify({ target: options.target ?? { android: target }, steps }), { mode: 0o600 });
 		const result = spawnSync(node, [runner, options.command ?? "run", "--flow", flow, "--runner-timeout-ms", String(options.timeout ?? 30000)], {
-			cwd: project, env: { ...process.env, PI_SUBAGENT_AGENT_DIR: agentDir }, encoding: "utf8", timeout: 45000,
+			// The outer kill is a deadlock ceiling beyond the runner's own deadline.
+			cwd: project, env: { ...process.env, PI_SUBAGENT_AGENT_DIR: agentDir }, encoding: "utf8", timeout: (options.timeout ?? 30000) + 15000,
 		});
 		const payload = JSON.parse(result.stdout.trim().split("\n").slice(-1)[0] ?? "{}");
 		return { ...result, payload };
@@ -268,7 +269,7 @@ describe("unified Android runner", () => {
 			{ action: "appLifecycle", operation: "resume" },
 			{ action: "appLifecycle", operation: "restart" },
 			{ action: "screenshot" },
-		]);
+		], { timeout: 60000 }); // Dozens of fake-ADB spawns; loaded macOS runners exceeded 30 s.
 		expect(result.payload.reason ?? result.payload.status).toBe("PASSED");
 		expect(result.payload.artifacts.screenshots).toHaveLength(9);
 		expect(f.calls().some((args) => /uiautomator|app_process|clear|uninstall/.test(args.join(" ")))).toBe(false);

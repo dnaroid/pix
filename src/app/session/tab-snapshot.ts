@@ -130,6 +130,18 @@ export async function readSnapshot(path: string): Promise<TabSnapshot | undefine
 	return parsed;
 }
 
+/** Windows refuses to replace a file another process (an unlocked reader) has
+ * open; that sharing violation is transient, so retry it briefly. */
+async function replaceFile(temp: string, path: string): Promise<void> {
+	for (let attempt = 0; ; attempt++) {
+		try { return await rename(temp, path); } catch (error) {
+			const code = record(error) ? error.code : undefined;
+			if (process.platform !== "win32" || attempt >= 10 || !(code === "EPERM" || code === "EACCES" || code === "EBUSY")) throw error;
+			await new Promise(resolve => setTimeout(resolve, 10 * (attempt + 1)));
+		}
+	}
+}
+
 /** Serialize the entire read/modify/rename across processes, not just the rename. */
 export async function updateSnapshot(path: string, update: (current: TabSnapshot | undefined) => TabSnapshot | undefined, temp = `${path}.${process.pid}.${randomUUID()}.tmp`): Promise<TabSnapshot | undefined> {
 	await mkdir(dirname(path), { recursive: true });
@@ -147,7 +159,7 @@ export async function updateSnapshot(path: string, update: (current: TabSnapshot
 		await writeFile(temp, JSON.stringify(next, null, 2), { flag: "wx", mode: 0o600 });
 		created = true;
 		if (compromised) throw new Error("Lost Pix tab snapshot lock");
-		await rename(temp, path);
+		await replaceFile(temp, path);
 		return next;
 	} catch (error) {
 		if (created) await rm(temp, { force: true }).catch(() => logPixEvent("warn", "tabs:temp-cleanup-failed"));
