@@ -16,6 +16,8 @@ import { loadRuntimeConfig } from "./config.js";
 import { runGit } from "./git.js";
 import { openRegistryLibrary } from "./library/open.js";
 import { withRestoreJournal } from "./library/restore-journal.js";
+import { assertSafeRevision } from "./library/safety.js";
+import { assertSafeTree } from "./protected-files.js";
 import { commitLibraryPaths, pushLibrary, stageLibraryPaths } from "./library/writer.js";
 import { linkLocationOf, planLinkMoves, withLinkMoves, type LinkMovePlan } from "./links.js";
 import { SKILL_FILE, type RegistryRuntime, type ResourceType } from "./model.js";
@@ -86,6 +88,7 @@ export async function resourceHistory(executor: RegistryExecutor, ctx: RegistryC
 		if (!(await filesAt(executor, runtime, revision, type === "skill" ? `${rel}/${SKILL_FILE}` : rel)).length) {
 			throw new Error("Publication absent at that revision.");
 		}
+		for (const ref of ["HEAD", revision]) await assertSafeRevision(executor, runtime.libraryDir, ref, paths);
 		const diff = await runGit(executor, runtime.libraryDir, ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", revision, "--", ...paths]);
 		if (diff.stdout.length > 200000) throw new Error("Diff too large for Restore preview.");
 		history.preview = { revision, diff: diff.stdout };
@@ -118,6 +121,8 @@ export async function restoreResource(executor: RegistryExecutor, ctx: RegistryC
 
 	const candidates = type === "agent" ? [rel, companionRel] : [rel];
 	if (generation && generation !== await historyGeneration(executor, runtime, candidates)) throw new Error(stale);
+	await assertSafeRevision(executor, runtime.libraryDir, sha, candidates);
+	for (const path of candidates) await assertSafeTree(join(runtime.libraryDir, path));
 	const current = await presentPaths(executor, runtime, candidates);
 	let checkpoint = false;
 	if (current.length && await stageLibraryPaths(executor, runtime, current)) {

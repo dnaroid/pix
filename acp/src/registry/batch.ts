@@ -7,6 +7,7 @@ import { loadRegistryConfig } from "./config-reader.js";
 import { confirmOverwrite, type RegistryContext, type RegistryExecutor } from "./context.js";
 import { runGit } from "./git.js";
 import { openRegistryLibrary } from "./library/open.js";
+import { createPublishStaging } from "./library/publish-staging.js";
 import { withRestoreJournal } from "./library/restore-journal.js";
 import { commitLibraryPaths, pushLibrary } from "./library/writer.js";
 import { linkLocationOf, linkResource, planLinkMoves, recoverPendingLinkTransaction, unlinkResource, withLinkMoves } from "./links.js";
@@ -14,7 +15,7 @@ import type { RegistryRuntime } from "./model.js";
 import { projectResourcePath, registryResourceRelativePath } from "./paths.js";
 import { recordProvenance } from "./provenance.js";
 import { assertPublicationDirectories, resolvePublicationProjectKey } from "./publication-location.js";
-import { agentCompanion, agentCompanionStat, assertValidAgentDefinition, copyTree, hashResource } from "./resource-files.js";
+import { assertSafeResource, agentCompanion, agentCompanionStat, assertValidAgentDefinition, copyTree, hashResource } from "./resource-files.js";
 import { filesAt, historyGeneration, resourceHistory } from "./resource-restore.js";
 import { catalogGeneration, collectStatuses } from "./status.js";
 
@@ -49,7 +50,7 @@ export async function registryBatch(executor: RegistryExecutor, ctx: RegistryCon
 		const statuses = await collectStatuses(executor, cwd, runtime);
 		if (batch.generation !== await catalogGeneration(executor, cwd, runtime, statuses, key)) throw new Error(stale);
 		const linksEnabled = loadRegistryConfig(cwd).linkPublications !== false;
-		if (action === "publish") temporary = await fs.mkdtemp(join(dir, ".git", "publish-"));
+		if (action === "publish") temporary = await createPublishStaging(dir);
 		const plans: { item: BatchItem; result: BatchResult; location: RegistryRuntime; paths: string[]; hash?: string }[] = [];
 		const companions = new Map<string, boolean>();
 		for (const [index, item] of batch.items.entries()) {
@@ -73,6 +74,7 @@ export async function registryBatch(executor: RegistryExecutor, ctx: RegistryCon
 				} else if (action === "publish") {
 					await assertPublicationDirectories(location);
 					const source = projectResourcePath(ctx, type, name);
+					await assertSafeResource(type, source);
 					const dest = join(temporary!, rel);
 					if (type === "agent") {
 						await assertValidAgentDefinition(source, name);
@@ -86,6 +88,7 @@ export async function registryBatch(executor: RegistryExecutor, ctx: RegistryCon
 					await copyTree(source, dest, "", "new-resource");
 					hash = await hashResource(type, dest);
 				} else {
+					await assertSafeResource(type, join(dir, rel));
 					const history = await resourceHistory(executor, ctx, type, name, revision, item.generation);
 					if (history.path !== rel || !history.preview?.diff) throw new Error(stale);
 					if (type === "agent") {

@@ -1,7 +1,8 @@
 import { basename, dirname, join } from "node:path";
 import { promises as fs } from "node:fs";
 import { parseAgentMarkdown } from "./agent-markdown.js";
-import { PROJECT_AGENTS_DIR, PROJECT_DIR, PROJECT_SKILLS_DIR, REGISTRY_AGENTS_DIR, REGISTRY_SKILLS_DIR, RegistryRuntime, ResourceEntry, ResourceType, SAFE_NAME, SKILL_FILE, canonicalPlanFileName, canonicalRegistryEntryName } from "./model.js";
+import { assertSafeTree } from "./protected-files.js";
+import { PROJECT_AGENTS_DIR, PROJECT_DIR, PROJECT_SKILLS_DIR, REGISTRY_AGENTS_DIR, REGISTRY_SKILLS_DIR, RegistryRuntime, ResourceEntry, ResourceType, SAFE_NAME, SKILL_FILE, canonicalChild, canonicalPlanFileName, canonicalRegistryEntryName } from "./model.js";
 import { ProjectContext, hasTrackableFiles, pathExists, projectCwd, registryResourceRelativePath, registryResourceNamespace } from "./paths.js";
 import { assertPublicationDirectories } from "./publication-location.js";
 import { readResourceTagsFile } from "./metadata.js";
@@ -144,14 +145,16 @@ export async function scanProject(project: ProjectContext): Promise<ResourceEntr
 	];
 }
 
-/** Empty/generated-only resource folders do not affect the Registry hash.
- * Keep directory decisions consistent across hashing, copying and native polls.
- */
+export async function assertSafeResource(type: ResourceType, path: string): Promise<void> {
+	await assertSafeTree(type === "agent" ? agentCompanion(path) : path);
+}
+
+/** Empty/generated-only resource folders do not affect the Registry hash. */
 export async function hasCanonicalResourceFiles(path: string): Promise<boolean> {
 	const stat = await fs.lstat(path);
 	if (!stat.isDirectory() || stat.isSymbolicLink()) return true;
 	for (const entry of await fs.readdir(path, { withFileTypes: true })) {
-		if (!canonicalRegistryEntryName(entry.name)) continue;
+		if (!canonicalChild(basename(path), entry.name)) continue;
 		if (!entry.isDirectory() || entry.isSymbolicLink() || await hasCanonicalResourceFiles(join(path, entry.name))) return true;
 	}
 	return false;
@@ -182,7 +185,7 @@ export async function copyTree(source: string, destination: string, relativePath
 	}
 	const entries = (await fs.readdir(source, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
 	for (const entry of entries) {
-		if (!canonicalRegistryEntryName(entry.name)) continue;
+		if (!canonicalChild(basename(source), entry.name, mode === "plans")) continue;
 		if (mode !== "plans" && entry.isDirectory() && !(await hasCanonicalResourceFiles(join(source, entry.name)))) continue;
 		if (mode === "plans") {
 			if (entry.isFile() && !canonicalPlanFileName(entry.name)) continue;
@@ -196,6 +199,7 @@ export async function copyTree(source: string, destination: string, relativePath
 }
 
 export async function replaceResource(source: string, destination: string, mode: "resource" | "plans" = "resource"): Promise<void> {
+	await assertSafeTree(destination);
 	await fs.rm(destination, { recursive: true, force: true });
 	await copyTree(source, destination, "", mode);
 }
@@ -249,6 +253,7 @@ export async function replaceAgent(source: string, destination: string): Promise
 	const sourceDir = agentCompanion(source);
 	const destDir = agentCompanion(destination);
 	const stat = await agentCompanionStat(source);
+	await assertSafeTree(destDir);
 	await replaceResource(source, destination);
 	await fs.rm(destDir, { recursive: true, force: true });
 	if (stat) await copyTree(sourceDir, destDir);
@@ -282,7 +287,7 @@ export async function hashPath(path: string, mode: "resource" | "plans" = "resou
 		}
 		if (!stat.isDirectory()) throw new Error(`Unsupported resource entry: ${rel || current}`);
 		hash.update(`dir\0${rel}\0`);
-		const names = (await fs.readdir(current)).filter(canonicalRegistryEntryName).sort();
+		const names = (await fs.readdir(current)).filter(name => canonicalChild(basename(current), name, mode === "plans")).sort();
 		for (const name of names) {
 			const child = join(current, name);
 			if (mode === "resource") {

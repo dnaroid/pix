@@ -1,4 +1,4 @@
-
+import { protectedName } from "./protected-files.js";
 
 export const PROJECT_DIR = ".pi";
 
@@ -50,8 +50,18 @@ export const SKIP_NAMES = new Set([".DS_Store"]);
 const SERVICE_DIRECTORIES = new Set(["node_modules", "__pycache__", "artifacts", "cache", "tmp", "temp", "coverage", "build", "dist", "out", "target", "venv"]);
 const SERVICE_FILENAMES = new Set(["thumbs.db", "desktop.ini"]);
 
+export function canonicalChild(parent: string, name: string, plans = false): boolean {
+	return canonicalRegistryEntryName(name) || (!plans && parent.toLowerCase() === "vendor" && /^(build|dist)$/i.test(name));
+}
+
+export function canonicalLibraryPath(path: string): boolean {
+	const parts = path.split(/[\\/]/);
+	const plans = parts[0] === REGISTRY_PROJECTS_DIR && parts[2] === PROJECT_PLANS_DIR;
+	return parts.every((name, i) => canonicalChild(parts[i - 1] ?? "", name, plans));
+}
+
 export function canonicalRegistryEntryName(name: string): boolean {
-	return Boolean(name)
+	return Boolean(name) && !protectedName(name)
 		&& !name.startsWith(".")
 		&& !name.endsWith("~")
 		&& !/\.(?:tmp|temp|bak|backup|lock|swp|swo|orig|log|pid|pyc|pyo)$/i.test(name)
@@ -235,6 +245,7 @@ export interface RegistryHistory {
 }
 
 export interface RegistryUiSnapshot {
+	readonly migration?: string;
 	readonly generation?: string;
 	readonly batch?: import("../acp/registry-batch-contract.js").BatchResult[];
 	readonly linksEnabled?: boolean;

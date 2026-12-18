@@ -1,8 +1,8 @@
 import { promises as fs } from "node:fs";
 import { constants as fsConstants } from "node:fs";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
-import { canonicalRegistryEntryName } from "./model.js";
+import { basename, join } from "node:path";
+import { canonicalChild } from "./model.js";
 
 /** Structured Desktop channel carrying on-demand Registry resource diffs. */
 
@@ -87,7 +87,7 @@ export async function collectFilePaths(base: string, rel: string, out: Set<strin
 	const entries = (await fs.readdir(join(base, rel), { withFileTypes: true }))
 		.sort((left, right) => left.name.localeCompare(right.name));
 	for (const entry of entries) {
-		if (!canonicalRegistryEntryName(entry.name)) continue;
+		if (!canonicalChild(basename(rel), entry.name, Boolean(acceptFile))) continue;
 		if (acceptFile && !entry.isDirectory() && !acceptFile(entry.name)) continue;
 		await collectFilePaths(base, rel === "" ? entry.name : `${rel}/${entry.name}`, out, acceptFile);
 	}

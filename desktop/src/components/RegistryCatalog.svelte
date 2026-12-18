@@ -2,6 +2,8 @@
   import { emptyStateClass } from "../lib/status-text";
   import ArrowDownToLine from "@lucide/svelte/icons/arrow-down-to-line";
   import ArrowUpFromLine from "@lucide/svelte/icons/arrow-up-from-line";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import { paneDisclosureSummaryClass } from "../lib/disclosure";
   import Bot from "@lucide/svelte/icons/bot";
   import Database from "@lucide/svelte/icons/database";
   import FolderGit2 from "@lucide/svelte/icons/folder-git-2";
@@ -178,6 +180,42 @@
     onAction({ action: restore ? "restore" : "history", ...target, revision, generation: history.generation }, item.id + (restore ? ":restore" : ":history"));
   }
 
+  type Selection = import("../lib/registry").RegistryBatchItem;
+  let picked = $state<Record<string, Selection>>({});
+  let base = $state<string>();
+  const selection = $derived(base === snapshot?.generation ? picked : {});
+  const selected = $derived(Object.values(selection));
+  const mode = $derived(selected[0]?.action);
+  const batchButton = "rounded border border-input px-2 py-1 text-xs hover:bg-panel-hover focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
+
+  function candidate(item: RegistryItem, history?: RegistrySnapshot["history"]): Selection | undefined {
+    if (!snapshot?.generation || item.type === "project") return;
+    const action = history?.preview?.diff ? "restore"
+      : item.statusLabel === "LINK: OK" ? "unlink"
+      : item.local && item.status === "local-only" ? "publish"
+      : snapshot.linksEnabled && item.remote && ["not-installed", "missing-local"].includes(item.status) ? "link" : undefined;
+    if (!action) return;
+    const scope = action === "publish" ? "project" : registryPublicationScope(item);
+    if (scope === "project" && !snapshot.projectKey) return;
+    return { type: item.type, name: item.name, action, scope,
+      ...(scope === "project" ? { projectKey: snapshot.projectKey } : {}),
+      ...(history?.preview ? { revision: history.preview.revision, generation: history.generation } : {}) };
+  }
+
+  function toggle(id: string, entry: Selection) {
+    const next = { ...selection };
+    if (next[id]?.revision === entry.revision && next[id]) delete next[id];
+    else next[id] = entry;
+    picked = next;
+    base = snapshot?.generation;
+  }
+
+  function submitBatch() {
+    if (!snapshot?.generation || !mode || remoteBusy) return;
+    onAction({ action: "batch", generation: snapshot.generation, items: selected }, "batch");
+    picked = {};
+  }
+
   let closed = $state<RegistrySnapshot["history"]>();
   function emptyCatalogLabel(): string {
     if (query.trim()) return "No matching registry resources.";
@@ -191,6 +229,43 @@
 </script>
 
 <div class="min-w-0 space-y-1.5 border-b border-sidebar-border bg-panel p-2">
+  {#if snapshot?.configured}
+    <details class="group/migration text-xs">
+      <summary class={paneDisclosureSummaryClass}>
+        <ChevronRight class="size-3.5 shrink-0 transition-transform group-open/migration:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+        Copy migration
+      </summary>
+      <p class="my-1 text-muted-foreground">Compare recent projects with the local library. No files will change.</p>
+      <button type="button" class={batchButton} disabled={remoteBusy}
+        onclick={() => onAction({ action: "migration-preview", projects: [] }, "migration-preview")}>
+        {actionId === "migration-preview" ? "Comparing…" : "Preview migration"}
+      </button>
+      {#if snapshot.migration}
+        <p class="mt-1 text-muted-foreground">Last preview · Run again to check for changes.</p>
+        <pre class="mt-1 max-h-64 select-text overflow-auto whitespace-pre-wrap break-all">{snapshot.migration}</pre>
+      {/if}
+    </details>
+  {/if}
+  {#if mode}
+    <div class="flex flex-wrap items-center gap-1 text-xs">
+      <button type="button" class={batchButton} disabled={remoteBusy} onclick={submitBatch}>
+        {({ link: "Link", unlink: "Unlink", publish: "Publish to Project", restore: "Restore" })[mode]} ({selected.length})
+      </button>
+      <button type="button" class={batchButton} onclick={() => picked = {}}>Clear</button>
+      <span class="max-h-14 overflow-auto break-all text-muted-foreground">{selected.map(i => i.name + (i.revision ? "@" + i.revision.slice(0,8) : "")).join(", ")}</span>
+    </div>
+  {/if}
+  {#if snapshot?.batch?.length}
+    <details class="group/results max-h-32 overflow-auto text-xs" open={snapshot.batch.some(r => r.error)}>
+      <summary class={paneDisclosureSummaryClass}>
+        <ChevronRight class="size-3.5 shrink-0 transition-transform group-open/results:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+        Batch results · {snapshot.batch.filter(r => !r.error).length}/{snapshot.batch.length} succeeded
+      </summary>
+      {#each snapshot.batch as result}
+        <p class="break-words" class:text-tool-warning={result.error}>{result.id}: {result.error ?? "Done"}</p>
+      {/each}
+    </details>
+  {/if}
   <div class="grid min-w-0 grid-cols-2 gap-1 rounded-md border border-input bg-panel-strong p-0.5" role="group" aria-label="Registry catalog view">
     <button
       class={[
@@ -293,8 +368,16 @@
     {:else}
       <div class="min-w-0 space-y-2">
         {#each visibleItems as item (item.id)}
+        {@const option = candidate(item)}
         <article class="min-w-0 space-y-1.5 rounded-md bg-panel-strong/40 p-2.5 transition-colors hover:bg-panel-hover">
           <div class="flex min-w-0 items-center gap-1.5" data-registry-row="title">
+            {#if option}
+              <button type="button" class="grid h-5 w-5 shrink-0 place-items-center rounded border border-input text-xs hover:bg-panel-hover aria-pressed:bg-panel-selected focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40"
+                aria-label={`Select ${item.name} for ${option.action}`} title={`Select for ${option.action}`}
+                aria-pressed={selection[item.id]?.action === option.action}
+                disabled={remoteBusy || (!!mode && mode !== option.action) || (selected.length >= 100 && !selection[item.id])}
+                onclick={() => toggle(item.id, option)}>{selection[item.id]?.action === option.action ? "✓" : ""}</button>
+            {/if}
             {#each [typeIcon(item.type)] as TypeIcon}
               <span class={["grid h-4 w-4 shrink-0 place-items-center", typeTone(item.type)]} title={typeLabel(item.type)} aria-label={typeLabel(item.type)} role="img">
                 <TypeIcon class="h-3.5 w-3.5" aria-hidden="true" />
@@ -365,6 +448,11 @@
                 {#if history.preview}
                   {@const preview = history.preview}
                   {#if preview.diff}
+                    {@const restore = candidate(item, history)}
+                    {#if restore}
+                      <button type="button" class={batchButton} disabled={remoteBusy || (!!mode && mode !== "restore") || (selected.length >= 100 && !selection[item.id])}
+                        onclick={() => toggle(item.id, restore)}>{selection[item.id]?.revision === preview.revision ? "Remove from batch" : "Add to restore batch"}</button>
+                    {/if}
                     <pre class="max-h-56 overflow-auto rounded bg-panel p-2 text-xs">{preview.diff}</pre>
                     <p class="text-muted-foreground">Creates a new commit for all projects linked to this publication.</p>
                     <button type="button" disabled={remoteBusy} class="rounded border border-input px-2 py-1 text-tool-warning hover:bg-panel-hover disabled:opacity-50"

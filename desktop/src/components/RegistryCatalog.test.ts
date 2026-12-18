@@ -17,6 +17,25 @@ function catalog(snapshot?: RegistrySnapshot, loading = false, commands = contex
 }
 
 describe("RegistryCatalog session skills", () => {
+  it("shows a read-only migration report beside the live catalog", () => {
+    const html = catalog({ version: 1, configured: true, branch: "main", checkedAt: "now",
+      items: [], migration: "2/3 projects · 1 skipped" });
+    expect(html).toContain("Preview migration");
+    expect(html).toContain("2/3 projects · 1 skipped");
+    expect(html).toContain("In context");
+  });
+
+  it("offers selection for linked resources and shows per-item errors", () => {
+    const html = catalog({
+      version: 1, configured: true, branch: "main", checkedAt: "now", generation: "a".repeat(64),
+      items: [{ id: "agent:helper", type: "agent", name: "helper", status: "up-to-date",
+        statusLabel: "LINK: OK", icon: "·", local: true, remote: true, actions: [] }],
+      batch: [{ id: "agent:helper", error: "Review again" }],
+    });
+    expect(html).toContain("Select helper for unlink");
+    expect(html).toContain("agent:helper: Review again");
+  });
+
   it("counts only installed, published, one-sided changes in the bulk actions", () => {
     const html = catalog({
       version: 1, configured: true, branch: "main", checkedAt: "now",

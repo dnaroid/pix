@@ -114,6 +114,18 @@ JSONC/task overlay import or fallback.
   journaled paths, recovery deletes nothing and publishes nothing; it fails,
   keeps the journal, and asks the user to move those files aside before
   retrying. Moving them aside is manual; the library does not do it.
+- Batch publish stages project copies in a private `.git/pi-registry-publish-<6 chars>/`
+  directory that contains a `.pix-publish-staging` marker file. Opening the
+  library under the library lock recovers interrupted restores first, then
+  removes only such marked staging directories. Unmarked `pi-registry-publish-*`
+  directories, other names and symbolic links are left untouched.
+- A kill after the library publish commit but before the project copies are
+  adopted as links (test phase `commit`) leaves those project copies as plain
+  local copies. No link is created; status reports them as `untracked-local`
+  when the remote resource exists. The library commit made before the kill is
+  kept and the restore journal is removed (`registry-batch-crash.test.ts`).
+  A kill during the subsequent push (test phase `adopt`) keeps the created links
+  and reports `up-to-date`.
 - Status, project scan (`linked-resources.ts`), agent-model edits and tag edits
   (through the verified canonical target) validate links, and the Desktop
   sidebar poll checks them (`sidebar_registry_links.rs`). The flag defaults on;
@@ -173,7 +185,13 @@ JSONC/task overlay import or fallback.
    paths. Examples excluded from Registry dirty detection and publication are
    `.DS_Store`, `*.tmp`, `*.bak`, `*.lock`, `*.log`, `*~`, `.cache/`,
    `node_modules/`, `__pycache__/`, `artifacts/`, `build/`, `dist/`,
-   SQLite `-wal`/`-shm`/`-journal` and unrelated `.pi` files. Agent notes with
+   SQLite `-wal`/`-shm`/`-journal` and unrelated `.pi` files. The one
+   exception is `vendor/build/` and `vendor/dist/` inside a skill or agent
+   package: those are payload and are kept (`registry-canonical.test.ts`).
+   Credential-like filenames are never payload: dirty detection skips them
+   (`registry:protected-path-skipped`), and a commit, push, whole-tree
+   replacement or link that contains one is refused (see Protected filenames in
+   [publication tags](resource-registry-publication-tags.md)). Agent notes with
    no valid agent definition are not standalone Registry resources. The
    unchanged backup-only plan scaffold is not a local Registry plan artifact.
    SQLite task comparison remains a transaction-consistent **logical** hash of
@@ -347,6 +365,13 @@ JSONC/task overlay import or fallback.
     `actionId`, never the Desktop-global lock.
 20. The ACP service returns an authoritative post-action snapshot directly;
     there is no extension widget event, runtime reload, or snapshot-event wait.
+    The only library-side signal is the ACP notification `pix/registry/changed`
+    `{generation, skills}`, emitted by the library watcher after a 600 ms
+    debounce for canonical entry changes. Its `generation` is a per-process
+    event sequence number, not the snapshot hash `generation`. Desktop keeps
+    only newer events, marks its snapshot invalidated, and refreshes it in the
+    background when idle; batches are refused while invalidated. A `skills`
+    change shows a notice to run `/reload`. Desktop never reloads skills itself.
     Actions, diffs and their snapshots serialize access to the shared per-process
     disposable checkout and project provenance. Git runs in asynchronous child
     processes without a shell. Registry configuration retains the existing

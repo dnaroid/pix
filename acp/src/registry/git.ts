@@ -11,6 +11,18 @@ import { libraryRevision } from "./library/revisions.js";
 const AUTO_PROJECT_KEY_FILE = "registry-project-key";
 const AUTO_PROJECT_KEY_PATTERN = /^local-[0-9a-f]{32}$/;
 
+async function savedProjectKey(file: string): Promise<string | undefined> {
+	try {
+		const stat = await fs.lstat(file);
+		if (!stat.isFile()) throw new Error(`Invalid generated Registry key file: ${file}`);
+		const saved = (await fs.readFile(file, "utf8")).trim();
+		if (!AUTO_PROJECT_KEY_PATTERN.test(saved)) throw new Error(`Invalid generated Registry key in ${file}`);
+		return saved;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+	}
+}
+
 /** A stable, project-local fallback. Kept separate from explicit projectKey so Git origin can supersede it. */
 async function autoProjectKey(cwd: string): Promise<string> {
 	const projectDir = join(cwd, PROJECT_DIR);
@@ -26,15 +38,8 @@ async function autoProjectKey(cwd: string): Promise<string> {
 		retries: { retries: 30, factor: 1, minTimeout: 100, maxTimeout: 100 },
 	});
 	try {
-		try {
-			const stat = await fs.lstat(file);
-			if (!stat.isFile()) throw new Error(`Invalid generated Registry key file: ${file}`);
-			const saved = (await fs.readFile(file, "utf8")).trim();
-			if (!AUTO_PROJECT_KEY_PATTERN.test(saved)) throw new Error(`Invalid generated Registry key in ${file}`);
-			return saved;
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-		}
+		const saved = await savedProjectKey(file);
+		if (saved) return saved;
 		const generated = `local-${randomUUID().replace(/-/g, "")}`;
 		const temporary = join(projectDir, `.${AUTO_PROJECT_KEY_FILE}.${randomUUID()}.tmp`);
 		try {
@@ -65,16 +70,26 @@ export async function runGit(
 	return { stdout, stderr, code };
 }
 
-export async function resolveProjectKey(executor: RegistryExecutor, cwd: string): Promise<string> {
+async function configuredOrDerivedKey(executor: RegistryExecutor, cwd: string): Promise<string | undefined> {
 	const configured = loadRegistryConfig(cwd).projectKey?.trim();
 	if (configured) {
 		validateName(configured);
 		return configured;
 	}
 	const origin = (await runGit(executor, cwd, ["remote", "get-url", "origin"], { allowFailure: true })).stdout.trim();
-	const derived = projectKeyFromGitRemote(origin);
-	if (derived) return derived;
-	return autoProjectKey(cwd);
+	return projectKeyFromGitRemote(origin);
+}
+
+export async function existingProjectKey(executor: RegistryExecutor, cwd: string): Promise<string | undefined> {
+	const key = await configuredOrDerivedKey(executor, cwd);
+	if (key) return key;
+	const dir = join(cwd, PROJECT_DIR);
+	if (!(await fs.lstat(dir)).isDirectory()) throw new Error("Project .pi must be a directory.");
+	return savedProjectKey(join(dir, AUTO_PROJECT_KEY_FILE));
+}
+
+export async function resolveProjectKey(executor: RegistryExecutor, cwd: string): Promise<string> {
+	return (await configuredOrDerivedKey(executor, cwd)) ?? autoProjectKey(cwd);
 }
 
 /** Newest library commit touching `rel` (served from the in-process revision index). */

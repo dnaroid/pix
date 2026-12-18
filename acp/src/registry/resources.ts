@@ -4,7 +4,7 @@ import { RegistryContext, RegistryExecutor, confirmOverwrite, notify } from "./c
 import { RegistryRuntime, ResourceType, SKILL_FILE } from "./model.js";
 import { pathExists, projectResourcePath, registryResourcePath, registryResourceRelativePath, resourceKey, validateName } from "./paths.js";
 import { dirname, join, relative } from "node:path";
-import { agentCompanion, agentCompanionStat, agentGitPaths, assertValidAgentDefinition, copyTree, hashResource, replaceAgent, replaceResource } from "./resource-files.js";
+import { assertSafeResource, agentCompanion, agentCompanionStat, agentGitPaths, assertValidAgentDefinition, copyTree, hashResource, replaceAgent, replaceResource } from "./resource-files.js";
 import { resourceRevision, runGit } from "./git.js";
 import { clearResourceProvenance, readProvenance, recordProvenance } from "./provenance.js";
 import { loadRuntimeConfig } from "./config.js";
@@ -173,6 +173,7 @@ export async function pushResourceWithRuntime(
 		throw new Error(`${type} "${name}" changed in the registry since revision ${tracked.revision.slice(0, 8)}. ${localChangedSinceBaseline ? DIVERGED_GUIDANCE : "Update it before pushing."}`);
 	}
 
+	await assertSafeResource(type, source);
 	const localHash = await hashResource(type, source);
 	if ((!tracked || !samePublication(tracked, runtime)) && remoteExists) {
 		const remoteHash = await hashResource(type, destination);
@@ -268,6 +269,7 @@ export async function removeResourceWithRuntime(
 	}
 	const rel = registryResourceRelativePath(type, name, runtime);
 	const paths = type === "agent" ? await agentGitPaths(executor, runtime, name) : [rel];
+	await assertSafeResource(type, target);
 	await fs.rm(target, { recursive: type === "skill", force: false });
 	if (type === "agent") await fs.rm(agentCompanion(target), { recursive: true, force: true });
 	await runGit(executor, runtime.libraryDir, ["add", "-A", "--", ...paths]);
@@ -344,6 +346,7 @@ export async function uninstallResource(
 		);
 		if (!confirmed) throw new Error(`Local ${type} "${name}" uninstall cancelled.`);
 	}
+	await assertSafeResource(type, target);
 	await fs.rm(target, { recursive: type === "skill", force: false });
 	if (type === "agent") await fs.rm(agentCompanion(target), { recursive: true, force: true });
 	await clearResourceProvenance(ctx, type, name);

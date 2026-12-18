@@ -22,7 +22,7 @@ import { registryLibraryDir } from "./library/location.js";
 import { PROJECT_AGENTS_DIR, PROJECT_DIR, PROJECT_SKILLS_DIR, SKILL_FILE, type LinkEntry, type LinkMove, type LinkPathState, type LinkTransaction, type Provenance, type PublicationScope, type ResourceType } from "./model.js";
 import { projectResourcePath, registryResourceRelativePath, resourceKey, validateName, type PublicationLocation } from "./paths.js";
 import { readProvenance, withProjectManifestLock, writeLinkManifest } from "./provenance.js";
-import { agentCompanion, copyTree, hasCanonicalResourceFiles, hashResource } from "./resource-files.js";
+import { assertSafeResource, agentCompanion, copyTree, hasCanonicalResourceFiles, hashResource } from "./resource-files.js";
 
 export type { LinkPathState };
 
@@ -328,6 +328,7 @@ export async function linkResource(
 	const absolute = join(libraryDir, ...target.split("/"));
 	if (!await realPathBelow(libraryDir, absolute)) throw new Error(`${type} "${name}" is not published in the library.`);
 	if (type === "skill" && !await realPathBelow(libraryDir, join(absolute, SKILL_FILE))) throw new Error(`Library skill "${name}" is missing ${SKILL_FILE}.`);
+	await assertSafeResource(type, absolute);
 	const companionStat = type === "agent" ? await lstat(agentCompanion(absolute)) : undefined;
 	if (companionStat?.isSymbolicLink()) throw new Error(`Library agent "${name}" companion must be a regular directory.`);
 	const companion = Boolean(companionStat?.isDirectory() && await hasCanonicalResourceFiles(agentCompanion(absolute)));
@@ -361,6 +362,7 @@ export async function linkResource(
 		if (blocked >= 0) throw new Error(`Cannot link ${type} "${name}": ${relative(ctx.cwd, links[blocked]!.path)} is ${states[blocked]}. It was not overwritten.`);
 		if (recorded && !sameLink(recorded, entry)) throw new Error(`${type} "${name}" already has a different link record; unlink it first.`);
 		const staged = states.includes("replaced");
+		if (staged) await assertSafeResource(type, links[0]!.path);
 		if (staged && await hashResource(type, links[0]!.path) !== await hashResource(type, absolute)) {
 			throw new Error(`Cannot link ${type} "${name}": the project copy differs from the library. It was not replaced.`);
 		}

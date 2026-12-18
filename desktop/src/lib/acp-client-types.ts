@@ -34,7 +34,8 @@ export interface AcpTransport {
 
 export interface AcpClientHandlers {
 	readonly onSessionUpdate: (notification: SessionNotification) => void;
-	readonly onSessionCatalogChanged?: (cwd: string) => void;
+	readonly onRegistryChanged?: (generation: number, skills: boolean) => void;
+  onSessionCatalogChanged?: (cwd: string) => void;
   /** A newer usage snapshot for `source` is available; `cwd` only for project-scoped sources. */
   readonly onUsageStatsChanged?: (notification: UsageStatsChangedNotification) => void;
   readonly onSessionState?: (notification: SessionStateNotification) => void;

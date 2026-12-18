@@ -10,7 +10,7 @@ import type { RegistryRuntime, ResourceType } from "./model.js";
 import { pathExists, registryResourcePath, registryResourceRelativePath, resourceKey, validateName } from "./paths.js";
 import { assertOtherProjectsAbsent, samePublication, selectPublicationRuntime } from "./publication-location.js";
 import { readProvenance, recordProvenance } from "./provenance.js";
-import { agentCompanion, agentCompanionStat, hashResource } from "./resource-files.js";
+import { assertSafeResource, agentCompanion, agentCompanionStat, hashResource } from "./resource-files.js";
 import { linkLocationOf, planLinkMoves, withLinkMoves } from "./links.js";
 
 async function assertDestinationAbsent(runtime: RegistryRuntime, type: ResourceType, name: string): Promise<void> {
@@ -36,6 +36,7 @@ export async function togglePublicationScope(executor: RegistryExecutor, ctx: Re
 		await assertOtherProjectsAbsent(destinationRuntime, type, name);
 	}
 	const destination = registryResourcePath(sourceRuntime.libraryDir, type, name, destinationRuntime);
+	await assertSafeResource(type, source);
 	await hashResource(type, source); // Reject symlinked definitions/assets/companions before moving.
 	const sourceRevision = await resourceRevision(executor, sourceRuntime, type, name);
 	const companion = type === "agent" && await agentCompanionStat(source);

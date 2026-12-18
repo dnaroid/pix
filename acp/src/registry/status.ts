@@ -27,8 +27,9 @@ async function withAgentModels(cwd: string, statuses: RegistryStatus[], items: R
 	}));
 }
 
-export async function collectStatuses(executor: RegistryExecutor, project: ProjectContext, runtime: RegistryRuntime): Promise<RegistryStatus[]> {
-	const projectKey = await resolvePublicationProjectKey(executor, project);
+export async function collectStatuses(executor: RegistryExecutor, project: ProjectContext, runtime: RegistryRuntime,
+	preview?: { projectKey: string | undefined; hashes: Map<string, string> }): Promise<RegistryStatus[]> {
+	const projectKey = preview ? preview.projectKey : await resolvePublicationProjectKey(executor, project);
 	runtime = { ...runtime, ...(projectKey ? { projectKey } : {}) };
 	const [remoteResources, { entries: localResources, linkIssues }, provenance] = await Promise.all([
 		scanRegistry(runtime),
@@ -81,17 +82,18 @@ export async function collectStatuses(executor: RegistryExecutor, project: Proje
 
 		const [localHash, remoteRevision] = await Promise.all([
 			hashResource(type, local.path),
-			resourceRevision(executor, resourceRuntime, type, name),
+			preview ? undefined : resourceRevision(executor, resourceRuntime, type, name),
 		]);
 		const localChanged = localHash !== tracked.hash;
 		let remoteChanged = remoteRevision !== tracked.revision;
 		let converged = false;
-		if (remoteChanged) {
+		if (preview || remoteChanged) {
 			// A path revision also moves on content-neutral commits (scope moves in
 			// another project). Only changed published bytes are a registry change.
 			const remoteHash = await hashResource(type, remote.path);
 			remoteChanged = remoteHash !== tracked.hash;
 			converged = remoteHash === localHash;
+			preview?.hashes.set(key, localHash);
 		}
 		const kind: RegistryStatusKind = converged
 			? "up-to-date"

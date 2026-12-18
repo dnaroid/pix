@@ -17,6 +17,7 @@ export type ConnectionStatus = "starting" | "ready" | "error" | "stopped";
 type ConnectionStoreOptions = {
   workspace: () => string;
   onSessionUpdate: (notification: SessionNotification) => void;
+  onRegistryChanged?: (generation: number, skills: boolean) => void;
   onSessionCatalogChanged?: (cwd: string) => void;
   onSessionState: (notification: SessionStateNotification) => void;
   onOpenActivity?: (sessionId: string) => string;
@@ -94,6 +95,7 @@ export function createConnectionStore(options: ConnectionStoreOptions) {
       onSessionUpdate: (notification) => {
         if (client === next) options.onSessionUpdate(notification);
       },
+      onRegistryChanged: (generation, skills) => { if (client === next) options.onRegistryChanged?.(generation, skills); },
       onSessionCatalogChanged: (cwd) => {
         if (client === next && cwd === options.workspace()) options.onSessionCatalogChanged?.(cwd);
       },

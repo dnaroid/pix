@@ -48,7 +48,13 @@ export interface RegistryHistory {
   preview?: { revision: string; diff: string };
 }
 
+export type RegistryBatchItem = import("../../../acp/src/acp/registry-batch-contract").BatchItem;
+
 export interface RegistrySnapshot {
+  migration?: string;
+  generation?: string;
+  linksEnabled?: boolean;
+  batch?: { id: string; error?: string }[];
   readonly history?: RegistryHistory;
   readonly librarySync?: string;
   readonly version: 1;
@@ -95,6 +101,9 @@ export type RegistryDiffState =
   | { readonly phase: "error"; readonly target: RegistryDiffTarget; readonly error: string };
 
 export type RegistryActionRequest =
+  | { action: "migration-preview"; projects: string[] }
+  | { action: "batch"; generation: string; items: RegistryBatchItem[] }
+  | { action: "snapshot" }
   | { action: "history"; type: "skill" | "agent"; name: string; revision?: string; generation?: string }
   | { action: "restore"; type: "skill" | "agent"; name: string; revision: string; generation: string }
   | { readonly action: "set-agent-model"; readonly type: "agent"; readonly name: string; readonly model: string }
@@ -427,6 +436,9 @@ export function parseRegistrySnapshot(value: unknown): RegistrySnapshot | undefi
   if (value.error !== undefined && typeof value.error !== "string") return undefined;
 
   if (value.history !== undefined && !validHistory(value.history)) return undefined;
+  if (value.migration !== undefined && typeof value.migration !== "string") return undefined;
+  if (value.batch !== undefined && (!Array.isArray(value.batch) || !value.batch.every(r => isRecord(r)
+    && typeof r.id === "string" && (r.error === undefined || typeof r.error === "string")))) return undefined;
   const items: RegistryItem[] = [];
   for (const candidate of value.items) {
     const item = parseRegistryItem(candidate);
@@ -436,6 +448,10 @@ export function parseRegistrySnapshot(value: unknown): RegistrySnapshot | undefi
   return {
     version: 1,
     configured: value.configured,
+    ...(typeof value.generation === "string" ? { generation: value.generation } : {}),
+    ...(typeof value.linksEnabled === "boolean" ? { linksEnabled: value.linksEnabled } : {}),
+    ...(typeof value.migration === "string" ? { migration: value.migration } : {}),
+    ...(Array.isArray(value.batch) ? { batch: value.batch } : {}),
     ...(value.history ? { history: value.history } : {}),
     ...(typeof value.librarySync === "string" ? { librarySync: value.librarySync } : {}),
     ...(typeof value.remote === "string" ? { remote: value.remote } : {}),

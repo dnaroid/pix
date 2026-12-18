@@ -601,6 +601,9 @@ export class AcpClient {
       if (typeof params.sessionId === "string") {
         for (const listener of this.promptUpdates.get(params.sessionId) ?? []) listener();
       }
+    } else if (method === "pix/registry/changed" && isRecord(params)) {
+      if (typeof params.generation === "number" && Number.isSafeInteger(params.generation) && typeof params.skills === "boolean")
+        this.handlers.onRegistryChanged?.(params.generation, params.skills);
     } else if (method === PIX_SESSION_CATALOG_CHANGED_METHOD && isRecord(params)) {
       if (typeof params.cwd === "string" && params.cwd.length > 0) {
         this.handlers.onSessionCatalogChanged?.(params.cwd);

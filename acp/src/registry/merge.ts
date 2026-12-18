@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { RegistryExecutor } from "./context.js";
+import { assertSafeRevision } from "./library/safety.js";
 import { runGit } from "./git.js";
 import { MAX_FILE_BYTES, MAX_RENDER_FILE_BYTES, MAX_RENDER_LINES, collectFilePaths, type RegistryDiffFile } from "./diff.js";
 
@@ -68,6 +69,7 @@ export async function materializeRevision(
 		|| (await runGit(executor, libraryDir, ["cat-file", "-e", `${revision}^{commit}`], { allowFailure: true })).code !== 0) {
 		throw new Error(`Baseline revision ${revision.slice(0, 8)} is not in the registry history, so a merge base cannot be reconstructed. Review Compare and choose Mark as merged if the local copy already includes the registry changes.`);
 	}
+	await assertSafeRevision(executor, libraryDir, revision, paths);
 	await fs.mkdir(destination, { recursive: true });
 	const listed = (await runGit(executor, libraryDir, ["ls-tree", "--name-only", revision, "--", ...paths])).stdout
 		.split("\n").map((line) => line.trim()).filter(Boolean);

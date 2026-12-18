@@ -5,11 +5,14 @@ import { acpFileLogger } from "../../logging.js";
 import type { RegistryExecutor } from "../context.js";
 import { runGit } from "../git.js";
 import { REGISTRY_GIT_NETWORK_TIMEOUT_MS } from "../lock-timing.js";
-import { canonicalRegistryEntryName, type RegistryRuntime } from "../model.js";
+import { pushLibrary } from "./safety.js";
+import { ProtectedFileError, protectedName } from "../protected-files.js";
+import { canonicalLibraryPath, type RegistryRuntime } from "../model.js";
 import { pathExists } from "../paths.js";
 import { readLinkedProjects } from "../link-index.js";
 import { readProvenance } from "../provenance.js";
 import { legacyRegistryCacheDir, registryBackupsDir } from "./location.js";
+import { recoverPublishStaging } from "./publish-staging.js";
 import { recoverInterruptedRestore } from "./restore-journal.js";
 
 /** Library position relative to `origin/<branch>` after the last open. */
@@ -67,7 +70,8 @@ export async function dirtyLibraryPaths(executor: RegistryExecutor, dir: string)
 		// A staged rename/copy carries its source path as the next token.
 		if (token[0] === "R" || token[0] === "C") index += 1;
 		const path = token.slice(3);
-		if (path.split("/").every(canonicalRegistryEntryName)) paths.push(path);
+		if (canonicalLibraryPath(path)) paths.push(path);
+		else if (path.split("/").some(protectedName)) warn("registry:protected-path-skipped", {});
 	}
 	return paths;
 }
@@ -195,6 +199,7 @@ export async function openRegistryLibrary(
 	await runGit(executor, dir, ["config", "core.autocrlf", "false"]);
 	// Before anything reads dirty paths: a half-applied restore is never an edit to commit.
 	await recoverInterruptedRestore(executor, dir);
+	await recoverPublishStaging(dir);
 
 	const key = `${dir}\0${runtime.remote}\0${runtime.branch}`;
 	let offline = false;
@@ -212,12 +217,13 @@ export async function openRegistryLibrary(
 	// Commits left unpushed by an earlier failure or crash are backed up on the next explicit sync.
 	if (options.fetch && !offline && state.ahead > 0 && state.behind === 0) {
 		try {
-			await runGit(executor, dir, ["push", "-u", "origin", runtime.branch], { timeout: REGISTRY_GIT_NETWORK_TIMEOUT_MS });
+			await pushLibrary(executor, runtime);
 			const pushed = { ...state, ahead: 0 };
 			states.set(dir, pushed);
 			return pushed;
 		} catch (error) {
 			warn("registry:library-push-failed", { remote: runtime.remote, ahead: state.ahead, error: error instanceof Error ? error.message : String(error) });
+			if (error instanceof ProtectedFileError) throw error;
 		}
 	}
 	return state;

@@ -157,6 +157,7 @@
 
   const connection = createDesktopConnectionServices({
     workspace: () => workspace,
+    onRegistryChanged: (generation, skills) => projectServices.registry.libraryChanged(generation, skills),
     onSessionCatalogChanged: (cwd) => sessionServices.catalog.nativeCatalogChanged(cwd),
     sessionCoordinator: () => sessionCoordinator,
     promptRuntime: () => promptRuntime,
@@ -422,6 +423,8 @@
     void projectServices.loadDocuments(target);
     projectServices.registry.refresh({ background: true });
   }
+
+  $effect(() => projectServices.registry.refreshInvalidated());
   const projectTasks = projectServices.tasks;
   const tasksSaving = $derived(projectTasks.saving);
 

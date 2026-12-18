@@ -1,17 +1,16 @@
 import type { RegistryExecutor } from "../context.js";
 import { runGit } from "../git.js";
-import { REGISTRY_GIT_NETWORK_TIMEOUT_MS } from "../lock-timing.js";
+import { assertSafeCommit, pushLibrary } from "./safety.js";
+import { ProtectedFileError } from "../protected-files.js";
 import type { RegistryRuntime } from "../model.js";
 import { libraryState } from "./open.js";
+
+export { pushLibrary };
 
 /** Stage exact pathspecs; true when any of them differs from HEAD. */
 export async function stageLibraryPaths(executor: RegistryExecutor, runtime: RegistryRuntime, paths: readonly string[], options: { all?: boolean } = {}): Promise<boolean> {
 	await runGit(executor, runtime.libraryDir, ["add", ...(options.all === false ? [] : ["-A"]), "--", ...paths]);
 	return Boolean((await runGit(executor, runtime.libraryDir, ["status", "--porcelain", "--", ...paths])).stdout.trim());
-}
-
-export async function pushLibrary(executor: RegistryExecutor, runtime: RegistryRuntime): Promise<void> {
-	await runGit(executor, runtime.libraryDir, ["push", "-u", "origin", runtime.branch], { timeout: REGISTRY_GIT_NETWORK_TIMEOUT_MS });
 }
 
 /**
@@ -26,11 +25,13 @@ export async function commitLibraryPaths(
 	if (libraryState(runtime.libraryDir)?.diverged) {
 		throw new Error("The Registry library and its remote have diverged; nothing was published. Resolve the divergence before publishing.");
 	}
+	await assertSafeCommit(executor, runtime.libraryDir, paths);
 	await runGit(executor, runtime.libraryDir, ["commit", "-m", message, "--", ...paths]);
 	// An intermediate commit (restore checkpoint) is pushed together with the final one.
 	if (options.push !== false) {
 		try { await pushLibrary(executor, runtime); }
 		catch (error) {
+			if (error instanceof ProtectedFileError) throw error;
 			throw new Error(`The change was committed to the Registry library, but pushing it to the remote failed; the next sync retries it. ${error instanceof Error ? error.message : String(error)}`);
 		}
 	}

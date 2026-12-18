@@ -214,6 +214,24 @@ status: active
   and timers and kills only fetch/push/clone. It then waits for local commit
   steps to finish before releasing the lock. Failures are logged as
   `registry:library-sync-failed` / `registry:library-watch-failed`.
+- Protected filenames are never committed. Library dirty detection skips them
+  (`registry:protected-path-skipped`); any write path, whole-tree replacement or
+  link that would include one is refused. The name check
+  (`acp/src/registry/protected-files.ts`, `protectedName`) applies to every path
+  segment and matches `.env` and `.env.*` (except `example.env`, `sample.env`,
+  `template.env`), `.token`, `.pem`, `.key`, `.p12`, `.pfx`, `.local.json[c]`,
+  `.local.y[a]ml`, `id_rsa`, `id_ed25519`, `id_ecdsa`, `.npmrc`, `.netrc`,
+  `.git-credentials`, and names ending in `token(s)`, `credential(s)`,
+  `secret(s)`, `api-key`/`api_key`, or `private-key`/`private_key` (after `.`,
+  `_` or `-`), optionally followed by `.json[c]`, `.y[a]ml`, `.txt` or `.toml`.
+  Checks: `assertSafeCommit` reads the staged diff and, for pathspec commits,
+  unstaged edits too; `assertSafeTree` walks hidden and ignored directories
+  before a whole-tree replacement or link; `pushLibrary` scans every commit in
+  the outgoing range (`<remote branch>..<branch head>`, or the full history when
+  the remote branch is missing), so a credential added in one commit and removed
+  in a later one still blocks the push. A refusal raises
+  `ProtectedFileError` ("Registry blocked a possible credential file…");
+  `LibrarySync` does not retry it with backoff.
 - Every Desktop Registry action, diff and post-action snapshot is serialized
   across ACP processes by a `proper-lockfile` lock at `~/.pi/registry.lock`,
   as well as a process-local queue. Remote/branch changes retire the library
@@ -235,6 +253,35 @@ status: active
   applying the restore, and refuses it as stale if
   the `generation` (hash of remote, branch, paths and latest path commit) changed.
   The catalog shows library sync state from the snapshot (`librarySync`).
+- Desktop catalog **batch** (`pix/registry/action` `batch` with `generation` and
+  `items`) carries 1–100 items of one homogeneous action: `link`, `unlink`,
+  `publish` (local-only project resource → Project scope) or `restore`
+  (reviewed revision). The selection is bound to the snapshot `generation`; a
+  stale or invalidated snapshot rejects it. Preflight failure of any item rejects
+  the whole batch before any write (`Skipped: another selection failed
+  preflight.` on the other items). After preflight, `link`/`unlink` create no
+  library commit. `publish` and `restore` create exactly one library commit for
+  the batch, then push. Restore applies only to clean publication paths and
+  still requires the confirmation step. Project-side failures after preflight are
+  reported per item (`Published; project update failed: …`, or
+  `Committed locally; …` when a later step fails). Desktop shows per-item results
+  under **Batch results**. After a batch with a successful skill `link` or
+  `unlink`, Desktop shows a notice to run `/reload`; it does not reload skills.
+- Desktop catalog **Copy migration** is a disclosure with **Preview migration**.
+  It sends `pix/registry/action` `migration-preview` with `projects`: the open
+  workspace plus Desktop's recent projects. ACP rejects more than 100 entries or
+  any non-absolute path. Per-project failures (missing `.pi`, different library,
+  pending link transaction) are listed as `Skipped` and do not stop the report.
+  The request requires an open, configured library matching the project's remote
+  and branch, with no restore journal. The report (`migration` text) groups
+  copies by `scope · resource` and gives each copy's hash, project and kind with
+  a recommendation. It is read-only: it does not open or sync the library,
+  recover transactions, create project keys, refresh the catalog or apply any
+  recommendation.
+  The last preview is kept in the catalog snapshot through project sync, session
+  updates and catalog refresh while the workspace and library binding (`remote`,
+  `branch`, `projectKey`) stay the same. A binding change clears it. It is not
+  live: rerun **Preview migration** to check for changes.
 - `pix/registry/diff`
   takes `mode: compare|merge` and `type: "project"` with `artifact`; its file
   entries may carry `conflict: true`.

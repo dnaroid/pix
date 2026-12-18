@@ -30,6 +30,7 @@ type WorkspaceSessionStartupBridge = {
 
 type DesktopConnectionServicesOptions = {
   workspace: () => string;
+  onRegistryChanged?: (generation: number, skills: boolean) => void;
   onSessionCatalogChanged?: (cwd: string) => void;
   sessionCoordinator: () => SessionCoordinatorBridge;
   promptRuntime: () => PromptRuntimeBridge;
@@ -44,6 +45,7 @@ type DesktopConnectionServicesOptions = {
 export function createDesktopConnectionServices(options: DesktopConnectionServicesOptions) {
   return createConnectionStore({
     workspace: options.workspace,
+    onRegistryChanged: options.onRegistryChanged,
     onSessionCatalogChanged: options.onSessionCatalogChanged,
     onSessionUpdate: (notification) => options.sessionCoordinator().handleUpdate(notification),
     onSessionState: (notification) => {

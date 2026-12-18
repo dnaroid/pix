@@ -532,6 +532,7 @@ export type DesktopRegistryProjectArtifact = "tasks" | "plans" | "workspace";
 export type DesktopRegistryProjectScope = DesktopRegistryProjectArtifact | "project";
 
 export type DesktopRegistryActionRequest = { readonly cwd: string } & (
+	| { action: "migration-preview"; projects: string[] }
 	| RegistryBatch | { action: "snapshot" }
 	| { readonly action: "set-agent-model"; readonly type: "agent"; readonly name: string; readonly model: string }
 	| { readonly action: "reset-agent-model"; readonly type: "agent"; readonly name: string }
@@ -933,6 +934,13 @@ export function parseDesktopRegistryActionRequest(value: unknown): DesktopRegist
 	}
 	const workspace = { cwd: value.cwd };
 	if (value.action === "snapshot") return { ...workspace, action: "snapshot" };
+	if (value.action === "migration-preview") {
+		if (!Array.isArray(value.projects) || value.projects.length > 100 || !value.projects.every(p =>
+			typeof p === "string" && p.startsWith("/") && p.length <= 32768 && !p.includes("\0"))) {
+			throw new RequestError(ERROR_INVALID_PARAMS, "invalid migration projects");
+		}
+		return { ...workspace, action: "migration-preview", projects: value.projects };
+	}
 	if (value.action === "batch") {
 		if (!validBatch(value)) throw new RequestError(ERROR_INVALID_PARAMS, "invalid registry batch");
 		const batch = value as RegistryBatch;

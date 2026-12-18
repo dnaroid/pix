@@ -1,3 +1,4 @@
+import { buildRecentProjects } from "../lib/recent-projects";
 import type { AcpClient } from "../lib/acp-client";
 import {
   registryDiffAvailable,
@@ -53,6 +54,14 @@ export function createRegistryStore(options: RegistryStoreOptions) {
     dirtyScopes: [],
   });
 
+  // The last dry run belongs to this workspace and library, not a catalog generation.
+  function updateCatalog(next: RegistrySnapshot): void {
+    snapshot = snapshot?.migration && next.configured && next.remote === snapshot.remote
+      && next.branch === snapshot.branch && next.projectKey === snapshot.projectKey
+      ? { ...next, migration: snapshot.migration }
+      : next;
+  }
+
   const backgroundSync = new RegistryBackgroundSyncCoordinator({
     canSync: () => Boolean(
       snapshot?.configured
@@ -73,7 +82,7 @@ export function createRegistryStore(options: RegistryStoreOptions) {
         && options.workspace() === workspace
         && options.client() === requestClient
       ) {
-        snapshot = next;
+        updateCatalog(next);
         if (next.error) throw new Error(next.error);
       }
     },
@@ -133,7 +142,7 @@ export function createRegistryStore(options: RegistryStoreOptions) {
     if (!next) return false;
     const sourceWorkspace = options.sessionWorkspace(notification.sessionId);
     if (sourceWorkspace && sourceWorkspace !== options.workspace()) return true;
-    snapshot = next;
+    updateCatalog(next);
     seedProjectSync();
     return true;
   }
@@ -157,6 +166,28 @@ export function createRegistryStore(options: RegistryStoreOptions) {
     release?.();
   }
 
+  let lastEvent = 0;
+  let eventClient: ReturnType<typeof options.client>;
+  let invalidated = $state(false);
+
+  function libraryChanged(generation: number, skills: boolean) {
+    const client = options.client();
+    if (!client || (client === eventClient && generation <= lastEvent)) return;
+    eventClient = client;
+    lastEvent = generation;
+    invalidated = true;
+    toasts.info({ source: "Registry", key: skills ? "registry-skills" : "registry-library",
+      message: skills ? "Skill library changed. Run /reload to refresh skills." : "Registry library changed." });
+    refreshInvalidated();
+  }
+
+  function refreshInvalidated() {
+    if (!invalidated || !options.client() || !options.workspace() || options.operationRunning()
+      || actionId || storage.batchCleaning || syncInFlight()) return;
+    invalidated = false;
+    void runAction({ action: "snapshot" }, "snapshot", { background: true });
+  }
+
   function publicationTarget(request: RegistryActionRequest): string {
     const item = "name" in request
       ? snapshot?.items.find((item) => item.type === request.type && item.name === request.name)
@@ -166,6 +197,7 @@ export function createRegistryStore(options: RegistryStoreOptions) {
   }
 
   function queuedActionAvailable(request: RegistryActionRequest): boolean {
+    if (request.action === "batch") return !invalidated && snapshot?.generation === request.generation;
     if (request.action === "merge-project" || request.action === "mark-merged-project") {
       const intent = request.action === "merge-project" ? "merge" : "mark-merged";
       return Boolean(snapshot?.items.some((item) => item.type === "project" && item.artifact === request.scope && item.actions.includes(intent)));
@@ -220,9 +252,21 @@ export function createRegistryStore(options: RegistryStoreOptions) {
           throw new Error("Registry changed while waiting. Review the resource and choose the action again.");
         }
       }
+      if (request.action === "migration-preview") {
+        const projects = buildRecentProjects(options.knownProjects?.() ?? [], workspace);
+        const preview = await requestClient.registryAction(workspace, { action: request.action, projects });
+        if (!current() || !snapshot) return;
+        if (!preview.migration) throw new Error(preview.error ?? "Missing Registry migration report.");
+        snapshot = { ...snapshot, migration: preview.migration };
+        return;
+      }
       const next = await requestClient.registryAction(workspace, request);
       if (!current()) return;
-      snapshot = next;
+      updateCatalog(request.action === "snapshot" && snapshot?.batch ? { ...next, batch: snapshot.batch } : next);
+      if (request.action === "batch" && request.items.some((i, index) => i.type === "skill"
+        && ["link", "unlink"].includes(i.action) && next.batch?.[index] && !next.batch[index].error)) {
+        toasts.info({ source: "Registry", key: "registry-skills", message: "Project skills changed. Run /reload to refresh skills." });
+      }
       if (request.action === "push-project-resources") {
         const error = next.error ?? next.projectIssue;
         if (error) options.reportError(new Error(error));
@@ -355,6 +399,9 @@ export function createRegistryStore(options: RegistryStoreOptions) {
     release?.();
     waitingForSync = false;
     diffGeneration += 1;
+    invalidated = false;
+    eventClient = null;
+    lastEvent = 0;
     snapshot = undefined;
     actionId = null;
     diff = undefined;
@@ -367,6 +414,8 @@ export function createRegistryStore(options: RegistryStoreOptions) {
   }
 
   return {
+    libraryChanged,
+    refreshInvalidated,
     get snapshot() { return snapshot; },
     get projectInitialized() { return storage.initialized; },
     get projectPiSizeBytes() { return storage.sizeBytes; },

@@ -1,8 +1,10 @@
 import { type FSWatcher, watch } from "node:fs";
 import { acpFileLogger } from "../../logging.js";
 import type { RegistryExecutor } from "../context.js";
+import { assertSafeCommit } from "./safety.js";
+import { ProtectedFileError } from "../protected-files.js";
 import { runGit } from "../git.js";
-import { canonicalRegistryEntryName, PROJECT_PLANS_DIR, PROJECT_TASK_ATTACHMENTS_DIR, PROJECT_TASKS_FILE, PROJECT_WORKSPACE_FILE, REGISTRY_PROJECTS_DIR, type RegistryRuntime } from "../model.js";
+import { canonicalLibraryPath, PROJECT_PLANS_DIR, PROJECT_TASK_ATTACHMENTS_DIR, PROJECT_TASKS_FILE, PROJECT_WORKSPACE_FILE, REGISTRY_PROJECTS_DIR, type RegistryRuntime } from "../model.js";
 import { registryLibraryDir } from "./location.js";
 import { withRegistryLibrary } from "./lock.js";
 import { dirtyLibraryPaths, libraryBinding, type LibrarySyncState, openRegistryLibrary } from "./open.js";
@@ -68,6 +70,11 @@ export class LibrarySync {
 	private rerun = false;
 	private started = false;
 	private disposed = false;
+	onChange?: (generation: number, skills: boolean) => void;
+	private generation = 0;
+	private changedSkills = false;
+	private changeTimer?: ReturnType<typeof setTimeout>;
+
 	private watcher: FSWatcher | undefined;
 	private watchedDir: string | undefined;
 	private lastState: LibrarySyncState | undefined;
@@ -123,6 +130,8 @@ export class LibrarySync {
 
 	async dispose(): Promise<void> {
 		this.disposed = true;
+		clearTimeout(this.changeTimer);
+		delete this.onChange;
 		clearTimeout(this.debounce);
 		clearTimeout(this.retry);
 		this.debounce = this.retry = undefined;
@@ -155,7 +164,7 @@ export class LibrarySync {
 			}, this.shutdown.signal);
 		} catch (error) {
 			if (this.disposed) return;
-			retry = true;
+			retry = !(error instanceof ProtectedFileError);
 			warn("registry:library-sync-failed", { error: message(error) });
 		}
 		this.ensureWatcher();
@@ -191,6 +200,7 @@ export class LibrarySync {
 			await runGit(this.executor, dir, ["add", "-A", "--", ...paths]);
 			const staged = (await runGit(this.executor, dir, ["diff", "--cached", "--name-only", "-z"])).stdout.split("\0").filter(Boolean);
 			if (staged.length === 0) continue;
+			await assertSafeCommit(this.executor, dir);
 			await runGit(this.executor, dir, ["commit", "-q", "-m", commitSubject(group, staged)]);
 			committed = true;
 		}
@@ -213,7 +223,16 @@ export class LibrarySync {
 		try {
 			const watcher = watch(dir, { recursive: true }, (_event, filename) => {
 				// `.git` internals and generated scratch never start a pass.
-				if (!filename || String(filename).split(/[\\/]/).every(canonicalRegistryEntryName)) this.request();
+				if (!filename || canonicalLibraryPath(String(filename))) {
+					this.request();
+					if (this.disposed || !this.onChange) return;
+					this.changedSkills ||= /^(?:projects\/[^/]+\/)?skills(?:\/|$)/.test(String(filename));
+					if (!this.changeTimer) this.changeTimer = setTimeout(() => {
+						delete this.changeTimer;
+						this.onChange?.(++this.generation, this.changedSkills);
+						this.changedSkills = false;
+					}, 600);
+				}
 			});
 			watcher.on("error", (error) => {
 				warn("registry:library-watch-failed", { error: message(error) });

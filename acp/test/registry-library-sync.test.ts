@@ -8,6 +8,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import type { RegistryExecutor } from "../src/registry/context.js";
 import { registryExecutor } from "../src/registry/executor.js";
 import { openRegistryLibrary } from "../src/registry/library/open.js";
+import { pushLibrary, assertSafeCommit } from "../src/registry/library/safety.js";
 import { LibrarySync } from "../src/registry/library/sync.js";
 import type { RegistryRuntime } from "../src/registry/model.js";
 
@@ -82,6 +83,36 @@ async function waitFor(condition: () => boolean, timeoutMs = 5_000): Promise<voi
 		await new Promise((resolve) => setTimeout(resolve, 20));
 	}
 }
+
+test("a credential added only by a merge is blocked even with log.diffMerges off", async () => {
+	const { remote, rt } = await setup();
+	const before = remoteHead(remote);
+	const dir = rt.libraryDir;
+	git(dir, ["config", "log.diffMerges", "off"]);
+	git(dir, ["checkout", "-b", "side"]);
+	git(dir, ["commit", "--allow-empty", "-m", "side"]);
+	git(dir, ["checkout", "main"]);
+	git(dir, ["merge", "--no-ff", "--no-commit", "side"]);
+	fs.writeFileSync(path.join(dir, "config.env"), "dummy");
+	git(dir, ["add", "config.env"]);
+	git(dir, ["commit", "-m", "merge"]);
+	await assert.rejects(pushLibrary(registryExecutor, rt), /credential/);
+	assert.equal(remoteHead(remote), before);
+});
+
+test("credential changes cannot be committed or pushed even after a later deletion", async () => {
+	const { remote, rt } = await setup();
+	const before = remoteHead(remote);
+	const file = "clickup.token";
+	fs.writeFileSync(path.join(rt.libraryDir, file), "dummy");
+	git(rt.libraryDir, ["add", file]);
+	await assert.rejects(assertSafeCommit(registryExecutor, rt.libraryDir), /credential/);
+	git(rt.libraryDir, ["commit", "-m", "unsafe"]);
+	git(rt.libraryDir, ["rm", file]);
+	git(rt.libraryDir, ["commit", "-m", "removed"]);
+	await assert.rejects(pushLibrary(registryExecutor, rt), /credential/);
+	assert.equal(remoteHead(remote), before);
+});
 
 test("direct edits are committed and pushed; project state is committed separately", async () => {
 	const { remote, rt } = await setup();
@@ -189,8 +220,12 @@ test("the watcher starts a pass for a direct edit", { timeout: 15_000 }, async (
 	s.start();
 	await waitFor(() => s.state !== undefined);
 	await new Promise((resolve) => setTimeout(resolve, 100));
+	const events: number[] = [];
+	s.onChange = (generation, skills) => { if (skills) events.push(generation); };
 	fs.writeFileSync(path.join(rt.libraryDir, "skills/demo/SKILL.md"), "watched\n");
 	await waitFor(() => { try { return git(root, ["--git-dir", remote, "show", "main:skills/demo/SKILL.md"]) === "watched"; } catch { return false; } }, 10_000);
+	await waitFor(() => events.length > 0, 3000);
+	assert.ok(events[0]! > 0);
 });
 
 test("two ACP processes syncing the same library serialize through the library lock", { timeout: 60_000 }, async () => {

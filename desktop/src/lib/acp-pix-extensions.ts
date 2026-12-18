@@ -755,6 +755,7 @@ export function registryActionTimeoutMs(action: RegistryActionRequest): number |
     case "configure":
     case "project-key":
     case "tags":
+    case "batch": // A reviewed publish/restore can wait for user confirmation.
       return null;
     case "refresh":
       return REGISTRY_REFRESH_TIMEOUT_MS;

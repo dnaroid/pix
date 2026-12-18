@@ -1,13 +1,14 @@
 import { commitLibraryPaths } from "./library/writer.js";
 import { openRegistryLibrary } from "./library/open.js";
 import { RegistryContext, RegistryExecutor, confirmOverwrite, notify } from "./context.js";
-import { PROJECT_PLANS_DIR, PROJECT_TASKS_FILE, PROJECT_WORKSPACE_FILE, ProjectArtifact, ProjectScope, REGISTRY_PROJECTS_DIR } from "./model.js";
+import { PROJECT_PLANS_DIR, PROJECT_TASKS_FILE, PROJECT_WORKSPACE_FILE, ProjectArtifact, ProjectScope } from "./model.js";
 import { loadRuntimeConfig } from "./config.js";
 import { projectArtifactRevision, resolveProjectKey, runGit } from "./git.js";
 import { projectArtifacts } from "./status.js";
 import { clearProjectProvenanceEntries, readProvenance, recordProjectProvenance } from "./provenance.js";
-import { hasTrackableFiles, pathExists, projectArtifactDisplayName, projectArtifactLocalPath, projectArtifactRegistryPath } from "./paths.js";
+import { projectArtifactRelativePaths, hasTrackableFiles, pathExists, projectArtifactDisplayName, projectArtifactLocalPath, projectArtifactRegistryPath } from "./paths.js";
 import { hashProjectArtifactLocal, hashProjectArtifactRemote, replaceLocalTaskBundle, replaceRemoteTaskBundle } from "./task-bundle.js";
+import { assertSafeTree } from "./protected-files.js";
 import { promises as fs } from "node:fs";
 import { replaceLocalPlans, replaceResource } from "./resource-files.js";
 import { localTasksExist } from "./task-database.js";
@@ -94,15 +95,17 @@ export async function pushProjectState(executor: RegistryExecutor, ctx: Registry
 	for (const { artifact, deleteRemote } of targets) {
 		const localPath = projectArtifactLocalPath(ctx.cwd, artifact);
 		const remotePath = projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact);
+		if (deleteRemote) await assertSafeTree(remotePath);
 		if (deleteRemote) await fs.rm(remotePath, { recursive: true, force: true });
 		else if (artifact === "tasks") await replaceRemoteTaskBundle(ctx.cwd, runtime, projectKey, localHashes.get(artifact));
 		else await replaceResource(localPath, remotePath, artifact === "plans" ? "plans" : "resource");
 	}
-	const projectRel = `${REGISTRY_PROJECTS_DIR}/${projectKey}`;
-	await runGit(executor, runtime.libraryDir, ["add", "-A", "--", projectRel]);
-	const changed = (await runGit(executor, runtime.libraryDir, ["status", "--porcelain", "--", projectRel])).stdout.trim();
-	if (changed) {
-		await commitLibraryPaths(executor, runtime, [projectRel], `Sync project state ${projectKey}`);
+	const roots = targets.flatMap(({ artifact }) => projectArtifactRelativePaths(projectKey, artifact));
+	const status = await runGit(executor, runtime.libraryDir, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...roots]);
+	const changed = status.stdout.split("\0").filter(Boolean).map(row => row.slice(3));
+	if (changed.length) {
+		await runGit(executor, runtime.libraryDir, ["add", "-A", "--", ...changed]);
+		await commitLibraryPaths(executor, runtime, changed, `Sync project state ${projectKey}`);
 	}
 
 	const removedArtifacts = [...alreadyAbsent];
@@ -117,7 +120,7 @@ export async function pushProjectState(executor: RegistryExecutor, ctx: Registry
 	}
 	await clearProjectProvenanceEntries(ctx, removedArtifacts);
 	const targetNames = targets.map(({ artifact }) => artifact);
-	if (!silent) notify(ctx, `${changed ? "Pushed" : "Project registry already matches"} ${targetNames.join(" + ")} for ${projectKey}.`);
+	if (!silent) notify(ctx, `${changed.length ? "Pushed" : "Project registry already matches"} ${targetNames.join(" + ")} for ${projectKey}.`);
 }
 
 export async function pullProjectState(executor: RegistryExecutor, ctx: RegistryContext, scope: ProjectScope): Promise<void> {

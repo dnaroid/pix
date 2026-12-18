@@ -1,5 +1,6 @@
 import { commitLibraryPaths } from "./library/writer.js";
 import { openRegistryLibrary } from "./library/open.js";
+import { assertSafeTree } from "./protected-files.js";
 import { promises as fs } from "node:fs";
 import { dirname, join } from "node:path";
 import type { RegistryContext, RegistryExecutor } from "./context.js";
@@ -53,6 +54,7 @@ export async function migrateProjectKey(executor: RegistryExecutor, ctx: Registr
 	if (previous === target) throw new Error("Project state already uses the Git origin key.");
 
 	const oldDir = join(runtime.libraryDir, REGISTRY_PROJECTS_DIR, previous);
+	await assertSafeTree(oldDir);
 	const newDir = join(runtime.libraryDir, REGISTRY_PROJECTS_DIR, target);
 	if (!await pathExists(oldDir)) throw new Error(`Registry has no state under ${previous}.`);
 	if (await pathExists(newDir)) throw new Error(`Registry already has state under ${target}; resolve it before migrating.`);

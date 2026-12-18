@@ -4514,6 +4514,31 @@ fn sidebar_registry_surface_stamp(
     ))
 }
 
+fn sidebar_registry_canonical_child(parent: &Path, plans: bool, name: &str) -> bool {
+    sidebar_registry_canonical_name(name)
+        || (!plans && parent.file_name().is_some_and(|p| p.eq_ignore_ascii_case("vendor"))
+            && (name.eq_ignore_ascii_case("build") || name.eq_ignore_ascii_case("dist")))
+}
+
+fn sidebar_registry_protected(lower: &str) -> bool {
+    if ["example.env", "sample.env", "template.env"].iter()
+        .any(|s| lower == *s || lower.ends_with(&format!(".{s}"))) {
+        return false;
+    }
+    if lower.contains(".env.") || matches!(lower, "id_rsa" | "id_ed25519" | "id_ecdsa")
+        || [".env", ".token", ".pem", ".key", ".p12", ".pfx", ".local.json", ".local.jsonc", ".local.yaml", ".local.yml"]
+            .iter().any(|s| lower.ends_with(s)) {
+        return true;
+    }
+    let stem = match lower.rsplit_once('.') {
+        Some((stem, "json" | "jsonc" | "yaml" | "yml" | "txt" | "toml")) => stem,
+        _ => lower,
+    };
+    ["token", "tokens", "credential", "credentials", "secret", "secrets", "apikey", "api_key",
+        "api-key", "privatekey", "private_key", "private-key"].iter()
+        .any(|s| stem.strip_suffix(s).is_some_and(|p| p.is_empty() || p.ends_with(['.', '-', '_'])))
+}
+
 /// Same canonical Registry payload filter as ACP's canonicalRegistryEntryName.
 /// Scratch output inside plans/skills/agents is not authored Registry state.
 fn sidebar_registry_canonical_name(name: &str) -> bool {
@@ -4521,6 +4546,9 @@ fn sidebar_registry_canonical_name(name: &str) -> bool {
         return false;
     }
     let lower = name.to_ascii_lowercase();
+    if sidebar_registry_protected(&lower) {
+        return false;
+    }
     if [
         "node_modules",
         "__pycache__",
@@ -4741,7 +4769,7 @@ fn sidebar_registry_has_canonical_file(
         fs::read_dir(path).map_err(|error| format!("failed to read {}: {error}", path.display()))?
     {
         let entry = entry.map_err(|error| format!("failed to read {}: {error}", path.display()))?;
-        if !sidebar_registry_canonical_name(&entry.file_name().to_string_lossy()) {
+        if !sidebar_registry_canonical_child(path, plans_only, &entry.file_name().to_string_lossy()) {
             continue;
         }
         *count += 1;
@@ -4996,7 +5024,7 @@ fn sidebar_registry_fingerprint_visit(
         .map_err(|error| format!("failed to read {}: {error}", path.display()))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("failed to read {}: {error}", path.display()))?;
-    entries.retain(|entry| sidebar_registry_canonical_name(&entry.file_name().to_string_lossy()));
+    entries.retain(|entry| sidebar_registry_canonical_child(path, plans_only, &entry.file_name().to_string_lossy()));
     entries.sort_by_key(|entry| entry.file_name().to_string_lossy().into_owned());
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -5095,7 +5123,7 @@ fn sidebar_registry_hash_visit(
         .map_err(|error| format!("failed to read {}: {error}", path.display()))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("failed to read {}: {error}", path.display()))?;
-    entries.retain(|entry| sidebar_registry_canonical_name(&entry.file_name().to_string_lossy()));
+    entries.retain(|entry| sidebar_registry_canonical_child(path, plans_only, &entry.file_name().to_string_lossy()));
     entries.sort_by_key(|entry| entry.file_name().to_string_lossy().into_owned());
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -10088,6 +10116,17 @@ mod tests {
         fs::write(&canonical, "{\"version\":1,\"resources\":{}}").unwrap();
         assert!(!sidebar_registry_provenance_unchanged(&canonical, None, &legacy, before).unwrap());
         fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn sidebar_registry_protects_credentials_and_keeps_vendor_builds() {
+        for name in ["config.env", "clickup.token", "credentials.json", ".env", "private.key"] {
+            assert!(!super::sidebar_registry_canonical_name(name));
+        }
+        assert!(super::sidebar_registry_canonical_name("config.example.env"));
+        let vendor = std::path::Path::new("scripts/vendor");
+        assert!(super::sidebar_registry_canonical_child(vendor, false, "build"));
+        assert!(!super::sidebar_registry_canonical_child(vendor, true, "build"));
     }
 
     #[test]

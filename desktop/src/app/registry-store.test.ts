@@ -220,6 +220,36 @@ function syncFixture(registryAction: ReturnType<typeof vi.fn>) {
   return { store, snapshot, publish, reportError, switchWorkspace: () => { workspace = "/next"; store.reset(); publish(); } };
 }
 
+it("requests a migration dry run without replacing the current catalog", async () => {
+  const action = vi.fn(async () => ({ migration: "Preview", branch: "other", items: [] }));
+  const f = syncFixture(action);
+  await f.store.runAction({ action: "migration-preview", projects: [] }, "migration-preview");
+  expect(action).toHaveBeenCalledWith("/project", { action: "migration-preview", projects: ["/project"] });
+  expect(f.store.snapshot).toMatchObject({ migration: "Preview", branch: "main" });
+  f.switchWorkspace();
+  expect(f.store.snapshot?.migration).toBeUndefined();
+  f.store.reset();
+});
+
+it("keeps the last preview through sync, session updates and catalog refresh, but not a library change", async () => {
+  vi.useFakeTimers();
+  const action = vi.fn().mockResolvedValueOnce({ migration: "Preview" });
+  const f = syncFixture(action);
+  await f.store.runAction({ action: "migration-preview", projects: [] }, "migration-preview");
+  action.mockResolvedValueOnce({ ...f.snapshot, checkedAt: "synced" });
+  f.store.scheduleProjectSync("tasks");
+  await vi.advanceTimersByTimeAsync(900);
+  expect(f.store.snapshot).toMatchObject({ checkedAt: "synced", migration: "Preview" });
+  f.publish({ ...f.snapshot, checkedAt: "session" });
+  expect(f.store.snapshot).toMatchObject({ checkedAt: "session", migration: "Preview" });
+  action.mockResolvedValueOnce({ ...f.snapshot, checkedAt: "refreshed" });
+  await f.store.runAction({ action: "refresh" }, "refresh");
+  expect(f.store.snapshot).toMatchObject({ checkedAt: "refreshed", migration: "Preview" });
+  f.publish({ ...f.snapshot, branch: "other" });
+  expect(f.store.snapshot?.migration).toBeUndefined();
+  f.store.reset();
+});
+
 describe("manual bulk project resource sync", () => {
   it.each(["error", "projectIssue"])("serializes one workspace RPC and reports snapshot %s", async (field) => {
     let finish!: (value: unknown) => void;
@@ -233,6 +263,34 @@ describe("manual bulk project resource sync", () => {
     await pending;
     expect(f.reportError).toHaveBeenCalledWith(new Error("push failed"));
     expect(f.store.actionId).toBeNull();
+    f.store.reset();
+  });
+
+  it("drops late batch results when switching projects", async () => {
+    let finish!: (value: unknown) => void;
+    const f = syncFixture(vi.fn(() => new Promise(resolve => { finish = resolve; })));
+    const pending = f.store.runAction({ action: "batch", generation: "old", items: [
+      { type: "skill", name: "demo", action: "link", scope: "global" },
+    ] }, "batch");
+    f.switchWorkspace();
+    finish({ ...f.snapshot, batch: [{ id: "skill:demo" }] });
+    await pending;
+    expect(f.store.snapshot?.batch).toBeUndefined();
+    expect(f.store.actionId).toBeNull();
+    f.store.reset();
+  });
+
+  it("coalesces older library events and drops late offline snapshots", async () => {
+    const call = vi.fn().mockResolvedValue({ version: 1, configured: true, branch: "main", items: [], checkedAt: "changed" });
+    const f = syncFixture(call);
+    f.store.libraryChanged(2, false);
+    await Promise.resolve();
+    f.store.libraryChanged(1, true);
+    expect(call).toHaveBeenCalledExactlyOnceWith("/project", { action: "snapshot" });
+    f.store.libraryChanged(3, true);
+    f.switchWorkspace();
+    await Promise.resolve();
+    expect(f.store.snapshot?.checkedAt).toBe("now");
     f.store.reset();
   });
 

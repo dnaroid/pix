@@ -23,6 +23,23 @@ function put(root: string, relative: string, content: string): string {
 	return filename;
 }
 
+test("vendor distributions are payload, credential files and general builds are not", async () => {
+	const root = fixture();
+	const skill = path.join(root, "skill");
+	put(skill, "vendor/build/three.module.js", "one");
+	put(skill, "vendor/dist/module.js", "dist");
+	put(skill, "config.example.env", "template");
+	const hash = await hashPath(skill);
+	for (const name of ["config.env", "clickup.token", ".env", "nested/private.key", "credentials.json", "build/out.js"]) put(skill, name, "dummy");
+	assert.equal(await hashPath(skill), hash);
+	const dest = path.join(root, "copy");
+	await copyTree(skill, dest);
+	assert.deepEqual(fs.readdirSync(dest).sort(), ["config.example.env", "vendor"]);
+	assert.equal(fs.readFileSync(path.join(dest, "vendor/build/three.module.js"), "utf8"), "one");
+	put(skill, "vendor/build/three.module.js", "two");
+	assert.notEqual(await hashPath(skill), hash);
+});
+
 test("project plans use a Markdown-only allowlist for discovery, hashing, and publication", async () => {
 	const root = fixture();
 	const plans = path.join(root, "plans");

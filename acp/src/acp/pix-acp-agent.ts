@@ -375,6 +375,7 @@ import {
 
 /** Minimal shape of the handler `client` context used for notifications and elicitations. */
 type ClientCaller = {
+	notify(method: "pix/registry/changed", params: { generation: number; skills: boolean }): Promise<void>;
 	notify(method: "session/update", params: SessionNotification): Promise<void>;
 	notify(method: typeof PIX_SESSION_CATALOG_CHANGED_METHOD, params: { cwd: string }): Promise<void>;
 	notify(method: typeof PIX_USAGE_STATS_CHANGED_METHOD, params: UsageStatsChangedNotification): Promise<void>;
@@ -567,7 +568,7 @@ export interface PixAcpAgentOptions {
 	readonly documentTranslator?: DocumentTranslator;
 	readonly fileAnnotator?: FileAnnotator;
 	/** Direct workspace Registry backend (overridable for transport tests). */
-	readonly registryService?: Pick<DesktopRegistryService, "action" | "diff"> & Partial<Pick<DesktopRegistryService, "dispose" | "propagate">>;
+	readonly registryService?: Pick<DesktopRegistryService, "action" | "diff"> & Partial<Pick<DesktopRegistryService, "dispose" | "propagate" | "onLibraryChange">>;
 	/** ACP-owned plan-launch records (overridable for hermetic tests). */
 	readonly planLaunches?: PlanLaunchesStore;
 	/** Shared model-usage query (overridable for deterministic concurrency tests). */
