@@ -97,8 +97,8 @@ mod qa_profile;
 #[cfg(feature = "bundled-runtime")]
 mod release_smoke;
 mod search_index_status;
-mod sidebar_registry_resource_hash;
 mod sidebar_registry_links;
+mod sidebar_registry_resource_hash;
 mod startup_theme;
 mod subagent_retention;
 mod window_geometry;
@@ -4341,9 +4341,10 @@ fn sidebar_registry_indicator_state_inner(
         return Ok(SidebarRegistryIndicatorState::default());
     }
     let mut remaining = MAX_SIDEBAR_REGISTRY_ENTRIES;
-    let link_conflict = provenance.links.iter().any(|(key, link)| {
-        provenance.version != 2 || !link.valid(key, root, home, &mut remaining)
-    });
+    let link_conflict = provenance
+        .links
+        .iter()
+        .any(|(key, link)| provenance.version != 2 || !link.valid(key, root, home, &mut remaining));
     let local_resources = sidebar_registry_local_resources(root)?;
     // Provenance churn must not retain every resource ever observed. Eviction
     // only loses cached work; it does not change the current sample verdict.
@@ -4358,10 +4359,11 @@ fn sidebar_registry_indicator_state_inner(
         }
     }
     let mut hash_budget = MAX_SIDEBAR_REGISTRY_HASH_BYTES;
-    let mut local_changes = link_conflict || configured_before
-        && local_resources
-            .keys()
-            .any(|key| !provenance.resources.contains_key(key));
+    let mut local_changes = link_conflict
+        || configured_before
+            && local_resources
+                .keys()
+                .any(|key| !provenance.resources.contains_key(key));
 
     if !local_changes {
         let mut tracked_resources = provenance.resources.iter().collect::<Vec<_>>();
@@ -4588,27 +4590,62 @@ fn sidebar_registry_surface_stamp(
 
 fn sidebar_registry_canonical_child(parent: &Path, plans: bool, name: &str) -> bool {
     sidebar_registry_canonical_name(name)
-        || (!plans && parent.file_name().is_some_and(|p| p.eq_ignore_ascii_case("vendor"))
+        || (!plans
+            && parent
+                .file_name()
+                .is_some_and(|p| p.eq_ignore_ascii_case("vendor"))
             && (name.eq_ignore_ascii_case("build") || name.eq_ignore_ascii_case("dist")))
 }
 
 fn sidebar_registry_protected(lower: &str) -> bool {
-    if ["example.env", "sample.env", "template.env"].iter()
-        .any(|s| lower == *s || lower.ends_with(&format!(".{s}"))) {
+    if ["example.env", "sample.env", "template.env"]
+        .iter()
+        .any(|s| lower == *s || lower.ends_with(&format!(".{s}")))
+    {
         return false;
     }
-    if lower.contains(".env.") || matches!(lower, "id_rsa" | "id_ed25519" | "id_ecdsa")
-        || [".env", ".token", ".pem", ".key", ".p12", ".pfx", ".local.json", ".local.jsonc", ".local.yaml", ".local.yml"]
-            .iter().any(|s| lower.ends_with(s)) {
+    if lower.contains(".env.")
+        || matches!(lower, "id_rsa" | "id_ed25519" | "id_ecdsa")
+        || [
+            ".env",
+            ".token",
+            ".pem",
+            ".key",
+            ".p12",
+            ".pfx",
+            ".local.json",
+            ".local.jsonc",
+            ".local.yaml",
+            ".local.yml",
+        ]
+        .iter()
+        .any(|s| lower.ends_with(s))
+    {
         return true;
     }
     let stem = match lower.rsplit_once('.') {
         Some((stem, "json" | "jsonc" | "yaml" | "yml" | "txt" | "toml")) => stem,
         _ => lower,
     };
-    ["token", "tokens", "credential", "credentials", "secret", "secrets", "apikey", "api_key",
-        "api-key", "privatekey", "private_key", "private-key"].iter()
-        .any(|s| stem.strip_suffix(s).is_some_and(|p| p.is_empty() || p.ends_with(['.', '-', '_'])))
+    [
+        "token",
+        "tokens",
+        "credential",
+        "credentials",
+        "secret",
+        "secrets",
+        "apikey",
+        "api_key",
+        "api-key",
+        "privatekey",
+        "private_key",
+        "private-key",
+    ]
+    .iter()
+    .any(|s| {
+        stem.strip_suffix(s)
+            .is_some_and(|p| p.is_empty() || p.ends_with(['.', '-', '_']))
+    })
 }
 
 /// Same canonical Registry payload filter as ACP's canonicalRegistryEntryName.
@@ -4689,7 +4726,11 @@ fn sidebar_registry_local_resources(root: &Path) -> Result<HashMap<String, PathB
                 continue;
             }
             let path = entry.path();
-            if path.join("SKILL.md").symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+            if path
+                .join("SKILL.md")
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.is_file())
+            {
                 resources.insert(format!("skill:{name}"), path);
             }
         }
@@ -4841,7 +4882,8 @@ fn sidebar_registry_has_canonical_file(
         fs::read_dir(path).map_err(|error| format!("failed to read {}: {error}", path.display()))?
     {
         let entry = entry.map_err(|error| format!("failed to read {}: {error}", path.display()))?;
-        if !sidebar_registry_canonical_child(path, plans_only, &entry.file_name().to_string_lossy()) {
+        if !sidebar_registry_canonical_child(path, plans_only, &entry.file_name().to_string_lossy())
+        {
             continue;
         }
         *count += 1;
@@ -5096,7 +5138,9 @@ fn sidebar_registry_fingerprint_visit(
         .map_err(|error| format!("failed to read {}: {error}", path.display()))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("failed to read {}: {error}", path.display()))?;
-    entries.retain(|entry| sidebar_registry_canonical_child(path, plans_only, &entry.file_name().to_string_lossy()));
+    entries.retain(|entry| {
+        sidebar_registry_canonical_child(path, plans_only, &entry.file_name().to_string_lossy())
+    });
     entries.sort_by_key(|entry| entry.file_name().to_string_lossy().into_owned());
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -5195,7 +5239,9 @@ fn sidebar_registry_hash_visit(
         .map_err(|error| format!("failed to read {}: {error}", path.display()))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("failed to read {}: {error}", path.display()))?;
-    entries.retain(|entry| sidebar_registry_canonical_child(path, plans_only, &entry.file_name().to_string_lossy()));
+    entries.retain(|entry| {
+        sidebar_registry_canonical_child(path, plans_only, &entry.file_name().to_string_lossy())
+    });
     entries.sort_by_key(|entry| entry.file_name().to_string_lossy().into_owned());
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -9705,7 +9751,10 @@ mod tests {
 
         copy_project_entry_from(&workspace, Path::new("src"), None).expect("copy with link");
         let copied = workspace.join("src copy/nested/secret.txt");
-        assert!(fs::symlink_metadata(&copied).unwrap().file_type().is_symlink());
+        assert!(fs::symlink_metadata(&copied)
+            .unwrap()
+            .file_type()
+            .is_symlink());
         assert_eq!(fs::read_link(&copied).unwrap(), outside.join("secret.txt"));
 
         fs::remove_dir_all(workspace).expect("remove temporary workspace");
@@ -9850,7 +9899,10 @@ mod tests {
         .expect("create symlink");
         let (_, target) = resolve_reveal_target(&workspace, Some(Path::new("secret-link.txt")))
             .expect("reveal follows link");
-        assert_eq!(target, fs::canonicalize(outside.join("secret.txt")).unwrap());
+        assert_eq!(
+            target,
+            fs::canonicalize(outside.join("secret.txt")).unwrap()
+        );
         fs::remove_dir_all(workspace).expect("remove temporary workspace");
         fs::remove_dir_all(outside).expect("remove outside workspace");
     }
@@ -9977,7 +10029,10 @@ mod tests {
         .err()
         .expect("unconfirmed write through a link must fail");
         assert!(error.starts_with(SYMLINK_CONFIRMATION_REQUIRED), "{error}");
-        assert_eq!(fs::read_to_string(outside.join("secret.txt")).unwrap(), "secret\n");
+        assert_eq!(
+            fs::read_to_string(outside.join("secret.txt")).unwrap(),
+            "secret\n"
+        );
         write_project_file_with_expected_from(
             &workspace,
             Path::new("secret-link.txt"),
@@ -9986,7 +10041,10 @@ mod tests {
             true,
         )
         .expect("confirmed write");
-        assert_eq!(fs::read_to_string(outside.join("secret.txt")).unwrap(), "changed\n");
+        assert_eq!(
+            fs::read_to_string(outside.join("secret.txt")).unwrap(),
+            "changed\n"
+        );
         assert!(fs::symlink_metadata(workspace.join("secret-link.txt"))
             .unwrap()
             .file_type()
@@ -10245,13 +10303,23 @@ mod tests {
 
     #[test]
     fn sidebar_registry_protects_credentials_and_keeps_vendor_builds() {
-        for name in ["config.env", "clickup.token", "credentials.json", ".env", "private.key"] {
+        for name in [
+            "config.env",
+            "clickup.token",
+            "credentials.json",
+            ".env",
+            "private.key",
+        ] {
             assert!(!super::sidebar_registry_canonical_name(name));
         }
         assert!(super::sidebar_registry_canonical_name("config.example.env"));
         let vendor = std::path::Path::new("scripts/vendor");
-        assert!(super::sidebar_registry_canonical_child(vendor, false, "build"));
-        assert!(!super::sidebar_registry_canonical_child(vendor, true, "build"));
+        assert!(super::sidebar_registry_canonical_child(
+            vendor, false, "build"
+        ));
+        assert!(!super::sidebar_registry_canonical_child(
+            vendor, true, "build"
+        ));
     }
 
     #[test]

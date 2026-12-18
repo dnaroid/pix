@@ -225,7 +225,10 @@ fn finder_copy_duplicates_symlinks_as_links_and_undoes() {
     assert_eq!(receipt.changes.len(), 3);
     for path in ["link", "folder/link"] {
         let copied = target.0.join(path);
-        assert!(fs::symlink_metadata(&copied).unwrap().file_type().is_symlink());
+        assert!(fs::symlink_metadata(&copied)
+            .unwrap()
+            .file_type()
+            .is_symlink());
         assert_eq!(fs::read_link(&copied).unwrap(), source.0.join("file"));
     }
     replay(&target.0, &receipt.token, true).unwrap();
@@ -245,7 +248,10 @@ fn changes_through_symlinks_require_confirmation_and_undo_reuses_it() {
         paths: vec!["linked/page".into()],
     };
     let error = execute(&w.0, request()).err().unwrap();
-    assert!(error.starts_with(crate::SYMLINK_CONFIRMATION_REQUIRED), "{error}");
+    assert!(
+        error.starts_with(crate::SYMLINK_CONFIRMATION_REQUIRED),
+        "{error}"
+    );
     assert_eq!(outside.read("page"), "data");
     let receipt = execute_request(&w.0, request(), true).unwrap();
     assert!(!outside.exists("page"));
@@ -261,10 +267,16 @@ fn changes_through_symlinks_require_confirmation_and_undo_reuses_it() {
         true,
     )
     .unwrap();
-    assert!(fs::symlink_metadata(w.0.join("alias")).unwrap().file_type().is_symlink());
+    assert!(fs::symlink_metadata(w.0.join("alias"))
+        .unwrap()
+        .file_type()
+        .is_symlink());
     assert_eq!(outside.read("page"), "data");
     replay(&w.0, &renamed.token, true).unwrap();
-    assert!(fs::symlink_metadata(w.0.join("linked")).unwrap().file_type().is_symlink());
+    assert!(fs::symlink_metadata(w.0.join("linked"))
+        .unwrap()
+        .file_type()
+        .is_symlink());
 }
 
 struct Workspace(PathBuf);

@@ -98,6 +98,9 @@ export class LibrarySync {
 	/** True while an offline/failed backup waits for its backoff retry. */
 	get retryPending(): boolean { return this.retry !== undefined; }
 
+	/** True once the library directory is watched; later edits start a pass. */
+	get watching(): boolean { return this.watchedDir !== undefined; }
+
 	/**
 	 * Recover edits/commits left by a previous process, then follow changes.
 	 * Idempotent; until the library exists and is watched, each call re-arms a pass.

@@ -63,12 +63,12 @@ test("routing distinguishes working inline UI from files, static visuals and dis
 	const prompt = advertiseHtmlSandbox("Base");
 	assert.match(prompt, /use pix-html rather than creating a standalone file/);
 	assert.match(prompt, /unless they explicitly request a file\/project change/);
-	assert.match(prompt, /MUST call pix_html_guide/);
-	assert.match(prompt, /If present, follow them directly and DO NOT call the guide again/);
+	assert.match(prompt, /If absent, call pix_html_guide first/);
+	assert.match(prompt, /If present, follow them directly without calling the guide again/);
 	assert.match(prompt, /Do not call the guide merely to discuss this capability/);
 	assert.match(prompt, /Prefer SVG for static visual explanations/);
 	assert.match(prompt, /explain the limitation and offer an alternative/);
-	assert.match(HTML_SANDBOX_TOOL_DESCRIPTION, /ONLY if the full guide is absent/);
+	assert.match(HTML_SANDBOX_TOOL_DESCRIPTION, /only if the full guide is absent/);
 	assert.match(HTML_SANDBOX_TOOL_DESCRIPTION, /not for discussing the feature/);
 });
 

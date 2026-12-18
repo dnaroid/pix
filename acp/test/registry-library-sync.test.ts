@@ -218,8 +218,10 @@ test("the watcher starts a pass for a direct edit", { timeout: 15_000 }, async (
 	const { remote, rt } = await setup();
 	const s = sync(registryExecutor, { watch: true, debounceMs: 50 });
 	s.start();
-	await waitFor(() => s.state !== undefined);
-	await new Promise((resolve) => setTimeout(resolve, 100));
+	// `state` is published mid-pass; only an attached watcher proves the edit
+	// below cannot be absorbed by the initial pass or land before watching.
+	await waitFor(() => s.watching, 10_000);
+	await new Promise((resolve) => setTimeout(resolve, 100)); // FSEvents stream start-up.
 	const events: number[] = [];
 	s.onChange = (generation, skills) => { if (skills) events.push(generation); };
 	fs.writeFileSync(path.join(rt.libraryDir, "skills/demo/SKILL.md"), "watched\n");

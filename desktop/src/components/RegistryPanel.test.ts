@@ -230,7 +230,10 @@ describe("RegistryPanel catalog row layout", () => {
     ]);
     expect(titleRow).toContain("{item.name}");
     expect(titleRow).not.toContain("registryFriendlyStatusLabel");
-    expect(titleRow).not.toContain("<button");
+    // Only the batch-selection toggle may sit beside the title; item actions stay in the footer.
+    expect(titleRow.match(/<button\b/g) ?? []).toHaveLength(1);
+    expect(titleRow).toContain("onclick={() => toggle(item.id, option)}");
+    expect(titleRow).not.toContain("runItemAction");
     expect(descriptionRow).toContain("{item.description}");
     expect(descriptionRow).not.toContain("visibleTags(item)");
     expect(footerRow).toContain("{registryFriendlyStatusLabel(item)}");
