@@ -188,12 +188,13 @@ mod tests {
             assert!(
                 resolve_target(&workspace, Some(workspace.to_str().unwrap()), "link.json").is_ok()
             );
-            // A target that changes after classification must be confined again at launch.
+            // Workspace reads follow symbolic links, including external targets.
             fs::remove_file(&link).unwrap();
             std::os::unix::fs::symlink(&target, &link).unwrap();
-            assert!(
-                resolve_target(&workspace, Some(workspace.to_str().unwrap()), "link.json").is_err()
-            );
+            let (resolved, display) =
+                resolve_target(&workspace, Some(workspace.to_str().unwrap()), "link.json").unwrap();
+            assert_eq!(resolved, fs::canonicalize(&target).unwrap());
+            assert_eq!(display, "link.json");
             assert!(resolve_target(&workspace, None, "~/link.json").is_err());
         }
         fs::remove_dir_all(root).unwrap();

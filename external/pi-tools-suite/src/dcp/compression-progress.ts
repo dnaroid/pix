@@ -12,13 +12,19 @@ export interface CompressionProgressInput {
   kind: "routine" | "emergency"
   observedTokens?: number
   targetHeadroomTokens?: number
+  /** Provider tokens per local estimate token (>= 1); converts estimate-unit deltas/gains. */
+  estimateScale?: number
 }
+
+const scaleOf = (value: number | undefined): number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 1 ? value : 1
 
 /** Remaining debt follows new content/usage, not a stale pre-compression sample. */
 export function outstandingCompressionTokens(state: DcpState, input: CompressionProgressInput): number | undefined {
   const previous = state.compressionProgress
   if (!previous || previous.contextWindow !== input.contextWindow) return undefined
-  const projectionChange = input.projectedTokens - previous.projectedTokens
+  // projectedTokens are local estimates; remainingTokens are provider units.
+  const projectionChange = Math.round((input.projectedTokens - previous.projectedTokens) * scaleOf(input.estimateScale))
   const observedGrowth = input.observedTokens !== undefined && previous.observedTokens !== undefined
     ? Math.max(0, input.observedTokens - previous.observedTokens) : 0
   const growth = observedGrowth > 0 ? Math.max(projectionChange, observedGrowth) : projectionChange
@@ -67,6 +73,7 @@ export function trackCompressionProgress(
     observedTokens: input.observedTokens,
     targetHeadroomTokens: previous?.kind === input.kind && previous.targetHeadroomTokens !== undefined && input.targetHeadroomTokens !== undefined
       ? Math.min(previous.targetHeadroomTokens, input.targetHeadroomTokens) : input.targetHeadroomTokens,
+    estimateScale: scaleOf(input.estimateScale),
   }
 }
 
@@ -76,9 +83,13 @@ export function resetCompressionProgress(state: DcpState): void {
   state.compressionProgress = undefined
 }
 
-/** Called on a detached state only after positive full-projection gain is proved. */
-export function settleCompressionProgress(state: DcpState, gain: number, projectedAfterTokens: number): boolean {
+/**
+ * Called on a detached state only after positive full-projection gain is proved.
+ * `gain` is in local estimate units and is converted to the goal's provider units.
+ */
+export function settleCompressionProgress(state: DcpState, estimateGain: number, projectedAfterTokens: number): boolean {
   const goal = state.compressionProgress
+  const gain = Math.floor(estimateGain * scaleOf(goal?.estimateScale))
   if (!goal || gain >= goal.remainingTokens) {
     resetCompressionProgress(state)
     return true

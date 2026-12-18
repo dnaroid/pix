@@ -149,7 +149,8 @@ await writeSourcePolicy(process.argv[2], 'tasks', true);
             workspace,
             Path::new(".pi/workspace.jsonc"),
             "{}",
-            Some(&initial.content)
+            Some(&initial.content),
+            false,
         )
         .err()
         .unwrap()
@@ -181,7 +182,8 @@ fn workspace_editor_rejects_stale_loaded_content_and_aliases() {
             workspace,
             Path::new(path),
             "{}",
-            Some(&before.content)
+            Some(&before.content),
+            false,
         )
         .is_err());
         assert_eq!(
@@ -194,6 +196,7 @@ fn workspace_editor_rejects_stale_loaded_content_and_aliases() {
         Path::new(".pi/workspace.jsonc"),
         &format!("{} ", changed.content),
         Some(&changed.content),
+        false,
     )
     .unwrap();
     assert_eq!(saved.content.trim_end(), changed.content);

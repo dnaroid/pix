@@ -123,6 +123,19 @@ Active implemented contract.
   treating positive gain as permission to send an oversized request. `[confirmed
   by code, dcp/index.ts; covered by deterministic session-simulation provider
   capacity assertions]`
+- `compressionProgress.remainingTokens` is measured in provider units. Local
+  projection growth and settle gains (estimate units) are converted with a
+  runtime-only `EstimateScaleCalibration` (`src/dcp/estimate-calibration.ts`),
+  kept per pressure owner. It pairs consecutive correlated requests
+  (Δprovider input / Δestimate, so fixed overhead cancels). Growth pairs need at
+  least 256 estimate tokens and a ratio in 0.5–4; the window is 32 pairs; at
+  least 4 pairs and 4000 estimate tokens are required. The scale is clamped to
+  [1, 2] and stays 1 until that evidence exists. Only promoted completions contribute; owner invalidation,
+  session reset and disable reset it. Candidate planning converts the goal to
+  estimate units before sizing. A real-session observation was about 1.3
+  provider tokens per chars/4 estimate token. `[confirmed by code,
+  estimate-calibration.ts, compression-progress.ts, index.ts;
+  test/dcp-estimate-calibration.test.ts]`
 - Cumulative `compressionProgress.remainingTokens` is progress accounting, not
   an unbounded sizing target for the next automatic rewrite. Candidate sizing
   and `requiredGainTokens` are capped by the current budget requirement; under
@@ -279,7 +292,10 @@ Tests: `test/dcp-failed-attempt-replay.test.ts` and repository-root
   history when DCP metadata is missing, instead of declaring the data
   unrecoverable. Reconstructed output text matches live capture byte-for-byte,
   including empty/whitespace content and adjacent text parts without added
-  presentation separators. `[confirmed by code, recovery.ts]`
+  presentation separators. Both live capture and recovery use
+  `toolResultOutputText` (`src/dcp/tool-result-text.ts`), which skips SDK image
+  resize/conversion hint parts that follow an image part.
+  `[confirmed by code, recovery.ts, tool-result-text.ts]`
 - Locked by `test/dcp-recovery.test.ts`. `[confirmed by tests]`
 
 ## Deterministic walls

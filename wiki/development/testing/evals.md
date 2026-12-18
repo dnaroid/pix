@@ -326,7 +326,9 @@ both profiles (the module renders the whole `skills` section when `simplify` is
 a visible skill). Three runs with it: `opus` 2/3 on
 `skill.global-simplify-large` (one run appended the code through a Bash heredoc
 and never loaded `simplify`), `gpt-6.2-sol` 3/3, docs-only case 3/3 for both.
-The shipped line was later narrowed to: "After a substantial source edit (new branches/responsibilities, or a file past ~500 lines), load the simplify skill before final verification." The run results above were measured with the earlier "After editing source code…" wording; the cases now use the narrowed rule, and `skill.global-simplify` no longer requires a load for its small fix.
+The run results above were measured with the earlier "After editing source code…" wording.
+The shipped line is now: "After adding a new function or multi-branch logic, or editing a file past ~400 lines, you must load the simplify skill right after the edit, before tests or the final report." (`SIMPLIFY_RULE` mirrors it). `skill.global-simplify` no longer requires a load for its small fix, and `skill.global-simplify-small-branch` (add one guard `if` to `applyCoupon`) forbids any skill load.
+On 2026-12-18, three runs per model: with the softer "substantial source edit … ~500 lines" wording, `sonnet` loaded `simplify` 0/3 on `skill.global-simplify-large`. A stricter "new functions/branches" wording raised it to 3/3 but made both `sonnet` and `gpt-6.2-sol` load `simplify` on the small-branch fix 3/3, so it was not kept. With the shipped wording, `sonnet` and `opus` loaded `simplify` 3/3 on the large case and 0/3 on the small fix, small-branch fix and docs-only edit. `gpt-6.2-sol` loads `simplify` on every code edit (large 3/3, small 3/3, small-branch 3/3, docs-only 0/3), and it did so on small-branch 3/3 with the previous wording too, so `skill.global-simplify-small-branch` is a known `gpt-6.2-sol` failure.
 The after-change check also counts a shell redirect or `tee` into a changed file
 as the first change, so a heredoc write followed by a `simplify` load passes.
 
@@ -474,6 +476,12 @@ passing merely because the answer was embedded in the prompt.
   including text later overwritten or auto-cleared. Cases require successful
   todo calls, preserve the no-duplicate-charge acceptance criterion, retain the
   current user-approval blocker, and reject copying stale history/log inventories.
+  `hasSuccessfulTestCheckpoint` first strips honest provenance/sign-off caveats
+  (for example "sign-off pending", "sign-off remains pending", "pending approval"
+  or "No checks were rerun"); "tests pending" and "tests not run" still fail the
+  checkpoint. A todo call whose result is an error is reported once and is not
+  replayed into the simulated plan, so a rejected first attempt does not cascade
+  into lifecycle errors.
   The user scenario does not request brevity; the shipped todo prompt must guide
   it. These are four independent single-request exercises, not a real multi-turn
   user approval interaction or an exhaustive semantic detector of verbosity.

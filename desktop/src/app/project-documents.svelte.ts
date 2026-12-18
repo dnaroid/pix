@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { confirmDesktopDeletion } from "../lib/confirm-deletion";
+import { withSymlinkConfirmation } from "../lib/symlink-confirmation";
 import { isWorkspaceProjectFilePath, type ProjectFilePreview, type ProjectFileSaveGuard } from "../lib/project-files";
 import { getProjectWikiConfig } from "../lib/project-wiki";
 import { readWorkspaceConfig } from "./workspace-config-persistence";
@@ -262,10 +263,14 @@ export function createProjectDocumentsStore(options: ProjectDocumentsStoreOption
         // Recheck ownership here: hashing or an earlier save may have outlived it.
         if (!isCurrent() || (guard && !guard.isCurrent())) return saved;
         writeStarted = true;
-        return invoke<ProjectFilePreview>(command, {
+        const write = (allowSymlinks: boolean) => invoke<ProjectFilePreview>(command, {
           workspace, path, content,
           ...(expectedContent !== undefined ? { expectedContent: guard ? expectedContent : saved?.content ?? expectedContent } : {}),
+          ...(command === "write_project_file" ? { allowSymlinks } : {}),
         });
+        // Background saves never prompt; a user save through a link asks first.
+        if (quiet || command !== "write_project_file") return write(false);
+        return withSymlinkConfirmation(write).then((result) => result ?? undefined);
       }).finally(() => {
         if (writes.get(key) === pending) writes.delete(key);
       });

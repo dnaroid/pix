@@ -285,6 +285,8 @@ export interface DcpCompressionProgress {
   /** Last budget observation; unchanged native usage must not undo partial savings. */
   observedTokens?: number
   targetHeadroomTokens?: number
+  /** Runtime provider/estimate token scale captured with this goal (>= 1). */
+  estimateScale?: number
 }
 
 export interface DcpState {

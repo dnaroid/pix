@@ -6,7 +6,7 @@ export type TodoPromptVariant = "brief" | "strengthened";
 
 // Exact pre-strengthening wording from the preceding prompt experiment.
 const REPLACEMENTS = [
-	{ file: "src/tool-descriptions.ts", current: "put test results and detailed evidence", previous: "put detailed evidence" },
+	{ file: "src/tool-descriptions.ts", current: "put log paths and test counts", previous: "put detailed evidence" },
 	{
 		file: "src/tool-descriptions.ts",
 		current: "On completion, update status without expanding the description; normally send only action, id and status.",

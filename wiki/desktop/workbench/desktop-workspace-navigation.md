@@ -109,7 +109,7 @@ establish compatibility requirements.
   Browser** in both menu surfaces. On macOS this opens the saved file in the
   default HTTPS browser, regardless of the HTML file's editor association, without
   saving drafts or starting a web server. Other files, folders and the root omit
-  the action. The backend rejects missing, non-HTML, symlink and escaped targets;
+  the action. The backend rejects missing and non-HTML targets and follows symbolic links to their targets (which may lie outside the workspace);
   failures use the Files error surface and stale failures cannot affect a replaced
   workspace or disposed panel.
 - In the Tauri Desktop host, Project Explorer uses an OS-native context menu.
@@ -130,7 +130,7 @@ establish compatibility requirements.
   or opens the project folder for the root context menu. On supported macOS
   Desktop the label is **Reveal in Finder**, and Finder selects the targeted
   entry. The native command validates the target
-  against the workspace and rejects symlink targets or escaped paths.
+  against the workspace, follows symbolic link targets (which may lie outside it) and rejects other escaped paths.
 - In the Tauri Desktop chat context menu, a Markdown project-file link also offers
   **Open on GitHub** or **Open on GitLab** between **Show in Files** and
   **Reveal in Finder** when its workspace-relative target resolves to a supported
@@ -226,20 +226,20 @@ establish compatibility requirements.
   imports are limited to 1..1000 entries and 32768 encoded bytes. Existing copy/history behavior
   supplies collision-free names, recursive copy and Undo/Redo; selected
   descendants are deduplicated, and unsafe sources/destinations (including
-  symlinks, special files, protected history storage and copying a directory into
-  itself) are rejected. Browser fallback remains text-only. See
+  special files, protected history storage and copying a directory into
+  itself) are rejected. Symbolic links are duplicated as links, never followed. Browser fallback remains text-only. See
   [decision 0026](../../decisions/0026-cross-instance-file-clipboard.md).
 - Copy, cut, paste and duplicate operate on the selected entry group when one is
   selected, otherwise on the focused/context entry. Cut is limited to the same
   workspace; copy may cross workspaces. Group moves, copy, duplicate and delete
-  are preflighted as a batch. Conflicts, vanished parents, symbolic links and
+  are preflighted as a batch. Conflicts, vanished parents and
   replacements of existing directories are refused; safe-save replacement
   of a regular file is accepted by moving its current contents intact. Cross-
   volume rename does not fall back to copy-and-delete. A late batch failure may
   leave a successful prefix, which is retained as one undoable operation and
   reported as a warning.
 - File mutations are workspace-relative backend operations. They reject paths
-  that escape the active project and do not follow symbolic links. Copying a
+  that escape the active project. Changes that would cross a symbolic link fail with `symlink-confirmation-required` until the user confirms; the UI asks and retries, and Undo/Redo reuses the confirmation stored in the history record. Renaming or deleting a link moves the link itself, not its target. Copying a
   project entry creates a non-conflicting destination name rather than silently
   overwriting an existing file or directory. Cross-project Paste validates source
   paths relative to the source workspace and destination paths relative to the
@@ -248,7 +248,7 @@ establish compatibility requirements.
   copying off the UI thread. Exclusive creation prevents overwrite or deletion
   of a target claimed concurrently by another instance; a collision race reports
   an error and can be retried. Partial copies owned by the operation are cleaned
-  up after a copy failure, including encountering a nested symbolic link.
+  up after a copy failure.
 - Rename, copy/paste, duplicate, create, and delete refresh only the affected
   directory state. Rename preserves focus/selection and expanded descendants
   under the new path when possible and updates the workspace-config expansion paths;
@@ -323,6 +323,7 @@ establish compatibility requirements.
   check hides it; changing targets clears the previous target's eligibility.
 - Browser fallback retains pointer-based internal Files moves and composer
   references; lazy directory loading is unchanged.
+- Symbolic links are listed in the tree with a link icon (`FolderSymlink` for linked directories, `FileSymlink` for files). Their kind is the target's kind, and broken links are shown as files. Linked folders expand like other folders; their paths stay logical through the link, and targets may lie outside the workspace. Read, preview, media, open-external, reveal and browser-open actions follow links. Changes that cross a link (create, rename, move, delete, copy destination, or a `write_project_file` save) fail with `symlink-confirmation-required` unless confirmed; the UI asks with a native confirmation and retries. Background saves never prompt. Copy duplicates links as links. The legacy create, rename, copy and delete commands refuse links.
 - Project Explorer keeps dotfiles and dotfolders in the normal tree. Entries whose basename starts with `.` use muted opacity by default so ordinary source files retain visual priority; hover, keyboard focus, and selected/open state restore normal readability.
 - The workspace-root `.pi` directory, root `AGENTS.md`, direct canonical files in `.pi`, and durable canonical `.pi` directories are emphasized with primary-colored, medium-weight names and `FolderCog`/`FileCog` icons. Canonical entries are limited to the native cleanup allowlists; ephemeral containers such as `artifacts` and `subagents` are excluded. Descendants are not blanket-emphasized, and unknown paths remain unchanged. Emphasized dot entries bypass default muting. Git status name colors retain precedence over emphasis, while icons remain primary-colored; row tooltips describe the entry's role. This is visual-only and does not change focus, navigation or selection.
 - Project Explorer colors changed file names from the shared workspace Git snapshot, without displaying status letters or badges. Added/untracked files use success, deleted files warning, conflicts error, and other changes info semantic colors. Working-tree status takes color precedence over staged status; tooltips and accessible row labels describe both scopes. Existing folders containing changed descendants use info-colored names, even when collapsed, with conflicts taking error-color priority. Renames color both source and destination ancestor folders; absent/deleted files are not invented in the filesystem tree. Clean files and unavailable/non-repository snapshots have no decorations.

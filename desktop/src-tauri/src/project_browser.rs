@@ -93,7 +93,7 @@ mod tests {
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(root.join("page.htm"), root.join("link.html")).unwrap();
-            assert!(resolve_html(&root, Path::new("link.html")).is_err());
+            assert!(resolve_html(&root, Path::new("link.html")).is_ok());
         }
         std::fs::remove_dir_all(root).unwrap();
     }

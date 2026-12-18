@@ -511,6 +511,8 @@ export default function (pi: ExtensionAPI) {
 
 	function scheduleTodoNudge(ctx: ExtensionContext, attempt = 0): void {
 		clearNudgeTimer();
+		// Print/JSON modes are single-shot: a nudge would start a turn during runtime disposal.
+		if (ctx.hasUI === false) return;
 		const delayMs = attempt === 0 ? TODO_NUDGE_INITIAL_DELAY_MS : TODO_NUDGE_IDLE_RETRY_DELAY_MS;
 		nudgeTimer = setTimeout(() => {
 			nudgeTimer = undefined;

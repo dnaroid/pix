@@ -271,7 +271,7 @@ describe("tool descriptions", () => {
 		expect(promptText).toContain("Replace stale details rather than appending progress history");
 		expect(promptText).toContain("On completion, update status without expanding the description");
 		expect(promptText).toContain("normally send only action, id and status");
-		expect(promptText).toContain("put test results and detailed evidence in the final response");
+		expect(promptText).toContain("put log paths and test counts in the final response");
 		expect(promptText).toContain("stop without cosmetic text updates or applying background results");
 		expect(JSON.stringify(TodoParamsSchema.properties.subject)).toContain("Short action phrase");
 		expect(JSON.stringify(TodoParamsSchema.properties.description)).toContain("1–2 short sentences");

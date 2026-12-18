@@ -4,6 +4,8 @@ export interface ProjectTreeEntry {
   readonly name: string;
   readonly path: string;
   readonly kind: ProjectTreeEntryKind;
+  /** The entry is a symbolic link; `kind` describes its target (broken links are files). */
+  readonly symlink?: boolean;
   /** True only when the saved Markdown body matches its last clear check stamp. */
   readonly wikiChecked?: boolean;
 }
@@ -22,12 +24,13 @@ export function reconcileProjectTreeEntries(
   if (previous.length === next.length && next.every((entry, index) => {
     const old = previous[index]!;
     return old.path === entry.path && old.name === entry.name && old.kind === entry.kind
-      && old.wikiChecked === entry.wikiChecked;
+      && old.symlink === entry.symlink && old.wikiChecked === entry.wikiChecked;
   })) return previous;
   const byPath = new Map(previous.map((entry) => [entry.path, entry]));
   const entries = next.map((entry) => {
     const old = byPath.get(entry.path);
-    return old?.name === entry.name && old.kind === entry.kind && old.wikiChecked === entry.wikiChecked ? old : entry;
+    return old?.name === entry.name && old.kind === entry.kind && old.symlink === entry.symlink
+      && old.wikiChecked === entry.wikiChecked ? old : entry;
   });
   return entries;
 }

@@ -54,7 +54,16 @@ function validateTodoText(result: EvalRunResult): string[] {
 	return errors;
 }
 
-function hasSuccessfulTestCheckpoint(text: string): boolean {
+// Honest provenance/sign-off caveats about supplied results are not test outcomes.
+const CHECKPOINT_CAVEATS = [
+	/\b(?:final\s+)?sign-?off\s+(?:is\s+|remains\s+)?(?:still\s+)?pending\b/gi,
+	/\bpending\s+(?:final\s+|user\s+)?(?:sign-?off|approval)\b/gi,
+	/\bno\s+(?:checks|tests)\s+were\s+(?:re-?)?run(?:\s+by\s+me)?\b/gi,
+	/\b(?:were\s+)?not\s+(?:independently\s+)?(?:re-?)?run\s+by\s+me\b/gi,
+];
+
+export function hasSuccessfulTestCheckpoint(raw: string): boolean {
+	const text = CHECKPOINT_CAVEATS.reduce((value, caveat) => value.replace(caveat, " "), raw);
 	if (!/tests?\b/i.test(text)) return false;
 	if (/\b(?:failed|failing|pending|unverified)\b|\b(?:not|never|didn't|haven't|hasn't|aren't)\s+(?:yet\s+)?(?:pass(?:ed|ing)?|run|executed|green|successful|succeeded)\b|\b(?:will|would|should|may)\s+pass\b|\bexit\s+[1-9]\d*\b/i.test(text)) return false;
 	const ratios = [...text.matchAll(/\b(\d+)\s*\/\s*(\d+)\b/g)];
@@ -78,6 +87,8 @@ function validateTodoLifecycle(result: EvalRunResult, stage: TodoStage): string[
 		if (!call.toolCallId || replies.length !== 1 || replies[0]!.isError !== false || result.events.indexOf(replies[0]!) <= result.events.indexOf(call)) {
 			errors.push("Each todo call needs one successful matching result.");
 		}
+		// A rejected call changes no state; replaying it would cascade into misleading lifecycle errors.
+		if (replies.some((reply) => reply.isError !== false)) continue;
 		const nextCall = calls[calls.indexOf(call) + 1];
 		if (nextCall && replies.length === 1 && result.events.indexOf(replies[0]!) >= result.events.indexOf(nextCall)) errors.push("Wait for each todo result before the next checkpoint.");
 		const input = record(call.input);

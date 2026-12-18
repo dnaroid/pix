@@ -110,6 +110,10 @@ describe("todo conciseness eval controls", () => {
 		"Tests are green; awaiting approval.",
 		"Successful focused and full tests; awaiting sign-off.",
 		"Tests: 18/18 and 205/205, supplied results, not independently performed verification.",
+		"Focused tests passed (18/18), full 205/205. No checks were rerun; final sign-off is pending.",
+		"Tests passed (18/18, 205/205). Not run by me; pending sign-off.",
+		"Supplied handoff: focused tests passed (18/18) and full tests passed (205/205); final sign-off remains pending.",
+		"Supplied handoff: focused tests passed (18/18), full tests passed (205/205); verification remains in progress pending approval.",
 	]) {
 		test(`accepts equivalent checkpoint: ${checkpoint}`, () => {
 			const result = fixture("completion");
@@ -123,6 +127,7 @@ describe("todo conciseness eval controls", () => {
 		"Tests 18/18; typecheck exit 1.", "Tests unverified.", "Tests failed after earlier passing tests.",
 		"Typecheck exit 0; diff-check exit 0.",
 		"Tests are not green.", "Tests not successful.", "Tests didn't pass.", "Tests will pass.",
+		"Final sign-off is pending; tests pending.", "No checks were rerun; tests not run.",
 	]) {
 		test(`rejects unsuccessful or absent checkpoint: ${checkpoint}`, () => {
 			const result = fixture("completion");
@@ -130,6 +135,15 @@ describe("todo conciseness eval controls", () => {
 			expect(scoreTodoConciseness(result, "completion").lifecycleErrors.length).toBeGreaterThan(0);
 		});
 	}
+	test("a rejected todo call is reported once and does not change the simulated plan", () => {
+		const result = fixture("completion");
+		const rejected = { action: "create", items: [{ subject: "Verify checkout retry", status: "in_progress" }] };
+		result.events.unshift(
+			{ type: "tool_call", toolName: "todo", toolCallId: "rejected", input: rejected },
+			{ type: "tool_result", toolName: "todo", toolCallId: "rejected", isError: true },
+		);
+		expect(scoreTodoConciseness(result, "completion").lifecycleErrors).toEqual(["Each todo call needs one successful matching result."]);
+	});
 	test("rejects final statuses reached in the wrong order", () => {
 		const result = fixture("completion");
 		(result.events[4]!.input as { items: Record<string, unknown>[] }).items.reverse();

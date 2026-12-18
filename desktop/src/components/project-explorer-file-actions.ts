@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ProjectTreeEntry } from "../lib/project-tree";
+import { withSymlinkConfirmation } from "../lib/symlink-confirmation";
 import { projectFileRequestClaims } from "./project-explorer-file-claims";
 import { createProjectExplorerHistory, type ProjectFileRequest, type ProjectFileReceipt } from "./project-explorer-history.svelte";
 import type { createProjectExplorerOperations, ProjectOperation } from "./project-explorer-operations.svelte";
@@ -28,7 +29,11 @@ export function createProjectExplorerFileActions(options: Options) {
   const history = createProjectExplorerHistory({
     workspace: options.workspace,
     prepare: options.prepare,
-    invoke: (command, args) => invoke<ProjectFileReceipt>(command, args),
+    // Forward changes through symbolic links need an explicit confirmation;
+    // undo/redo reuse the confirmation recorded with the batch.
+    invoke: (command, args) => command === "mutate_project_entries"
+      ? withSymlinkConfirmation((allowSymlinks) => invoke<ProjectFileReceipt>(command, { ...args, allowSymlinks }))
+      : invoke<ProjectFileReceipt>(command, args),
     forget: (tokens) => {
       if (tokens.length) void invoke("forget_project_file_history", { tokens })
         .catch((error) => options.report(error, "project-explorer:release-history-failed"));
@@ -84,7 +89,9 @@ export function createProjectExplorerFileActions(options: Options) {
       ? { type: "rename", path: String(args.path), name: String(args.name) }
       : { type: "create", parent: String(args.parent ?? ""), name: String(args.name), kind: args.kind as "file" | "directory" };
     const receipt = await history.execute(request);
-    if (!receipt?.entries[0]) throw new Error("File operation did not produce an entry.");
+    // Null also covers a declined symbolic-link confirmation: nothing changed.
+    if (!receipt) throw new Error("The change was cancelled; nothing was modified.");
+    if (!receipt.entries[0]) throw new Error("File operation did not produce an entry.");
     return receipt.entries[0];
   }
 

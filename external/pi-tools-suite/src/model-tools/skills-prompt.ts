@@ -5,7 +5,7 @@ const SDK_SKILL_READERS = ["read", "bash"] as const;
 const ALIAS_SKILL_READERS = ["Read", "Bash"];
 const SIMPLIFY_SKILL = "simplify";
 /** Opus skips `simplify` when only its description says when to load it; a rule naming it works. */
-export const SIMPLIFY_TIMING_RULE = "After a substantial source edit (new branches/responsibilities, or a file past ~500 lines), load the simplify skill before final verification.";
+export const SIMPLIFY_TIMING_RULE = "After adding a new function or multi-branch logic, or editing a file past ~400 lines, you must load the simplify skill right after the edit, before tests or the final report.";
 
 type SkillsPromptOptions = {
 	selectedTools: string[];

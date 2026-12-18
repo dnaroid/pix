@@ -156,7 +156,10 @@ function remapImportedTasks(imported: readonly Task[], state: TaskState, replace
 export function applyTaskMutation(state: TaskState, action: TaskAction, params: TaskMutationParams): ApplyResult {
 	switch (action) {
 		case "create": {
-			if (!params.subject?.trim()) return errorResult(state, "subject required for create");
+			if (!params.subject?.trim()) {
+				const hasItems = Array.isArray((params as { items?: unknown }).items);
+				return errorResult(state, hasItems ? "create takes a single subject; use batch_create for items" : "subject required for create");
+			}
 			if (params.status !== undefined && !isTaskStatus(params.status)) return errorResult(state, "invalid task status");
 			const replacedCount = params.replace === true ? state.tasks.length : 0;
 			const baseState = params.replace === true ? { tasks: [], nextId: 1 } : state;

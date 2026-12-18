@@ -67,9 +67,10 @@ struct Identity {
 }
 
 fn identity(path: &Path) -> Result<Identity, String> {
+    // Identify a symbolic link by its own inode: history moves links, not targets.
     let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-    if metadata.file_type().is_symlink() || (!metadata.is_file() && !metadata.is_dir()) {
-        return Err("File history does not follow symbolic links or special files.".into());
+    if !metadata.file_type().is_symlink() && !metadata.is_file() && !metadata.is_dir() {
+        return Err("File history does not handle special files.".into());
     }
     #[cfg(target_os = "macos")]
     {
@@ -104,6 +105,10 @@ struct Record {
     // Runtime-only capability: journals are never loaded as executable history.
     source_workspace: Option<PathBuf>,
     source_root_identity: Option<Identity>,
+    /// The user confirmed changing entries through symbolic links; undo/redo
+    /// of the same batch reuses that confirmation.
+    #[serde(default)]
+    allow_symlinks: bool,
     steps: Vec<Step>,
 }
 
@@ -169,17 +174,19 @@ fn editable(path: &str) -> Result<(), String> {
 }
 
 /// Inspect every ancestor, rather than canonicalizing through an internal link.
-fn resolve(root: &Path, path: &str, missing_leaf: bool) -> Result<PathBuf, String> {
+/// Symbolic links are crossed only when `follow` is set (a read-only source or
+/// a change the user confirmed); the returned path keeps the link components.
+fn resolve(root: &Path, path: &str, missing_leaf: bool, follow: bool) -> Result<PathBuf, String> {
     relative(path, true)?;
     let mut current = root.to_path_buf();
     let parts: Vec<_> = path.split('/').filter(|p| !p.is_empty()).collect();
     for (index, part) in parts.iter().enumerate() {
         current.push(part);
         match fs::symlink_metadata(&current) {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                return Err("File history does not follow symbolic links.".into())
+            Ok(meta) if meta.file_type().is_symlink() && !follow => {
+                return Err(crate::symlink_confirmation_error(path))
             }
-            Ok(meta) if index + 1 < parts.len() && !meta.is_dir() => {
+            Ok(_) if index + 1 < parts.len() && !current.is_dir() => {
                 return Err("A parent is not a directory.".into())
             }
             Ok(_) => {}
@@ -193,7 +200,7 @@ fn resolve(root: &Path, path: &str, missing_leaf: bool) -> Result<PathBuf, Strin
     Ok(current)
 }
 
-fn directory(root: &Path, path: &str) -> Result<PathBuf, String> {
+fn directory(root: &Path, path: &str, follow: bool) -> Result<PathBuf, String> {
     let folded = path.to_ascii_lowercase();
     if folded == STORAGE
         || folded.starts_with(&format!("{STORAGE}/"))
@@ -202,7 +209,7 @@ fn directory(root: &Path, path: &str) -> Result<PathBuf, String> {
     {
         return Err("Cannot write into protected project metadata.".into());
     }
-    let target = resolve(root, path, false)?;
+    let target = resolve(root, path, false, follow)?;
     if !target.is_dir() {
         return Err("The destination is not a folder.".into());
     }
@@ -377,13 +384,25 @@ fn roots(paths: Vec<String>) -> Result<Vec<String>, String> {
     Ok(unique)
 }
 
+#[cfg(test)]
 pub(crate) fn execute(workspace: &Path, request: Request) -> Result<Receipt, String> {
-    execute_with(workspace, request, |_| {})
+    execute_with(workspace, request, false, |_| {})
+}
+
+/// Run a batch. Without `allow_symlinks`, any change reached through a
+/// symbolic link fails with `SYMLINK_CONFIRMATION_REQUIRED` so the UI can ask.
+pub(crate) fn execute_request(
+    workspace: &Path,
+    request: Request,
+    allow_symlinks: bool,
+) -> Result<Receipt, String> {
+    execute_with(workspace, request, allow_symlinks, |_| {})
 }
 
 fn execute_with(
     workspace: &Path,
     request: Request,
+    allow_symlinks: bool,
     mut before_step: impl FnMut(usize),
 ) -> Result<Receipt, String> {
     let root = crate::canonical_workspace(workspace)?;
@@ -408,7 +427,7 @@ fn execute_with(
     let pairs: Vec<(Option<String>, Option<String>)> = match request {
         Request::Create { parent, name, kind } => {
             crate::validate_project_entry_name(&name)?;
-            directory(&root, &parent)?;
+            directory(&root, &parent, allow_symlinks)?;
             create_kind = Some(kind);
             vec![(None, Some(join(&parent, &name)))]
         }
@@ -419,7 +438,7 @@ fn execute_with(
             vec![(Some(path.clone()), Some(join(parent, &name)))]
         }
         Request::Move { paths, destination } => {
-            directory(&root, &destination)?;
+            directory(&root, &destination, allow_symlinks)?;
             roots(paths)?
                 .into_iter()
                 .map(|path| {
@@ -436,10 +455,10 @@ fn execute_with(
             let _ = source_workspace;
             import_move = true;
             copy_source = source_root.clone().expect("import source was resolved");
-            let destination_path = directory(&root, &destination)?;
+            let destination_path = directory(&root, &destination, allow_symlinks)?;
             let mut pairs = Vec::new();
             for path in roots(paths)? {
-                let source = resolve(&copy_source, &path, false)?;
+                let source = resolve(&copy_source, &path, false, allow_symlinks)?;
                 validate_import_source(&source, &root, &storage)?;
                 if destination_path.starts_with(&source) {
                     return Err("Cannot move a folder into itself.".into());
@@ -464,11 +483,12 @@ fn execute_with(
             let _ = source_workspace;
             copy = true;
             copy_source = source_root.clone().unwrap_or_else(|| root.clone());
-            let destination_path = directory(&root, &destination)?;
+            let destination_path = directory(&root, &destination, allow_symlinks)?;
             let mut reserved = std::collections::HashSet::new();
             let mut pairs = Vec::new();
             for path in roots(paths)? {
-                let source = resolve(&copy_source, &path, false)?;
+                // Copy only reads its sources, so links there need no confirmation.
+                let source = resolve(&copy_source, &path, false, true)?;
                 let meta = fs::symlink_metadata(&source).map_err(|e| e.to_string())?;
                 if meta.is_dir()
                     && (destination_path.starts_with(&source) || storage.starts_with(&source))
@@ -495,14 +515,15 @@ fn execute_with(
             pairs
         }
     };
+    let follow_source = allow_symlinks || copy;
     let mut targets = std::collections::HashSet::new();
     for (before, after) in &pairs {
         if let Some(path) = before {
-            identity(&resolve(&copy_source, path, false)?)?;
+            identity(&resolve(&copy_source, path, false, follow_source)?)?;
         }
         if let Some(path) = after {
             editable(path)?;
-            let target = resolve(&root, path, true)?;
+            let target = resolve(&root, path, true, allow_symlinks)?;
             if fs::symlink_metadata(&target).is_ok() || !targets.insert(path.clone()) {
                 return Err(format!("{path} already exists or is targeted twice."));
             }
@@ -525,6 +546,7 @@ fn execute_with(
         } else {
             None
         },
+        allow_symlinks,
         steps: Vec::new(),
     };
     let mut warning = None;
@@ -535,11 +557,11 @@ fn execute_with(
         let prepared = (|| -> Result<_, String> {
             let source = before
                 .as_ref()
-                .map(|path| resolve(&copy_source, path, false))
+                .map(|path| resolve(&copy_source, path, false, follow_source))
                 .transpose()?;
             let target = after
                 .as_ref()
-                .map(|path| resolve(&root, path, true))
+                .map(|path| resolve(&root, path, true, allow_symlinks))
                 .transpose()?
                 .unwrap_or(folder.join(format!("data-{index}")));
             let id = if copy || before.is_none() {
@@ -675,9 +697,9 @@ fn replay_with(
         .lock()
         .map_err(|_| "File history record is unavailable.")?;
     let record = &mut *record;
-    let storage = resolve(&root, STORAGE, false)?;
+    let storage = resolve(&root, STORAGE, false, false)?;
     let _disk_lock = lock_storage(&storage)?;
-    let folder = resolve(&root, &format!("{STORAGE}/{token}"), false)?;
+    let folder = resolve(&root, &format!("{STORAGE}/{token}"), false, false)?;
     if record.workspace != root || record.root_identity != identity(&root)? {
         return Err("The workspace was replaced; history cannot be replayed.".into());
     }
@@ -700,6 +722,7 @@ fn replay_with(
             &folder,
             &record.steps[*index],
             undo,
+            record.allow_symlinks,
         )?;
     }
     let mut changes = Vec::new();
@@ -714,6 +737,7 @@ fn replay_with(
             &folder,
             step,
             undo,
+            record.allow_symlinks,
         ) {
             Ok(paths) => paths,
             Err(error) => {
@@ -764,6 +788,7 @@ fn check_step(
     folder: &Path,
     step: &Step,
     undo: bool,
+    allow_symlinks: bool,
 ) -> Result<(PathBuf, PathBuf), String> {
     // Journals are data, not trusted absolute-path capabilities.
     if step.slot.contains('/') || !step.slot.starts_with("data-") {
@@ -773,15 +798,17 @@ fn check_step(
         match path {
             Some(path) => {
                 editable(path)?;
-                let location = resolve(
-                    if external {
-                        source_root.unwrap_or(root)
-                    } else {
-                        root
-                    },
-                    path,
-                    missing,
-                )?;
+                let base = if external {
+                    source_root.unwrap_or(root)
+                } else {
+                    root
+                };
+                // Identity checks pin the moved entry, so a link as the leaf is
+                // the link itself; only linked parents need the confirmation.
+                if let Some((parent, _)) = path.rsplit_once('/') {
+                    resolve(base, parent, false, allow_symlinks)?;
+                }
+                let location = resolve(base, path, missing, true)?;
                 if external && source_root.is_some() {
                     validate_import_source(&location, root, &root.join(STORAGE))?;
                 }
@@ -796,6 +823,7 @@ fn check_step(
                     .to_str()
                     .ok_or("Invalid slot path")?,
                 missing,
+                false,
             ),
         }
     };

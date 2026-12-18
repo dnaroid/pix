@@ -18,7 +18,8 @@ export type ProjectFileRequest =
 
 interface Options {
   workspace: () => string;
-  invoke: (command: string, args: Record<string, unknown>) => Promise<ProjectFileReceipt>;
+  /** Resolves to null when the user declined a confirmation; nothing changed. */
+  invoke: (command: string, args: Record<string, unknown>) => Promise<ProjectFileReceipt | null>;
   prepare: () => Promise<() => void>;
   changed: (receipt: ProjectFileReceipt) => Promise<void>;
   warning: (warning: string) => void;
@@ -49,6 +50,7 @@ export function createProjectExplorerHistory(options: Options) {
       const receipt = request
         ? await options.invoke("mutate_project_entries", { workspace, request })
         : await options.invoke("replay_project_entries", { workspace, token, undo: direction === "undo" });
+      if (!receipt) return null;
       if (!current()) { if (request) options.forget([receipt.token]); return null; }
       // Record before refreshing: a failed UI refresh must not lose undoability.
       if (request) {

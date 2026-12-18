@@ -492,6 +492,7 @@ mod tests {
             name: path.to_owned(),
             path: path.to_owned(),
             kind,
+            symlink: false,
             wiki_checked: None,
         }
     }

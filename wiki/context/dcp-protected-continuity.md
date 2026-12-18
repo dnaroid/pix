@@ -21,7 +21,9 @@ bounded, deterministic action receipt/digest, not a verbatim transcript:
   `protectedFilePatterns` remain exact; these are empty by default;
 - action receipts preserve source tool/call identity, outcome (including
   `UNKNOWN` where an effect cannot be established), relevant paths, status and
-  available log/run/code-version references;
+  available log/run/code-version references. Nested calls of the same tool call
+  (for example codemode) collapse into `nested calls=N (ids <callId>/…)`; other
+  IDs and paths are listed individually;
 - simple test/build digests are explicitly historical observations, not current
   verification; observations and todo/result progress are not retained as
   append-only event history, because their conclusions belong in semantic
@@ -33,7 +35,12 @@ The raw Pi session remains the exact historical source. Compression continuity
 is working memory for the next provider request, not a second archival copy.
 Recovery rehydrates raw tool-result text byte-for-byte like live capture,
 including empty/whitespace results and adjacent text parts; it does not add
-presentation separators.
+presentation separators. Live capture and restart rehydration share
+`toolResultOutputText` (`src/dcp/tool-result-text.ts`), which skips SDK image
+resize/conversion hint text parts that directly follow an image part, because
+the SDK appends them after `tool_result` hooks run. Without this, continuity
+identity differed after restart and compress failed with "DCP continuity source
+unavailable or changed".
 
 Repeated safe inspections can be superseded where the newest result is enough;
 test/build runs are not latest-run-wins because they may cover different code
@@ -101,6 +108,14 @@ does not invoke a summarizer model.
   active branch and bounded `nextCursor` pages. Changed/missing sources fail
   closed as UNKNOWN; recovered actions must not be blindly repeated, and
   historical tests are not current verification.
+- Roll-ups of covered blocks and continuity repack previews prefer references.
+  Over the per-block budget, all addressable fragments move to the session
+  reference. Under budget, or when a rebound reference already exists, only plain
+  delivered receipts (`Outcome: delivered; effect UNKNOWN` without an
+  `Unresolved failure:` line) may be referenced, and only when the reference is
+  strictly smaller than the inline ledger. Mutation receipts, failures and pins
+  stay inline. `[confirmed by code, continuity-ledger.ts, compression-blocks.ts;
+  test/dcp-rollup-references.test.ts]`
 - Continuity maintenance does not become a model-visible suggestion. When
   `autoCompress` is disabled, repack/consolidation candidates must not suppress
   independent emergency range/body-pruning analysis.

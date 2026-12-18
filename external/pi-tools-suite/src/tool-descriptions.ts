@@ -120,7 +120,7 @@ export const TODO_TOOL_DESCRIPTION: ToolDescription = {
 	promptSnippet: "Track non-trivial multi-step work; include final report item and close it before sending the report",
 	promptGuidelines: [
 		"Use `todo` for complex work with 3+ steps or explicit user task lists. Skip single trivial tasks and chat.",
-		"Omit description when the subject suffices; otherwise 1–2 short sentences of scope, criteria or blocker/next action. Replace stale details rather than appending progress history; put test results and detailed evidence in the final response. On completion, update status without expanding the description; normally send only action, id and status.",
+		"Omit description when the subject suffices; otherwise 1–2 short sentences of scope, criteria or blocker/next action. Replace stale details rather than appending progress history; put log paths and test counts in the final response. On completion, update status without expanding the description; normally send only action, id and status.",
 		"Plans include a final user-facing report todo in the initial plan (criteria: changed files/behavior, verification results, and remaining manual actions); close it immediately before the final response, reusing an existing report stage rather than creating a duplicate task.",
 		"Keep exactly one in_progress; complete it after verification. Send todo calls sequentially, awaiting each result. If create set the status, do not issue a redundant update. If asked to stop after creation, stop without cosmetic text updates or applying background results.",
 		"Resync before continuing when scope, requirements, safety, feasibility, approach, dependencies, or order change; reactivate and reuse an equivalent deferred todo instead of duplicating it.",

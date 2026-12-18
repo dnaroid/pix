@@ -70,6 +70,7 @@ import { createDcpContextUsageResolver } from "./context-usage.js"
 import { FreshToolResultTracker } from "./fresh-tool-results.js"
 import { CompressionRegretTracker } from "./regret-signals.js"
 import { RoutinePressureTracker } from "./routine-pressure.js"
+import { EstimateScaleCalibration, estimateUnits } from "./estimate-calibration.js"
 import { canonicalMessageHash } from "./conversation-index.js"
 import { randomUUID } from "node:crypto"
 import { dcpRequestSnapshot, dcpUsageObservation } from "./diagnostics.js"
@@ -81,6 +82,7 @@ import {
 	ProviderEvidenceTracker,
 } from "./provider-tool-results.js"
 import { rehydrateToolRecordsFromMessages } from "./recovery.js"
+import { toolResultOutputText } from "./tool-result-text.js"
 import { inferDcpBlockedReason, planDcpBudget, reservedOutputTokensForModel, type DcpBlockedReason } from "./progress-controller.js"
 import { createBudgetedAutoCompressionBlock } from "./auto-compress-budget.js"
 import { compressionPlanningTokens, outstandingCompressionTokens, resetCompressionProgress, routineRecoveryTokens, trackCompressionProgress } from "./compression-progress.js"
@@ -200,6 +202,7 @@ export default async function dcpModule(pi: ExtensionAPI, dependencies: { config
 	const providerEvidenceTracker = new ProviderEvidenceTracker()
 	const freshToolResults = new FreshToolResultTracker()
 	const routinePressureTracker = new RoutinePressureTracker()
+	const estimateScale = new EstimateScaleCalibration()
 	const regretTracker = new CompressionRegretTracker()
 	let providerEvidenceCommitQueue = Promise.resolve()
 	let latestProviderOpportunityAvailable = false
@@ -323,6 +326,7 @@ export default async function dcpModule(pi: ExtensionAPI, dependencies: { config
 		contextMapPass++
 			invalidateDcpStateOwner(state)
 			routinePressureTracker.reset()
+			estimateScale.reset()
 			regretTracker.reset()
 			// Successful exposure belongs to the old provider/branch too, not only
 			// the pending attempt. The new owner must establish its own evidence.
@@ -404,6 +408,7 @@ export default async function dcpModule(pi: ExtensionAPI, dependencies: { config
 		contextMapPass++
 		resetState(state)
 		routinePressureTracker.reset()
+		estimateScale.reset()
 		regretTracker.reset()
 		freshToolResults.reset()
 		lastProviderReadyProjectionEpoch = undefined
@@ -446,6 +451,7 @@ export default async function dcpModule(pi: ExtensionAPI, dependencies: { config
 		contextMap = undefined
 		contextMapPass++
 		routinePressureTracker.reset()
+		estimateScale.reset()
 		regretTracker.reset()
 		freshToolResults.reset()
 		journalMirror = undefined
@@ -509,9 +515,7 @@ export default async function dcpModule(pi: ExtensionAPI, dependencies: { config
 		freshToolResults.toolResult(event.toolCallId, event.toolName)
 		const record = state.toolCalls.get(event.toolCallId)
 
-		const outputText = event.content
-			.map((c: any) => (c.type === "text" ? c.text : ""))
-			.join("")
+		const outputText = toolResultOutputText(event.content)
 		const tokenEstimate = estimateTokens(outputText)
 
 		if (record) {
@@ -574,8 +578,11 @@ export default async function dcpModule(pi: ExtensionAPI, dependencies: { config
 			if (diagnosticSnapshot.pressure === "routine" && routine.projectedTokens <= (diagnosticSnapshot.routineTokens ?? 0)) {
 				diagnosticSnapshot.pressure = "below routine threshold"
 			}
-			if (providerReady) routinePressureTracker.prepare(pressureOwner, rawContextTokens,
-				diagnosticSnapshot.projectedTokens, state.compressionBlocks)
+			if (providerReady) {
+				routinePressureTracker.prepare(pressureOwner, rawContextTokens,
+					diagnosticSnapshot.projectedTokens, state.compressionBlocks)
+				estimateScale.prepare(pressureOwner, diagnosticSnapshot.projectedTokens)
+			}
 			regretTracker.observeProjection(contextMessages, messages, state)
 			writeDcpDebugLog(effectiveConfig, "context.result", {
 				reason,
@@ -612,6 +619,7 @@ export default async function dcpModule(pi: ExtensionAPI, dependencies: { config
 		latestProviderOpportunityAvailable = false
 		if (!effectiveConfig.enabled) {
 			routinePressureTracker.reset()
+			estimateScale.reset()
 			writeDcpDebugLog(effectiveConfig, "context.disabled", {
 				inputMessages: event.messages.length,
 				filteredMessages: contextMessages.length,
@@ -795,17 +803,20 @@ export default async function dcpModule(pi: ExtensionAPI, dependencies: { config
 				requiredTokens: requestedRecoveryTokens,
 				kind: emergencyPressureReached ? "emergency" as const : "routine" as const,
 				targetHeadroomTokens: emergencyPressureReached ? budget.targetHeadroomTokens : undefined,
+				estimateScale: estimateScale.scale(pressureOwner),
 			}
 			const remainingRecoveryTokens = outstandingCompressionTokens(state, progressInput)
 			if (remainingRecoveryTokens === 0) {
 				resetCompressionProgress(state)
 				warnedProgress.clear()
 			}
-			const planningRecoveryTokens = compressionPlanningTokens(
+			// Goals are provider-unit tokens; candidates and gains are measured
+			// with the local estimator, so size plans in estimate units.
+			const planningRecoveryTokens = estimateUnits(compressionPlanningTokens(
 				state,
 				progressInput,
 				remainingRecoveryTokens,
-			)
+			), progressInput.estimateScale)
 			const routineEscalated = !state.manualMode && routineNudgesAllowed &&
 				state.consecutiveIgnoredNudges > Math.max(0, Math.floor(effectiveConfig.compress.autoCompress.patience))
 			const progressPressureReached = emergencyPressureReached || routineEscalated
@@ -1506,6 +1517,7 @@ export default async function dcpModule(pi: ExtensionAPI, dependencies: { config
 			opportunityKind: reminderDelivered ? latestProviderOpportunityKind : undefined,
 		})
 		routinePressureTracker.beforeRequest()
+		estimateScale.beforeRequest()
 		diagnostic("request", { id: `${diagnosticEpoch}:${pending.lastAttemptId}`, reminder: reminderDelivered,
 			contentRevision: pending.contentRevision, attempts: pending.attempts, ambiguous: pending.ambiguous, snapshot: diagnosticSnapshot })
 
@@ -1564,6 +1576,7 @@ export default async function dcpModule(pi: ExtensionAPI, dependencies: { config
 			stopReason: typeof message.stopReason === "string" ? message.stopReason : undefined,
 		})
 		routinePressureTracker.complete(message, completion.status === "promote")
+		estimateScale.complete(message, completion.status === "promote")
 		latestProviderOpportunityAvailable = false
 		diagnostic("usage", dcpUsageObservation(message, completion, diagnosticEpoch))
 

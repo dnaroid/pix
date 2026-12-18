@@ -494,6 +494,7 @@ describe.serial("todo reducer", () => {
 		const state = { tasks: [{ id: 1, subject: "Deleted", status: "deleted" as const }], nextId: 2 };
 
 		expect(applyTaskMutation(state, "create", { action: "create" } as any).op).toMatchObject({ kind: "error", message: "subject required for create" });
+		expect(applyTaskMutation(state, "create", { action: "create", items: [{ subject: "A" }] } as any).op).toMatchObject({ kind: "error", message: "create takes a single subject; use batch_create for items" });
 		expect(applyTaskMutation(state, "create", { action: "create", subject: "Blocked", blockedBy: [99] } as any).op).toMatchObject({ kind: "error", message: "blockedBy: #99 not found" });
 		expect(applyTaskMutation(state, "create", { action: "create", subject: "Blocked", blockedBy: [1] } as any).op).toMatchObject({ kind: "error", message: "blockedBy: #1 is deleted" });
 	});
@@ -1207,7 +1208,7 @@ describe.serial("todo extension lifecycle", () => {
 		const pi = new FakePi();
 		const ctx = {
 			cwd: mkdtempSync(join(tmpdir(), "todo-thinking-nudge-")),
-			hasUI: false,
+			hasUI: true,
 			model: { reasoning: true, thinkingLevelMap: {} },
 			sessionManager: { getBranch: () => [] },
 			isIdle: () => true,
@@ -1493,7 +1494,7 @@ describe.serial("todo extension lifecycle", () => {
 		const pi = new FakePi();
 		const ctx = {
 			cwd: mkdtempSync(join(tmpdir(), "todo-non-report-")),
-			hasUI: false,
+			hasUI: true,
 			sessionManager: { getBranch: () => [] },
 			isIdle: () => true,
 			hasPendingMessages: () => false,
@@ -1578,7 +1579,7 @@ describe.serial("todo extension lifecycle", () => {
 		const pi = new FakePi();
 		const snapshot = { action: "create", params: {}, tasks: [{ id: 1, subject: "Unfinished", status: "pending" }, { id: 2, subject: "Later", status: "deferred" }], nextId: 3 };
 		const ctx = {
-			hasUI: false,
+			hasUI: true,
 			sessionManager: { getBranch: () => [{ type: "message", message: { role: "toolResult", toolName: "todo", details: snapshot } }] },
 			isIdle: () => true,
 			hasPendingMessages: () => false,
@@ -1616,7 +1617,7 @@ describe.serial("todo extension lifecycle", () => {
 		const pi = new FakePi();
 		const snapshot = { action: "create", params: {}, tasks: [{ id: 1, subject: "Finalize reply", status: "in_progress", activeForm: "reporting" }], nextId: 2 };
 		const ctx = {
-			hasUI: false,
+			hasUI: true,
 			sessionManager: { getBranch: () => [{ type: "message", message: { role: "toolResult", toolName: "todo", details: snapshot } }] },
 			isIdle: () => true,
 			hasPendingMessages: () => false,
@@ -1648,6 +1649,25 @@ describe.serial("todo extension lifecycle", () => {
 		}
 	});
 
+	test.serial("does not auto-nudge in print/JSON mode (no UI), so single-shot runs can exit", async () => {
+		const extension = (await import("../src/todo/index.js")).default;
+		const pi = new FakePi();
+		const snapshot = { action: "create", params: {}, tasks: [{ id: 1, subject: "Finalize reply", status: "in_progress" }], nextId: 2 };
+		const ctx = {
+			hasUI: false,
+			sessionManager: { getBranch: () => [{ type: "message", message: { role: "toolResult", toolName: "todo", details: snapshot } }] },
+			isIdle: () => true,
+			hasPendingMessages: () => false,
+		};
+		extension(pi as any);
+		await pi.emit("session_start", {}, ctx);
+		await pi.emit("agent_start", {}, ctx);
+		await pi.emit("agent_end", { messages: successfulAssistantMessages }, ctx);
+		await pi.emit("agent_settled", {}, ctx);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(pi.sentMessages).toHaveLength(0);
+	});
+
 	test.serial("does not queue a pre-final todo reconciliation follow-up after todo mutations", async () => {
 		const extension = (await import("../src/todo/index.js")).default;
 		const pi = new FakePi();
@@ -1677,7 +1697,7 @@ describe.serial("todo extension lifecycle", () => {
 			nextId: 3,
 		};
 		const ctx = {
-			hasUI: false,
+			hasUI: true,
 			sessionManager: { getBranch: () => [{ type: "message", message: { role: "toolResult", toolName: "todo", details: snapshot } }] },
 			isIdle: () => true,
 			hasPendingMessages: () => false,
@@ -1721,7 +1741,7 @@ describe.serial("todo extension lifecycle", () => {
 		const pi = new FakePi();
 		const snapshot = { action: "create", params: {}, tasks: [{ id: 1, subject: "Need answer", status: "in_progress", activeForm: "waiting" }], nextId: 2 };
 		const ctx = {
-			hasUI: false,
+			hasUI: true,
 			sessionManager: { getBranch: () => [{ type: "message", message: { role: "toolResult", toolName: "todo", details: snapshot } }] },
 			isIdle: () => true,
 			hasPendingMessages: () => false,
@@ -1757,7 +1777,7 @@ describe.serial("todo extension lifecycle", () => {
 		const pi = new FakePi();
 		const snapshot = { action: "create", params: {}, tasks: [{ id: 1, subject: "Live run", status: "pending" }], nextId: 2 };
 		const ctx = {
-			hasUI: false,
+			hasUI: true,
 			sessionManager: { getBranch: () => [{ type: "message", message: { role: "toolResult", toolName: "todo", details: snapshot } }] },
 			isIdle: () => true,
 			hasPendingMessages: () => false,

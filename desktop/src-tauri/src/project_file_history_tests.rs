@@ -126,7 +126,7 @@ fn finder_move_partial_success_remains_undoable_and_local_paths_are_remapped() {
     target.write("local", "two");
     fs::create_dir(target.0.join("dest")).unwrap();
     let request = finder_move(&[source.0.join("a"), target.0.join("local")], "dest");
-    let receipt = execute_with(&target.0, request, |index| {
+    let receipt = execute_with(&target.0, request, false, |index| {
         if index == 1 {
             target.write("dest/local", "racing file");
         }
@@ -201,31 +201,70 @@ fn finder_copy_rejects_recursion_protected_destinations_and_missing_sources() {
 }
 
 #[test]
-fn finder_copy_rejects_symlinks_and_keeps_a_late_successful_prefix_undoable() {
+fn finder_copy_duplicates_symlinks_as_links_and_undoes() {
     use std::os::unix::fs::symlink;
     let source = Workspace::new();
     let target = Workspace::new();
     source.write("file", "source");
     symlink(source.0.join("file"), source.0.join("link")).unwrap();
-    assert!(execute(
-        &target.0,
-        finder_copy(&[source.0.join("file"), source.0.join("link")], "")
-    )
-    .is_err());
-    assert!(!target.exists("file"));
     fs::create_dir(source.0.join("folder")).unwrap();
     symlink(source.0.join("file"), source.0.join("folder/link")).unwrap();
     let receipt = execute(
         &target.0,
-        finder_copy(&[source.0.join("file"), source.0.join("folder")], ""),
+        finder_copy(
+            &[
+                source.0.join("file"),
+                source.0.join("link"),
+                source.0.join("folder"),
+            ],
+            "",
+        ),
     )
     .unwrap();
-    assert!(receipt.warning.is_some());
-    assert_eq!(receipt.changes.len(), 1);
-    assert!(!target.exists("folder"));
+    assert!(receipt.warning.is_none());
+    assert_eq!(receipt.changes.len(), 3);
+    for path in ["link", "folder/link"] {
+        let copied = target.0.join(path);
+        assert!(fs::symlink_metadata(&copied).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_link(&copied).unwrap(), source.0.join("file"));
+    }
     replay(&target.0, &receipt.token, true).unwrap();
     assert!(!target.exists("file"));
+    assert!(fs::symlink_metadata(target.0.join("link")).is_err());
     assert_eq!(source.read("file"), "source");
+}
+
+#[test]
+fn changes_through_symlinks_require_confirmation_and_undo_reuses_it() {
+    use std::os::unix::fs::symlink;
+    let w = Workspace::new();
+    let outside = Workspace::new();
+    outside.write("page", "data");
+    symlink(&outside.0, w.0.join("linked")).unwrap();
+    let request = || Request::Delete {
+        paths: vec!["linked/page".into()],
+    };
+    let error = execute(&w.0, request()).err().unwrap();
+    assert!(error.starts_with(crate::SYMLINK_CONFIRMATION_REQUIRED), "{error}");
+    assert_eq!(outside.read("page"), "data");
+    let receipt = execute_request(&w.0, request(), true).unwrap();
+    assert!(!outside.exists("page"));
+    replay(&w.0, &receipt.token, true).unwrap();
+    assert_eq!(outside.read("page"), "data");
+    // Renaming the link itself moves the link, never its target.
+    let renamed = execute_request(
+        &w.0,
+        Request::Rename {
+            path: "linked".into(),
+            name: "alias".into(),
+        },
+        true,
+    )
+    .unwrap();
+    assert!(fs::symlink_metadata(w.0.join("alias")).unwrap().file_type().is_symlink());
+    assert_eq!(outside.read("page"), "data");
+    replay(&w.0, &renamed.token, true).unwrap();
+    assert!(fs::symlink_metadata(w.0.join("linked")).unwrap().file_type().is_symlink());
 }
 
 struct Workspace(PathBuf);
@@ -351,6 +390,7 @@ fn conflicts_are_preflighted_and_late_collisions_retain_an_undoable_prefix() {
             paths: vec!["one".into(), "two".into()],
             destination: "target".into(),
         },
+        false,
         |index| {
             if index == 1 {
                 w.write("target/two", "racer");
@@ -511,6 +551,7 @@ fn failed_copy_removes_its_stage_and_the_unused_history_folder() {
             destination: "dest".into(),
             source_workspace: None,
         },
+        false,
         |_| fs::create_dir(w.0.join("dest/folder")).unwrap(),
     );
     assert!(error.is_err());

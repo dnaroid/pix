@@ -627,6 +627,9 @@ struct ProjectTreeEntry {
     name: String,
     path: String,
     kind: ProjectTreeEntryKind,
+    /// The entry itself is a symbolic link; `kind` describes its target.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    symlink: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     wiki_checked: Option<bool>,
 }
@@ -1284,6 +1287,7 @@ async fn write_project_file(
     path: String,
     content: String,
     expected_content: Option<String>,
+    allow_symlinks: Option<bool>,
 ) -> Result<ProjectFilePreview, String> {
     run_blocking(move || {
         write_project_file_with_expected_from(
@@ -1291,6 +1295,7 @@ async fn write_project_file(
             Path::new(&path),
             &content,
             expected_content.as_deref(),
+            allow_symlinks.unwrap_or(false),
         )
     })
     .await
@@ -1403,8 +1408,16 @@ async fn delete_project_entry(workspace: String, path: String) -> Result<(), Str
 async fn mutate_project_entries(
     workspace: String,
     request: project_file_history::Request,
+    allow_symlinks: Option<bool>,
 ) -> Result<project_file_history::Receipt, String> {
-    run_blocking(move || project_file_history::execute(Path::new(&workspace), request)).await
+    run_blocking(move || {
+        project_file_history::execute_request(
+            Path::new(&workspace),
+            request,
+            allow_symlinks.unwrap_or(false),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -2271,11 +2284,7 @@ fn read_project_file_from(
     max_bytes: u64,
 ) -> Result<ProjectFilePreview, String> {
     let (root, file_path) = resolve_project_file_path(workspace, relative_path)?;
-    let display_path = file_path
-        .strip_prefix(&root)
-        .unwrap_or(relative_path)
-        .to_string_lossy()
-        .replace('\\', "/");
+    let display_path = project_display_path(&root, &file_path, relative_path);
     read_text_file_from(&file_path, display_path, max_bytes)
 }
 
@@ -2285,7 +2294,7 @@ fn write_project_file_from(
     relative_path: &Path,
     content: &str,
 ) -> Result<ProjectFilePreview, String> {
-    write_project_file_with_expected_from(workspace, relative_path, content, None)
+    write_project_file_with_expected_from(workspace, relative_path, content, None, false)
 }
 
 fn write_project_file_with_expected_from(
@@ -2293,6 +2302,7 @@ fn write_project_file_with_expected_from(
     relative_path: &Path,
     content: &str,
     expected_content: Option<&str>,
+    allow_symlinks: bool,
 ) -> Result<ProjectFilePreview, String> {
     if content.len() as u64 > MAX_PROJECT_FILE_PREVIEW_BYTES {
         return Err("project file is too large to save (maximum 2 MB)".to_owned());
@@ -2301,17 +2311,10 @@ fn write_project_file_with_expected_from(
 
     let root = canonical_workspace(workspace)?;
     let unresolved = root.join(relative_path);
-    let unresolved_metadata = fs::symlink_metadata(&unresolved)
-        .map_err(|error| format!("failed to inspect {}: {error}", unresolved.display()))?;
-    if unresolved_metadata.file_type().is_symlink() {
-        return Err("project file editor does not follow symbolic links".to_owned());
-    }
-
+    require_symlink_confirmation(&root, relative_path, allow_symlinks)?;
+    // The real target is replaced atomically; the link itself is preserved.
     let target = fs::canonicalize(&unresolved)
         .map_err(|error| format!("failed to resolve {}: {error}", unresolved.display()))?;
-    if !target.starts_with(&root) {
-        return Err("project file resolves outside the workspace".to_owned());
-    }
     let metadata = fs::metadata(&target)
         .map_err(|error| format!("failed to inspect {}: {error}", target.display()))?;
     if !metadata.is_file() {
@@ -2321,11 +2324,7 @@ fn write_project_file_with_expected_from(
         return Err(format!("{} is read-only", relative_path.display()));
     }
 
-    let display_path = target
-        .strip_prefix(&root)
-        .unwrap_or(relative_path)
-        .to_string_lossy()
-        .replace('\\', "/");
+    let display_path = project_display_path(&root, &target, relative_path);
     // Keep the generic editor limited to the same existing UTF-8 text files
     // that Preview can read. This intentionally refuses binary files even if a
     // caller bypasses the frontend.
@@ -2404,6 +2403,9 @@ fn list_project_directory_from(
     relative_path: Option<&Path>,
 ) -> Result<Vec<ProjectTreeEntry>, String> {
     let (root, directory) = resolve_project_directory_path(workspace, relative_path)?;
+    // Build child paths from the logical path: a linked folder may resolve
+    // anywhere, but its entries stay addressable through the link.
+    let logical_parent = relative_path.map(logical_project_path).unwrap_or_default();
     let mut entries = Vec::new();
     for entry in fs::read_dir(&directory)
         .map_err(|error| format!("failed to read {}: {error}", directory.display()))?
@@ -2420,28 +2422,19 @@ fn list_project_directory_from(
         let file_type = entry
             .file_type()
             .map_err(|error| format!("failed to inspect {}: {error}", entry.path().display()))?;
-        // Do not follow workspace symlinks from the renderer-facing explorer.
-        // This keeps every listed target anchored to the canonical workspace.
-        if file_type.is_symlink() {
-            continue;
-        }
-        let kind = if file_type.is_dir() {
-            ProjectTreeEntryKind::Directory
-        } else if file_type.is_file() {
-            ProjectTreeEntryKind::File
-        } else {
+        let Some((kind, symlink)) = project_tree_entry_kind(&entry.path(), file_type) else {
             continue;
         };
-        let path = entry
-            .path()
-            .strip_prefix(&root)
-            .map_err(|_| "project tree entry resolves outside the workspace".to_owned())?
-            .to_string_lossy()
-            .replace('\\', "/");
+        let path = if logical_parent.is_empty() {
+            name.clone()
+        } else {
+            format!("{logical_parent}/{name}")
+        };
         entries.push(ProjectTreeEntry {
             name,
             path,
             kind,
+            symlink,
             wiki_checked: None,
         });
         if entries.len() > 2_000 {
@@ -2481,15 +2474,12 @@ fn resolve_project_entry_path(
     validate_workspace_relative_path(relative_path, "project entry")?;
     let root = canonical_workspace(workspace)?;
     let unresolved = root.join(relative_path);
-    let metadata = fs::symlink_metadata(&unresolved)
-        .map_err(|error| format!("failed to inspect {}: {error}", unresolved.display()))?;
-    if metadata.file_type().is_symlink() {
-        return Err("project explorer does not follow symbolic links".to_owned());
-    }
+    // Symbolic links are followed like regular entries; callers that change
+    // the entry must first call `require_symlink_confirmation`.
     let target = fs::canonicalize(&unresolved)
         .map_err(|error| format!("failed to resolve {}: {error}", unresolved.display()))?;
-    if target == root || !target.starts_with(&root) {
-        return Err("project entry resolves outside the editable workspace".to_owned());
+    if target == root {
+        return Err("project entry resolves to the workspace root".to_owned());
     }
     Ok((root, target))
 }
@@ -2497,16 +2487,8 @@ fn resolve_project_entry_path(
 fn project_tree_entry_from_path(root: &Path, path: &Path) -> Result<ProjectTreeEntry, String> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| format!("failed to inspect {}: {error}", path.display()))?;
-    if metadata.file_type().is_symlink() {
-        return Err("project explorer does not expose symbolic links".to_owned());
-    }
-    let kind = if metadata.is_dir() {
-        ProjectTreeEntryKind::Directory
-    } else if metadata.is_file() {
-        ProjectTreeEntryKind::File
-    } else {
-        return Err(format!("{} is not a file or directory", path.display()));
-    };
+    let (kind, symlink) = project_tree_entry_kind(path, metadata.file_type())
+        .ok_or_else(|| format!("{} is not a file or directory", path.display()))?;
     let name = path
         .file_name()
         .and_then(|value| value.to_str())
@@ -2521,6 +2503,7 @@ fn project_tree_entry_from_path(root: &Path, path: &Path) -> Result<ProjectTreeE
         name,
         path: relative,
         kind,
+        symlink,
         wiki_checked: None,
     })
 }
@@ -2534,6 +2517,9 @@ fn create_project_entry_from(
 ) -> Result<ProjectTreeEntry, String> {
     validate_project_entry_name(name)?;
     let (root, directory) = resolve_project_directory_path(workspace, parent)?;
+    if let Some(parent) = parent {
+        require_symlink_confirmation(&root, parent, false)?;
+    }
     let target = directory.join(name);
     if fs::symlink_metadata(&target).is_ok() {
         return Err(format!("{} already exists", target.display()));
@@ -2583,6 +2569,7 @@ fn rename_project_entry_from(
 ) -> Result<ProjectTreeEntry, String> {
     validate_project_entry_name(name)?;
     let (root, source) = resolve_project_entry_path(workspace, relative_path)?;
+    require_symlink_confirmation(&root, relative_path, false)?;
     let parent = source
         .parent()
         .ok_or_else(|| "project entry has no parent directory".to_owned())?;
@@ -2648,7 +2635,8 @@ fn copy_project_path(source: &Path, target: &Path) -> Result<(), String> {
     let metadata = fs::symlink_metadata(source)
         .map_err(|error| format!("failed to inspect {}: {error}", source.display()))?;
     if metadata.file_type().is_symlink() {
-        return Err(format!("cannot copy symbolic link {}", source.display()));
+        // Duplicate the link itself: following it could recurse through cycles.
+        return copy_project_symlink(source, target);
     }
     if metadata.is_file() {
         let mut input = fs::File::open(source)
@@ -2699,6 +2687,19 @@ fn copy_project_path(source: &Path, target: &Path) -> Result<(), String> {
     result
 }
 
+#[cfg(unix)]
+fn copy_project_symlink(source: &Path, target: &Path) -> Result<(), String> {
+    let link = fs::read_link(source)
+        .map_err(|error| format!("failed to read link {}: {error}", source.display()))?;
+    std::os::unix::fs::symlink(&link, target)
+        .map_err(|error| format!("failed to create link {}: {error}", target.display()))
+}
+
+#[cfg(not(unix))]
+fn copy_project_symlink(source: &Path, _target: &Path) -> Result<(), String> {
+    Err(format!("cannot copy symbolic link {}", source.display()))
+}
+
 fn remove_project_path_if_exists(path: &Path) {
     let Ok(metadata) = fs::symlink_metadata(path) else {
         return;
@@ -2728,6 +2729,9 @@ fn copy_project_entry_between(
     let (_, source) = resolve_project_entry_path(source_workspace, relative_path)?;
     let (root, destination_directory) =
         resolve_project_directory_path(destination_workspace, destination)?;
+    if let Some(destination) = destination {
+        require_symlink_confirmation(&root, destination, false)?;
+    }
     let metadata = fs::symlink_metadata(&source)
         .map_err(|error| format!("failed to inspect {}: {error}", source.display()))?;
     if metadata.is_dir() && destination_directory.starts_with(&source) {
@@ -2745,7 +2749,8 @@ fn copy_project_entry_between(
 }
 
 fn delete_project_entry_from(workspace: &Path, relative_path: &Path) -> Result<(), String> {
-    let (_, target) = resolve_project_entry_path(workspace, relative_path)?;
+    let (root, target) = resolve_project_entry_path(workspace, relative_path)?;
+    require_symlink_confirmation(&root, relative_path, false)?;
     let metadata = fs::symlink_metadata(&target)
         .map_err(|error| format!("failed to inspect {}: {error}", target.display()))?;
     let parent = target
@@ -2777,18 +2782,10 @@ fn resolve_project_directory_path(
     };
     validate_workspace_relative_path(relative_path, "project directory")?;
     let unresolved = root.join(relative_path);
-    if fs::symlink_metadata(&unresolved)
-        .map_err(|error| format!("failed to inspect {}: {error}", unresolved.display()))?
-        .file_type()
-        .is_symlink()
-    {
-        return Err("project explorer does not follow symbolic links".to_owned());
-    }
+    // Linked folders are followed, including targets outside the workspace;
+    // mutating callers require confirmation via `require_symlink_confirmation`.
     let directory = fs::canonicalize(&unresolved)
         .map_err(|error| format!("failed to resolve {}: {error}", unresolved.display()))?;
-    if !directory.starts_with(&root) {
-        return Err("project directory resolves outside the workspace".to_owned());
-    }
     if !directory.is_dir() {
         return Err(format!("{} is not a directory", relative_path.display()));
     }
@@ -2805,25 +2802,15 @@ fn resolve_external_editor_target(
     };
     validate_workspace_relative_path(relative_path, "external editor target")?;
     let unresolved = root.join(relative_path);
-    if fs::symlink_metadata(&unresolved)
-        .map_err(|error| format!("failed to inspect {}: {error}", unresolved.display()))?
-        .file_type()
-        .is_symlink()
-    {
-        return Err("external editor target cannot be a symbolic link".to_owned());
-    }
-    let target = fs::canonicalize(&unresolved)
-        .map_err(|error| format!("failed to resolve {}: {error}", unresolved.display()))?;
-    if !target.starts_with(&root) {
-        return Err("external editor target resolves outside the workspace".to_owned());
-    }
-    Ok(target)
+    // Opening does not change anything, so symbolic links are followed.
+    fs::canonicalize(&unresolved)
+        .map_err(|error| format!("failed to resolve {}: {error}", unresolved.display()))
 }
 
 /// Resolve a reveal request to the canonical workspace root plus canonical target.
 ///
-/// Reveal reuses the external-editor resolver so both features agree on escape
-/// and symbolic-link rejection, while the root itself stays a valid target.
+/// Reveal reuses the external-editor resolver so both features agree on path
+/// validation and symbolic-link following, while the root stays a valid target.
 fn resolve_reveal_target(
     workspace: &Path,
     relative_path: Option<&Path>,
@@ -2880,6 +2867,91 @@ fn plan_reveal_entry(
     }
     RevealPlan::SelectEntry {
         target: target.to_path_buf(),
+    }
+}
+
+/// Error prefix the Files UI recognizes to ask before changing through a link.
+pub(crate) const SYMLINK_CONFIRMATION_REQUIRED: &str = "symlink-confirmation-required";
+
+pub(crate) fn symlink_confirmation_error(path: &str) -> String {
+    format!("{SYMLINK_CONFIRMATION_REQUIRED}: {path} is reached through a symbolic link; confirm the change first")
+}
+
+/// True when any existing component of a workspace-relative path is a symbolic link.
+fn path_crosses_symlink(root: &Path, relative_path: &Path) -> bool {
+    let mut current = root.to_path_buf();
+    for component in relative_path.components() {
+        current.push(component);
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => return true,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// Symbolic links are followed like regular entries, but changes through them
+/// need an explicit user confirmation passed by the caller.
+fn require_symlink_confirmation(
+    root: &Path,
+    relative_path: &Path,
+    allow_symlinks: bool,
+) -> Result<(), String> {
+    if !allow_symlinks && path_crosses_symlink(root, relative_path) {
+        return Err(symlink_confirmation_error(
+            &relative_path.to_string_lossy().replace('\\', "/"),
+        ));
+    }
+    Ok(())
+}
+
+/// Workspace-relative path normalized to `/`-separated normal components.
+fn logical_project_path(relative_path: &Path) -> String {
+    relative_path
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Path shown for a resolved file: the real workspace path when it stays
+/// inside without links, otherwise the logical path the user opened.
+fn project_display_path(root: &Path, target: &Path, relative_path: &Path) -> String {
+    if path_crosses_symlink(root, relative_path) {
+        return logical_project_path(relative_path);
+    }
+    target
+        .strip_prefix(root)
+        .unwrap_or(relative_path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// Classify an entry, following symbolic links for the displayed kind.
+/// Broken links are shown as files so they can still be renamed or deleted.
+fn project_tree_entry_kind(
+    path: &Path,
+    file_type: fs::FileType,
+) -> Option<(ProjectTreeEntryKind, bool)> {
+    if file_type.is_symlink() {
+        let directory = fs::metadata(path).is_ok_and(|target| target.is_dir());
+        let kind = if directory {
+            ProjectTreeEntryKind::Directory
+        } else {
+            ProjectTreeEntryKind::File
+        };
+        return Some((kind, true));
+    }
+    if file_type.is_dir() {
+        Some((ProjectTreeEntryKind::Directory, false))
+    } else if file_type.is_file() {
+        Some((ProjectTreeEntryKind::File, false))
+    } else {
+        None
     }
 }
 
@@ -6864,15 +6936,13 @@ fn resolve_project_file_path(
         return Err(format!("{} is not a workspace directory", root.display()));
     }
 
+    // Reading follows symbolic links, including targets outside the workspace.
     let file_path = fs::canonicalize(root.join(relative_path)).map_err(|error| {
         format!(
             "failed to resolve project file {}: {error}",
             relative_path.display()
         )
     })?;
-    if !file_path.starts_with(&root) {
-        return Err("project file path resolves outside the workspace".to_owned());
-    }
 
     let metadata = fs::metadata(&file_path)
         .map_err(|error| format!("failed to inspect {}: {error}", file_path.display()))?;
@@ -9619,7 +9689,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn project_entry_copy_rejects_nested_symbolic_links_and_cleans_partial_copy() {
+    fn project_entry_copy_duplicates_nested_symbolic_links_as_links() {
         use std::os::unix::fs::symlink;
 
         let workspace = temporary_workspace("project-tree-copy-symlink");
@@ -9633,8 +9703,10 @@ mod tests {
         )
         .expect("create nested symlink");
 
-        assert!(copy_project_entry_from(&workspace, Path::new("src"), None).is_err());
-        assert!(!workspace.join("src copy").exists());
+        copy_project_entry_from(&workspace, Path::new("src"), None).expect("copy with link");
+        let copied = workspace.join("src copy/nested/secret.txt");
+        assert!(fs::symlink_metadata(&copied).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_link(&copied).unwrap(), outside.join("secret.txt"));
 
         fs::remove_dir_all(workspace).expect("remove temporary workspace");
         fs::remove_dir_all(outside).expect("remove temporary outside workspace");
@@ -9765,7 +9837,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn reveal_targets_reject_symbolic_links() {
+    fn reveal_targets_follow_symbolic_links() {
         use std::os::unix::fs::symlink;
 
         let workspace = temporary_workspace("reveal-project-entry-symlink");
@@ -9776,7 +9848,9 @@ mod tests {
             workspace.join("secret-link.txt"),
         )
         .expect("create symlink");
-        assert!(resolve_reveal_target(&workspace, Some(Path::new("secret-link.txt"))).is_err());
+        let (_, target) = resolve_reveal_target(&workspace, Some(Path::new("secret-link.txt")))
+            .expect("reveal follows link");
+        assert_eq!(target, fs::canonicalize(outside.join("secret.txt")).unwrap());
         fs::remove_dir_all(workspace).expect("remove temporary workspace");
         fs::remove_dir_all(outside).expect("remove outside workspace");
     }
@@ -9851,23 +9925,74 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn project_tree_skips_symbolic_links() {
+    fn project_tree_follows_symbolic_links_and_confirms_changes() {
         use std::os::unix::fs::symlink;
 
         let workspace = temporary_workspace("project-tree-symlink-workspace");
         let outside = temporary_workspace("project-tree-symlink-outside");
         fs::write(outside.join("secret.txt"), "secret\n").expect("write outside file");
+        fs::create_dir(outside.join("docs")).expect("create outside folder");
+        fs::write(outside.join("docs/page.md"), "page\n").expect("write outside page");
         symlink(
             outside.join("secret.txt"),
             workspace.join("secret-link.txt"),
         )
         .expect("create file symlink");
+        symlink(outside.join("docs"), workspace.join("docs-link")).expect("create dir symlink");
+        symlink(outside.join("missing"), workspace.join("broken")).expect("create broken link");
 
         let entries = list_project_directory_from(&workspace, None).expect("list project root");
-        assert!(entries.iter().all(|entry| entry.name != "secret-link.txt"));
-        assert!(
-            resolve_external_editor_target(&workspace, Some(Path::new("secret-link.txt"))).is_err()
+        let find = |name: &str| entries.iter().find(|entry| entry.name == name).unwrap();
+        assert!(find("secret-link.txt").symlink);
+        assert_eq!(find("secret-link.txt").kind, ProjectTreeEntryKind::File);
+        assert_eq!(find("docs-link").kind, ProjectTreeEntryKind::Directory);
+        assert!(find("broken").symlink);
+        let nested = list_project_directory_from(&workspace, Some(Path::new("docs-link")))
+            .expect("list linked folder");
+        assert_eq!(nested[0].path, "docs-link/page.md");
+        assert!(!nested[0].symlink);
+
+        let read = read_project_file_from(
+            &workspace,
+            Path::new("docs-link/page.md"),
+            MAX_PROJECT_FILE_PREVIEW_BYTES,
+        )
+        .expect("read through link");
+        assert_eq!(read.path, "docs-link/page.md");
+        assert_eq!(read.content, "page\n");
+        assert_eq!(
+            resolve_external_editor_target(&workspace, Some(Path::new("secret-link.txt")))
+                .expect("open link target"),
+            fs::canonicalize(outside.join("secret.txt")).unwrap()
         );
+
+        // Changes through a link need explicit confirmation; the link survives.
+        let error = write_project_file_with_expected_from(
+            &workspace,
+            Path::new("secret-link.txt"),
+            "changed\n",
+            None,
+            false,
+        )
+        .err()
+        .expect("unconfirmed write through a link must fail");
+        assert!(error.starts_with(SYMLINK_CONFIRMATION_REQUIRED), "{error}");
+        assert_eq!(fs::read_to_string(outside.join("secret.txt")).unwrap(), "secret\n");
+        write_project_file_with_expected_from(
+            &workspace,
+            Path::new("secret-link.txt"),
+            "changed\n",
+            Some("secret\n"),
+            true,
+        )
+        .expect("confirmed write");
+        assert_eq!(fs::read_to_string(outside.join("secret.txt")).unwrap(), "changed\n");
+        assert!(fs::symlink_metadata(workspace.join("secret-link.txt"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert!(delete_project_entry_from(&workspace, Path::new("docs-link/page.md")).is_err());
+        assert!(outside.join("docs/page.md").exists());
         fs::remove_dir_all(workspace).expect("remove temporary workspace");
         fs::remove_dir_all(outside).expect("remove outside workspace");
     }
@@ -10866,6 +10991,7 @@ mod tests {
             Path::new("wiki/index.md"),
             "# Game rules\n\nStale draft.\n",
             Some(original),
+            false,
         )
         .err()
         .expect("stale content must not overwrite the current document");
@@ -10898,6 +11024,7 @@ mod tests {
             Path::new("wiki/index.md"),
             "# Game rules\n",
             Some(""),
+            false,
         )
         .expect("initialize an unchanged empty document");
         assert_eq!(initial.path, "wiki/index.md");
@@ -10907,6 +11034,7 @@ mod tests {
             Path::new("wiki/index.md"),
             "# Game rules\n\nThree action points per turn.\n",
             Some(&initial.content),
+            false,
         )
         .expect("save a draft based on the current document");
         assert_eq!(
@@ -11474,7 +11602,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn rejects_project_media_symlinks_outside_the_workspace() {
+    fn resolves_project_media_symlinks_outside_the_workspace() {
         use std::os::unix::fs::symlink;
 
         let workspace = temporary_workspace("project-media-symlink-workspace");
@@ -11484,7 +11612,7 @@ mod tests {
         symlink(outside.join("outside.png"), workspace.join("outside.png"))
             .expect("create media symlink");
 
-        assert!(resolve_project_media_from(&workspace, Path::new("outside.png")).is_err());
+        assert!(resolve_project_media_from(&workspace, Path::new("outside.png")).is_ok());
         fs::remove_dir_all(workspace).expect("remove temporary workspace");
         fs::remove_dir_all(outside).expect("remove outside directory");
     }

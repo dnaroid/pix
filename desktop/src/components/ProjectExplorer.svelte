@@ -25,6 +25,8 @@
   import FileText from "@lucide/svelte/icons/file-text";
   import Folder from "@lucide/svelte/icons/folder";
   import FolderCog from "@lucide/svelte/icons/folder-cog";
+  import FolderSymlink from "@lucide/svelte/icons/folder-symlink";
+  import FileSymlink from "@lucide/svelte/icons/file-symlink";
   import FileCog from "@lucide/svelte/icons/file-cog";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
   import FolderSearch from "@lucide/svelte/icons/folder-search";
@@ -948,7 +950,7 @@
             ]}
             type="button"
             role="treeitem"
-            title={`${entry.path || workspace}${emphasis ? ` · ${emphasis}` : ""}${gitDecoration ? ` · ${gitDecoration.label}` : ""} · Shift+Enter opens in ${externalEditorLabel}`}
+            title={`${entry.path || workspace}${entry.symlink ? " · symbolic link" : ""}${emphasis ? ` · ${emphasis}` : ""}${gitDecoration ? ` · ${gitDecoration.label}` : ""} · Shift+Enter opens in ${externalEditorLabel}`}
             aria-label={gitDecoration ? `${entry.name} · ${gitDecoration.label}` : entry.name}
             aria-level={row.depth + 1}
             aria-expanded={entry.kind === "directory" ? expanded : undefined}
@@ -978,6 +980,8 @@
               </span>
               {#if emphasis}
                 <FolderCog class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+              {:else if entry.symlink}
+                <FolderSymlink class="h-3.5 w-3.5 shrink-0 text-primary/75" aria-hidden="true" />
               {:else}
                 <Folder class="h-3.5 w-3.5 shrink-0 text-primary/75" aria-hidden="true" />
               {/if}
@@ -985,6 +989,7 @@
               <span class="w-4 shrink-0" aria-hidden="true"></span>
               {@const iconKind = fileIconKind(entry.path)}
               {#if emphasis}<FileCog class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+              {:else if entry.symlink}<FileSymlink class="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               {:else if iconKind === "text"}<FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               {:else if iconKind === "code"}<FileCode class="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               {:else if iconKind === "image"}<ImageIcon class="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />

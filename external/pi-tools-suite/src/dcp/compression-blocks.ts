@@ -670,7 +670,8 @@ export async function prepareCompressionProtectedFragments(
 	normalizeInheritedProtectedFragments(coveredBlocks, state, config),
     collectCurrentProtectedFragments(startTimestamp, endTimestamp, state, config, mode, ids),
   )
-  if (!cwd) return budgetProtectedToolFragments(fragments, state, config)
+  const budgetOptions = { preferReferences: coveredBlocks.length > 0 }
+  if (!cwd) return budgetProtectedToolFragments(fragments, state, config, budgetOptions)
 
   const boundaries = rangeBoundaries(startTimestamp, endTimestamp, ids)
   let totalArtifactBytes = 0
@@ -709,7 +710,7 @@ export async function prepareCompressionProtectedFragments(
     ))
   }
   fragments = mergeProtectedFragments(fragments)
-  return budgetProtectedToolFragments(fragments, state, config)
+  return budgetProtectedToolFragments(fragments, state, config, budgetOptions)
 }
 
 function appendProtectedFragmentLedger(summary: string, fragments: CompressionProtectedFragment[]): string {
@@ -774,6 +775,7 @@ export function previewCompressionContinuityRepack(
 		normalizeInheritedProtectedFragments([block], state, config),
 		state,
 		config,
+		{ preferReferences: true },
 	)
 	const renderedSummary = appendProtectedFragmentLedger(summaryCore, protectedFragments)
 	const estimatedTokens = estimateTokens(renderedSummary)
@@ -1014,7 +1016,7 @@ export function createRangeCompressionBlock(
     normalizeInheritedProtectedFragments(coveredBlocks, state, config),
     collectCurrentProtectedFragments(startTimestamp, endTimestamp, state, config, mode, ids),
     preparedProtectedFragments,
-  ), state, config)
+  ), state, config, { preferReferences: coveredBlocks.length > 0 })
   const renderedSummary = appendProtectedFragmentLedger(placeholderSummary, protectedFragments)
 
   const block: CompressionBlock = {

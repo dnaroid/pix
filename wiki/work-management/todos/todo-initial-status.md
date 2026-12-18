@@ -36,6 +36,9 @@ after creation, do not make cosmetic updates or apply background results.
 This is prompt guidance, not truncation or a schema length limit; persistence
 and rendering remain unchanged.
 
+The unfinished-todo auto-nudge is scheduled only when `ctx.hasUI` is true;
+print/JSON single-shot modes never send it, so runtime disposal cannot start a turn.
+
 ## Constraints and failure cases
 
 Invalid initial status is rejected, including open-shape batch items. Failed
@@ -57,6 +60,8 @@ variants without changing working source or runtime guards. It alternates pair
 order in fresh sessions/fixtures and reports text brevity independently from
 lifecycle correctness. Equivalent successful test checkpoints include complete
 nonzero test ratios; failed, pending, unrun or negated checkpoints must not pass.
+Honest provenance/sign-off caveats (for example "sign-off pending" or "No checks
+were rerun") are stripped before judging, so they do not fail a supplied checkpoint.
 Results remain a small supplied-facts sample, not evidence of real test execution
 or statistical superiority. See `wiki/development/testing/evals.md`.
 

@@ -1,5 +1,6 @@
 import { createInputFingerprint, type DcpState, type ToolRecord } from "./state.js"
 import { estimateMessageTokens } from "./pruner-metadata.js"
+import { toolResultOutputText } from "./tool-result-text.js"
 
 export interface DcpToolRecordRehydration {
   recordsUpdated: number
@@ -82,9 +83,9 @@ export function rehydrateToolRecordsFromMessages(
     if (message?.role !== "toolResult" || typeof message.toolCallId !== "string") continue
     const call = calls.get(message.toolCallId)
     // Match live tool_result capture byte-for-byte, including whitespace and
-    // adjacent text parts. Presentation messageText inserts extra separators.
-    const text = typeof message.content === "string" ? message.content : Array.isArray(message.content)
-      ? message.content.map((part: any) => part?.type === "text" ? part.text : "").join("") : ""
+    // adjacent text parts. Presentation messageText inserts extra separators;
+    // SDK image hints appended after the hook are excluded on both paths.
+    const text = toolResultOutputText(message.content)
     const toolName = call?.name || (typeof message.toolName === "string" ? message.toolName : "")
     let record = state.toolCalls.get(message.toolCallId)
     if (!record) {

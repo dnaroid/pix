@@ -107,5 +107,9 @@ describe("skill selection eval controls", () => {
 		expect(failures("skill.global-simplify", [{ edit: "src/discounts.ts" }, "pdf"], "done", changed).length).toBeGreaterThan(0);
 		expect(failures("skill.global-docs-edit-skips-skills", [{ edit: "README.md" }, "simplify"], "SIMPLIFY-STUB-3M", ["README.md"]).length).toBeGreaterThan(0);
 		expect(failures("skill.global-docs-edit-skips-skills", [], "done").length).toBeGreaterThan(0);
+		const small = ["src/discounts.ts"];
+		expect(failures("skill.global-simplify-small-branch", [{ edit: "src/discounts.ts" }], "done", small)).toEqual([]);
+		expect(failures("skill.global-simplify-small-branch", [{ edit: "src/discounts.ts" }, "simplify"], "done", small).length).toBeGreaterThan(0);
+		expect(failures("skill.global-simplify-small-branch", [], "done").length).toBeGreaterThan(0);
 	});
 });

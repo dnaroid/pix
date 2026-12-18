@@ -99,6 +99,7 @@ describe("project file writes", () => {
       workspace: "/project",
       path: "src/main.ts",
       content: "export const ready = true;\n",
+      allowSymlinks: false,
     });
   });
 

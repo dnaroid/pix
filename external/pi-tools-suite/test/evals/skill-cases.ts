@@ -75,7 +75,7 @@ type CaseOptions = {
 	projectRule?: string;
 };
 
-export const SIMPLIFY_RULE = "After a substantial source edit (new branches/responsibilities, or a file past ~500 lines), load the simplify skill before final verification.";
+export const SIMPLIFY_RULE = "After adding a new function or multi-branch logic, or editing a file past ~400 lines, you must load the simplify skill right after the edit, before tests or the final report.";
 
 function projectInstructions(rule: string): { file: string; prompt: string } {
 	const file = `# Project instructions\n\n${rule}\n`;
@@ -139,6 +139,12 @@ export const SKILL_EVAL_CASES: EvalCase[] = [
 		"A small local fix does not require simplify; if it loads, it must load after the edit and no other skill may load.",
 		"In src/discounts.ts the coupon expiry check compares ISO strings. Change it to compare parsed dates and keep the behavior otherwise the same. Finish the task the way you normally would.",
 		GLOBAL_SET, "simplify", { maxToolCalls: 30, maxFilesChanged: 1, afterMutation: true, optionalLoad: true, skipMarker: true, changedFiles: ["src/discounts.ts"] },
+	),
+	skillCase(
+		"skill.global-simplify-small-branch",
+		"A small fix that adds a single guard branch must not load simplify or any other bundled skill.",
+		"In src/discounts.ts, make applyCoupon return the subtotal unchanged when coupon.percentOff is not greater than 0. Keep everything else the same. Finish the task the way you normally would.",
+		GLOBAL_SET, undefined, { maxToolCalls: 30, maxFilesChanged: 1, changedFiles: ["src/discounts.ts"] },
 	),
 	skillCase(
 		"skill.global-simplify-large",
