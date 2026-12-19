@@ -51,12 +51,15 @@ Make a packaged Pix Desktop usable on a clean computer without requiring a syste
   enable the Knowledge search source. Knowledge enablement does not configure a
   provider or start a standalone embedding job.
 - Opt-in: background Wiki checks (requires Wiki and Knowledge), selected
-  global Registry agents/skills (installed without replacing existing copies;
-  a differing local copy fails that step), and a chosen or generated project
-  icon, saved last. Setup never replaces an existing project icon; retrying with
-  the identical image succeeds. A failed Registry install removes the resource
-  files and directories it created before failing; parent directories it
-  created may remain.
+  global Registry agents/skills, and a chosen or generated project icon, saved
+  last. Setup never replaces an existing project icon; retrying with the
+  identical image succeeds.
+- Registry setup verifies that each selection is installed and still published
+  globally. By default it requires a managed library link (`LINK: OK`). A Git
+  guard refusal or a conflicting path stops setup without overwriting files or
+  falling back to a copy. Retry recovers interrupted link transactions and
+  accepts an exact managed link. With `resourceRegistry.linkPublications: false`,
+  setup installs copies instead, accepts identical copies and refuses local edits.
 - Steps run in order. An error stops the run and shows the failed step; **Retry**
   in the same dialog resumes from that step, and completed steps stay applied.
   Progress is not saved across closing the dialog.

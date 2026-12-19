@@ -1487,7 +1487,7 @@
         },
         "linkPublications": {
           "type": "boolean",
-          "description": "Publishing links the project copy to the local Registry library by default. Set false to keep copies. Make local turns a link back into a copy."
+          "description": "Install, project setup and publish use links to the local Registry library by default. Set false to use copies. Make local turns a link back into a copy."
         }
       },
       "description": "Private Git-backed registry for reusable skills/agents and project-scoped tasks/plans state."

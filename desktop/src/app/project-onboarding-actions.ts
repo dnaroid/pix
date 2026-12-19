@@ -55,8 +55,10 @@ export function createProjectOnboardingActions(options: {
       if (!client) throw new Error("Connect the project backend before installing registry resources.");
       const result = await client.registryAction(workspace, { action: "install-global", type: resource.type, name: resource.name }, signal);
       if (result.error) throw new Error(result.error);
-      if (!result.items.some(item => item.type === resource.type && item.name === resource.name && item.local)) {
-        throw new Error("The project copy could not be verified in Registry.");
+      const installed = result.items.find(item => item.type === resource.type && item.name === resource.name);
+      if (!installed?.local || !installed.remote || installed.publicationScope !== "global"
+        || (result.linksEnabled !== false && installed.statusLabel !== "LINK: OK")) {
+        throw new Error("The global resource installation could not be verified in Registry.");
       }
     },
     async icon(icon, signal) {

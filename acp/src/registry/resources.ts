@@ -15,7 +15,7 @@ import { DIVERGED_GUIDANCE } from "./merge.js";
 import { loadRegistryConfig } from "./config-reader.js";
 import { inspectLink, linkLocationOf, linkResource, linkedEntry, projectsLinking, recoverPendingLinkTransaction, unlinkResource } from "./links.js";
 
-/** Explicit false keeps the legacy copy model for new publications. */
+/** Explicit false keeps copies on install and publish. */
 function linkPublications(cwd: string): boolean {
 	return loadRegistryConfig(cwd).linkPublications !== false;
 }
@@ -89,12 +89,30 @@ export async function installResourceWithRuntime(
 	await recordProvenance(ctx, runtime, type, name, revision, await hashResource(type, destination));
 }
 
-export async function installResource(executor: RegistryExecutor, ctx: RegistryContext, type: ResourceType, name: string, globalOnly?: AbortSignal): Promise<void> {
+export async function installResource(
+	executor: RegistryExecutor, ctx: RegistryContext, type: ResourceType, name: string,
+	action: "install" | "install-global", signal: AbortSignal,
+): Promise<void> {
+	validateName(name);
 	let runtime = loadRuntimeConfig(ctx.cwd);
 	await openRegistryLibrary(executor, runtime, { fetch: true });
+	await recoverPendingLinkTransaction(ctx, runtime.libraryDir);
 	runtime = await selectPublicationRuntime(executor, ctx, runtime, type, name);
+	const globalOnly = action === "install-global";
 	if (globalOnly && runtime.publicationScope !== "global") throw new Error(`Global ${type} "${name}" is no longer available.`);
-	await installResourceWithRuntime(executor, ctx, runtime, type, name, () => Promise.resolve(globalOnly?.throwIfAborted()), !globalOnly);
+	if (linkPublications(ctx.cwd)) {
+		const revision = await resourceRevision(executor, runtime, type, name);
+		if (!revision) throw new Error(`Cannot determine registry revision for ${type} "${name}".`);
+		await linkResource(executor, ctx, type, name, linkLocationOf(runtime), runtime.libraryDir, { signal });
+		// Keep the remote/branch binding used by keep-project-key and migrate-project-key.
+		if (runtime.publicationScope === "project") {
+			const source = registryResourcePath(runtime.libraryDir, type, name, runtime);
+			await recordProvenance(ctx, runtime, type, name, revision, await hashResource(type, source));
+		}
+		notify(ctx, `Linked ${type} "${name}" to the Registry library.`);
+		return;
+	}
+	await installResourceWithRuntime(executor, ctx, runtime, type, name, async () => signal.throwIfAborted(), !globalOnly);
 	const destination = projectResourcePath(ctx, type, name);
 	notify(ctx, `Installed ${type} "${name}" → ${relative(ctx.cwd, destination)}.`);
 }
@@ -109,6 +127,7 @@ export async function updateResourceWithRuntime(
 ): Promise<"updated" | "current"> {
 	validateName(name);
 	const provenance = await readProvenance(ctx);
+	if (provenance.links[resourceKey(type, name)]) throw new Error("Cannot update a managed link as a project copy.");
 	const tracked = provenance.resources[resourceKey(type, name)];
 	if (!tracked) throw new Error(`${type} "${name}" is not tracked by the registry. Install it first.`);
 	if (!samePublication(tracked, runtime)) {

@@ -70,7 +70,7 @@ JSONC/task overlay import or fallback.
   `unsafe-parent`) without overwriting it; unlink refuses `replaced`, `foreign`
   and `unsafe-parent`, but removes a `broken` exact link.
 - Library-link publication (`resourceRegistry.linkPublications`, default `true`;
-  `false` opts out and keeps project copies on publish) connects links to
+  `false` opts out and keeps project copies on install and publish) connects links to
   Registry actions. Publish replaces the just-published project copy with a link
   into the library only after a full match, including hidden and generated files
   that publication hashes omit (adopt via staging `.registry-<id>/`). Project-only
@@ -81,6 +81,17 @@ JSONC/task overlay import or fallback.
   linked resource removes only the exact link. Remove is refused while any
   indexed project links the publication. Linking projects are indexed in
   `~/.pi/registry-index/projects.json`.
+- Install (`install` and `install-global` in `installResource`,
+  `acp/src/registry/resources.ts`) with link publications enabled first recovers
+  any pending link transaction, requires a determinable library revision and
+  then links the skill or agent (plus companion) into the library through the
+  same Git guard as publish. Install never falls back to a copy and never
+  overwrites an existing path: a refused, foreign or differing path fails the
+  action and leaves the existing files untouched. An agent definition is
+  validated before linking. With `linkPublications: false`, install writes a
+  copy as before. `install-global` fails unless the resource is still
+  globally scoped. A retry runs the same recovery first, so a failed or
+  interrupted install can be repeated safely (`acp/test/registry-link-actions.test.ts`).
 - Scope toggle and project-key migration journal a `relink` pending transaction
   in every linking project (manifest `pending` op `relink` with
   `moves: [{key, from, to}]` and optional `staged` flag). Preflight refuses the

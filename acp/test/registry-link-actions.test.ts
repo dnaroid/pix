@@ -12,6 +12,55 @@ import { DesktopRegistryService } from "../src/registry/service.js";
 
 import { act, ctx, fixture, git, isLink, library, manifest, project, TIMEOUT_MS, writeSkill } from "./helpers/registry-link-fixture.js";
 
+test("Install and onboarding link global skills and agents, retry safely and respect scope", { timeout: TIMEOUT_MS }, async () => {
+	const { root, project: cwd } = await fixture();
+	const seed = path.join(root, "seed");
+	fs.mkdirSync(path.join(seed, "agents/helper"), { recursive: true });
+	fs.writeFileSync(path.join(seed, "agents/helper.md"), "---\nname: helper\ndescription: Helper\n---\nBody\n");
+	fs.writeFileSync(path.join(seed, "agents/helper/notes.md"), "notes");
+	fs.cpSync(path.join(seed, "skills/demo"), path.join(seed, "projects/alpha/skills/private"), { recursive: true });
+	git(seed, ["add", "."]);
+	git(seed, ["commit", "-m", "Add agent and scoped skill"]);
+	git(seed, ["push"]);
+	git(cwd, ["init"]);
+	fs.writeFileSync(path.join(cwd, ".gitignore"), "/.pi/\n");
+	for (const action of ["install-global", "install"]) {
+		const dir = action === "install-global" ? cwd : project(root, "manual");
+		for (const [type, name] of [["skill", "demo"], ["agent", "helper"]] as const) {
+			const result = await act(dir, { action, type, name });
+			assert.equal(result.error, undefined);
+			assert.equal(result.items.find(i => i.id === `${type}:${name}`)?.statusLabel, "LINK: OK");
+		}
+		assert.equal((await act(dir, { action, type: "agent", name: "helper" })).error, undefined);
+		for (const file of ["skills/demo", "agents/helper.md", "agents/helper"]) {
+			assert.equal(fs.readlinkSync(path.join(dir, ".pi", file)), library(file));
+		}
+		assert.equal(manifest(dir).version, 2);
+		assert.deepEqual(manifest(dir).resources, {});
+		assert.equal(manifest(dir).pending, undefined);
+		assert.equal(manifest(dir).links["agent:helper"].companion, true);
+	}
+	const scoped = { type: "skill", name: "private" };
+	assert.match((await act(cwd, { action: "install-global", ...scoped })).error ?? "", /no longer available/);
+	assert.equal((await act(cwd, { action: "install", ...scoped })).error, undefined);
+	assert.equal(fs.readlinkSync(path.join(cwd, ".pi/skills/private")), library("projects/alpha/skills/private"));
+	assert.equal(manifest(cwd).resources["skill:private"].projectKey, "alpha");
+});
+
+test("Install refuses unsafe Git paths and existing copies without fallback", { timeout: TIMEOUT_MS }, async () => {
+	const { project: cwd } = await fixture();
+	git(cwd, ["init"]);
+	const skill = { type: "skill", name: "demo" };
+	assert.match((await act(cwd, { action: "install", ...skill })).error ?? "", /not ignored/);
+	assert.ok(!fs.existsSync(path.join(cwd, ".pi/skills/demo")));
+	fs.writeFileSync(path.join(cwd, ".gitignore"), "/.pi/\n");
+	const local = writeSkill(cwd, "demo", "keep me");
+	for (const action of ["install", "install-global"]) {
+		assert.match((await act(cwd, { action, ...skill })).error ?? "", /not overwritten/);
+		assert.match(fs.readFileSync(path.join(local, "SKILL.md"), "utf8"), /keep me/);
+	}
+});
+
 test("migration preview groups variants, never creates keys or replaces copies", { timeout: TIMEOUT_MS }, async () => {
 	const { root, project: cwd } = await fixture(null);
 	const other = project(root, "other");

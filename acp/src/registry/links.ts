@@ -22,7 +22,7 @@ import { registryLibraryDir } from "./library/location.js";
 import { PROJECT_AGENTS_DIR, PROJECT_DIR, PROJECT_SKILLS_DIR, SKILL_FILE, type LinkEntry, type LinkMove, type LinkPathState, type LinkTransaction, type Provenance, type PublicationScope, type ResourceType } from "./model.js";
 import { projectResourcePath, registryResourceRelativePath, resourceKey, validateName, type PublicationLocation } from "./paths.js";
 import { readProvenance, withProjectManifestLock, writeLinkManifest } from "./provenance.js";
-import { assertSafeResource, agentCompanion, copyTree, hasCanonicalResourceFiles, hashResource } from "./resource-files.js";
+import { assertSafeResource, assertValidAgentDefinition, agentCompanion, copyTree, hasCanonicalResourceFiles, hashResource } from "./resource-files.js";
 
 export type { LinkPathState };
 
@@ -320,7 +320,7 @@ export async function linkResource(
 	name: string,
 	location: LinkLocation,
 	libraryDir = registryLibraryDir(),
-	options: { adopt?: boolean; preflight?: boolean } = {},
+	options: { adopt?: boolean; preflight?: boolean; signal?: AbortSignal } = {},
 ): Promise<LinkEntry> {
 	validateName(name);
 	if (location.scope === "project" && !location.projectKey) throw new Error("Project publication requires a project key.");
@@ -342,11 +342,13 @@ export async function linkResource(
 		}
 	}
 	if (type === "skill" && !(await fs.lstat(join(absolute, SKILL_FILE))).isFile()) throw new Error("Invalid SKILL.md");
+	if (type === "agent") await assertValidAgentDefinition(absolute, name);
 	// Before Git: pathspecs beyond a symlinked parent fail with an unclear error.
 	for (const link of links) {
 		if (!await safeProjectParent(ctx, link.path)) throw new Error(`Cannot link ${type} "${name}": ${relative(ctx.cwd, link.path)} is unsafe-parent. It was not overwritten.`);
 	}
 	await assertLinkIgnoredByGit(executor, ctx, links.map((link) => link.path));
+	options.signal?.throwIfAborted();
 	if (!options.preflight) await registerLinkedProject(ctx.cwd, libraryDir);
 
 	return withProjectManifestLock(ctx, async () => {
@@ -368,6 +370,8 @@ export async function linkResource(
 		}
 
 		if (options.preflight) return entry;
+		// Once journaled, finish the transaction even if the request is cancelled.
+		options.signal?.throwIfAborted();
 		const id = randomUUID();
 		const staging = stagingDir(ctx, entry, id);
 		manifest.pending = { id, op: "link", key, entry, ...(staged ? { staged } : {}) };
