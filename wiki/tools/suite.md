@@ -506,6 +506,7 @@ Extra runtime requirements:
 - C# expects `~/.dotnet/tools` on `PATH`, or an explicit `bin` path such as `~/.dotnet/tools/roslyn-language-server` in the config.
 - Rust diagnostics require a Rust project root such as `Cargo.toml`.
 - C#/Unity diagnostics require a project root such as `*.csproj`, `*.sln`, or Unity `ProjectSettings/ProjectVersion.txt`.
+- C# design-time builds: the LSP client answers Roslyn's `projects.dotnet_binary_log_path` configuration request with `null` (`src/lsp/configuration.ts`). Without this, Roslyn writes `*.binlog` design-time MSBuild logs into the workspace. Keep this behavior when changing configuration handling.
 - Markdown link diagnostics are provided by `vscode-markdown-language-server` when validation is enabled. pi-tools-suite parses Markdown with `markdown-it` (including HTML blocks and source maps) so the server excludes Wiki metadata comments and code fences; its local fallback also masks HTML and code regions without shifting UTF-16 diagnostic positions. Visible link checks and local Mermaid fence checks remain enabled, so no separate Mermaid LSP is required for the default diagnostics.
 
 OS notes:

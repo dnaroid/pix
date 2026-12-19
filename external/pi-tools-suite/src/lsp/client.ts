@@ -26,6 +26,7 @@ import {
 import { withTimeout, withAbort } from "./async";
 import { bestEffortWriteJsonRpc, isChildRunning, killChild, terminateChild } from "./child-process";
 import { spawnOwnedLsp, ownedLspPid } from "./process-owner";
+import { workspaceConfiguration } from "./configuration";
 import { DEFAULT_STARTUP_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "./constants";
 import { DocumentStore } from "./documents";
 import type { DiagnosticsStore } from "./diagnostics-store";
@@ -266,11 +267,7 @@ export class LspClient {
       onNotification(method: string, handler: (params: unknown) => void): void;
     };
 
-    anyConnection.onRequest("workspace/configuration", (params: unknown) => {
-      const items = (params as { items?: unknown[] } | undefined)?.items;
-      if (!Array.isArray(items)) return [this.server.settings ?? {}];
-      return items.map(() => this.server.settings ?? {});
-    });
+    anyConnection.onRequest("workspace/configuration", params => workspaceConfiguration(params, this.server.settings));
     anyConnection.onRequest("workspace/workspaceFolders", () => [{ name: path.basename(this.root), uri: filePathToUri(this.root) }]);
     anyConnection.onRequest("markdown/parse", async (params: unknown) => {
       const request = params as { uri?: unknown; text?: unknown } | undefined;
