@@ -84,11 +84,9 @@ unchanged, without installing dependencies or changing OS permissions.
   terminal replays are supporting evidence only.
 - Verification uses one focused real-UI run per requested variant. Explicit
   exploratory QA uses at most three bounded hypothesis-driven rounds.
-- Never launch a browser (headless Chrome/Chromium, CDP, Playwright) from a
-  hand-written script; the runner owns browser lifecycle. If an unavoidable
-  diagnostic script must spawn one, terminate it in `finally` and on
-  `exit`/`SIGINT`/`SIGTERM`/uncaught errors, and confirm the process exited
-  before reporting — a leaked headless browser outlives the run.
+- Never launch a browser from a hand-written script; the runner owns browser
+  lifecycle. If an unavoidable diagnostic script must spawn one, terminate it
+  in `finally` and on exit/signals/errors and confirm it exited before reporting.
 - Never weaken an assertion to manufacture a pass. Preserve failure evidence
   and report expected versus observed behavior.
 - Use only user-equivalent, runner-owned interactions. Never kill unrelated
