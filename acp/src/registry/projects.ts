@@ -47,6 +47,7 @@ export async function pushProjectState(executor: RegistryExecutor, ctx: Registry
 		}
 	}
 	if (targets.length === 0) {
+		ctx.review?.beforeWrite();
 		await clearProjectProvenanceEntries(ctx, alreadyAbsent);
 		if (silent) return;
 		if (scope === "plans" && alreadyAbsent.includes("plans")) {
@@ -58,6 +59,7 @@ export async function pushProjectState(executor: RegistryExecutor, ctx: Registry
 	}
 
 	const localHashes = new Map<ProjectArtifact, string>();
+	const revisions = new Map<ProjectArtifact, string | undefined>();
 	const overwriteConflicts: ProjectArtifact[] = [];
 	for (const { artifact, deleteRemote } of targets) {
 		const remotePath = projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact);
@@ -69,6 +71,7 @@ export async function pushProjectState(executor: RegistryExecutor, ctx: Registry
 		const remoteRevision = remoteExists
 			? await projectArtifactRevision(executor, runtime, projectKey, artifact)
 			: undefined;
+		revisions.set(artifact, remoteRevision);
 		if (tracked && remoteRevision && remoteRevision !== tracked.revision) {
 			throw new Error(`${artifact} state changed in the registry since revision ${tracked.revision.slice(0, 8)}. ${artifact === "tasks"
 				? "Pull it, or choose Mark as merged to keep the local tasks."
@@ -88,10 +91,14 @@ export async function pushProjectState(executor: RegistryExecutor, ctx: Registry
 			ctx,
 			"Project state already exists in registry",
 			`Overwrite untracked remote project state for: ${names}?`,
+			[runtime, projectKey, targets, alreadyAbsent, [...localHashes], [...revisions], provenance.projectResources,
+				await Promise.all(targets.map(async ({ artifact }) => await pathExists(projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact))
+					? hashProjectArtifactRemote(runtime, projectKey, artifact) : null))],
 		);
 		if (!confirmed) throw new Error(`Project state push cancelled because remote state already exists for: ${names}.`);
 	}
 
+	ctx.review?.beforeWrite();
 	for (const { artifact, deleteRemote } of targets) {
 		const localPath = projectArtifactLocalPath(ctx.cwd, artifact);
 		const remotePath = projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact);
@@ -170,10 +177,12 @@ export async function pullProjectState(executor: RegistryExecutor, ctx: Registry
 			ctx,
 			"Local project state already exists",
 			`Overwrite untracked local project state from the registry for: ${names}?`,
+			[runtime, projectKey, [...metadata], [...observedLocalHashes], provenance.projectResources],
 		);
 		if (!confirmed) throw new Error(`Project state pull cancelled because local state already exists for: ${names}.`);
 	}
 
+	ctx.review?.beforeWrite();
 	for (const artifact of targets) {
 		const localPath = projectArtifactLocalPath(ctx.cwd, artifact);
 		const remotePath = projectArtifactRegistryPath(runtime.libraryDir, projectKey, artifact);

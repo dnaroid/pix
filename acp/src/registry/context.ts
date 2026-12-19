@@ -2,6 +2,8 @@
 export interface RegistryContext {
 	readonly cwd: string;
 	readonly hasUI: boolean;
+	/** Present only while executing a Desktop action under the library lock. */
+	readonly review?: { decide(prompt: Confirmation): boolean; beforeWrite(): void };
 	readonly ui: {
 		confirm(title: string, message: string, signal?: AbortSignal): Promise<boolean>;
 		input(title: string, prefill?: string): Promise<string | undefined>;
@@ -32,6 +34,13 @@ export function notify(ctx: RegistryContext, message: string, type: "info" | "wa
 	ctx.ui.notify(message, type);
 }
 
-export async function confirmOverwrite(ctx: RegistryContext, title: string, message: string): Promise<boolean> {
-	return ctx.hasUI && await ctx.ui.confirm(title, message);
+export class Confirmation {
+	constructor(readonly title: string, readonly message: string, readonly evidence: string) {}
+}
+
+/** The prompt must precede all action writes. Never put its private evidence on the wire. */
+export async function confirmOverwrite(ctx: RegistryContext, title: string, message: string, evidence: readonly unknown[]): Promise<boolean> {
+	if (!ctx.hasUI) return false;
+	if (ctx.review) return ctx.review.decide(new Confirmation(title, message, JSON.stringify(evidence)));
+	return ctx.ui.confirm(title, message);
 }

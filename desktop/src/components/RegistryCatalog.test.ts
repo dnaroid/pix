@@ -33,6 +33,7 @@ describe("RegistryCatalog session skills", () => {
       batch: [{ id: "agent:helper", error: "Review again" }],
     });
     expect(html).toContain("Select helper for unlink");
+    expect(html).not.toContain("Bulk Registry actions");
     expect(html).toContain("agent:helper: Review again");
   });
 

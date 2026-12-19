@@ -18,12 +18,9 @@ import {
   RegistryBackgroundSyncCoordinator,
   type RegistryBackgroundSyncState,
   type RegistryProjectSyncScope,
-  type RegistryResourceRef,
 } from "../lib/registry-background-sync";
 import { createRegistryProjectStorage } from "./registry-project-storage.svelte";
 import { createDiagnosticLogger } from "../lib/diagnostic-logging";
-import { RegistryUpdatePropagator, summarizeRegistryPropagation } from "../lib/registry-update-propagation";
-import { MAX_PROPAGATION_PROJECTS } from "../../../acp/src/acp/registry-propagation-contract";
 import { toasts } from "./toasts.svelte";
 
 type RegistryStoreOptions = {
@@ -88,39 +85,6 @@ export function createRegistryStore(options: RegistryStoreOptions) {
     },
     onChange: (state) => { backgroundSyncState = state; releaseIfIdle(); },
     shouldRetryError: registryActionBusyError,
-  });
-
-  // After a successful push, apply clean updates in the other known projects
-  // (decision 0081). Window-wide: it is not reset with the workspace.
-  const propagator = new RegistryUpdatePropagator({
-    run: async (resources) => {
-      const requestClient = options.client();
-      const workspace = options.workspace();
-      if (!requestClient || !workspace) return { updated: [], conflicts: [], failures: [], unavailable: [] };
-      // The open project first: a fetch or project open applies its clean updates too.
-      const projects = [workspace, ...(options.knownProjects?.() ?? []).filter((path) => path !== workspace)]
-        .slice(0, MAX_PROPAGATION_PROJECTS);
-      return requestClient.registryPropagate({ cwd: workspace, projects, ...(resources ? { resources } : {}) });
-    },
-    onReport: (report) => {
-      const workspace = options.workspace();
-      // The open project's catalog changed on disk: show it at once.
-      if (workspace && report.updated.some((entry) => entry.project === workspace)) {
-        void runAction({ action: "refresh" }, "refresh", { background: true });
-      }
-      for (const failure of report.failures) {
-        diagnostics.warn("registry:propagation-failed", new Error(`${failure.project}: ${failure.error}`));
-      }
-      const summary = summarizeRegistryPropagation(report);
-      if (!summary) return;
-      toasts[summary.level]({
-        message: summary.message, source: "Registry", key: "registry-propagation",
-        ...(summary.detail ? { detail: summary.detail } : {}),
-        // The caller already logged failures above.
-        log: false,
-      });
-    },
-    onError: (error) => diagnostics.warn("registry:propagation-failed", error),
   });
 
   // Project-local disk housekeeping: independent of registry sync, but shares
@@ -273,16 +237,6 @@ export function createRegistryStore(options: RegistryStoreOptions) {
       }
       if ((request.action === "pull-resources" || request.action === "push-resources") && next.error) {
         diagnostics.warn(`registry:action-failed:${request.action}`, new Error(next.error));
-      }
-      if (!next.error) {
-        if (request.action === "push") propagator.request([{ type: request.type, name: request.name }]);
-        else if (request.action === "push-resources" || request.action === "push-project-resources") propagator.request();
-        // Refresh fetches the registry (project open, background refresh):
-        // apply what it found clean everywhere (decision 0081).
-        else if (request.action === "refresh") {
-          const clean = cleanUpdates(next);
-          if (clean.length) propagator.request(clean);
-        }
       }
       if (request.action === "pull-project") reloadLocalProjectState(request.scope, workspace);
     } catch (error) {
@@ -449,13 +403,6 @@ export function createRegistryStore(options: RegistryStoreOptions) {
     scheduleProjectSync,
     reset,
   };
-}
-
-function cleanUpdates(snapshot: RegistrySnapshot): RegistryResourceRef[] {
-  if (!snapshot.configured) return [];
-  return snapshot.items.flatMap((item) => item.type !== "project" && item.local && item.status === "update-available"
-    ? [{ type: item.type, name: item.name }]
-    : []);
 }
 
 function registryActionBusyError(error: unknown): boolean {

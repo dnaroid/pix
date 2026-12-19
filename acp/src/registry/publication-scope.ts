@@ -37,7 +37,7 @@ export async function togglePublicationScope(executor: RegistryExecutor, ctx: Re
 	}
 	const destination = registryResourcePath(sourceRuntime.libraryDir, type, name, destinationRuntime);
 	await assertSafeResource(type, source);
-	await hashResource(type, source); // Reject symlinked definitions/assets/companions before moving.
+	const sourceHash = await hashResource(type, source);
 	const sourceRevision = await resourceRevision(executor, sourceRuntime, type, name);
 	const companion = type === "agent" && await agentCompanionStat(source);
 	// Preflight before confirming: every project link to this publication must be intact.
@@ -45,7 +45,8 @@ export async function togglePublicationScope(executor: RegistryExecutor, ctx: Re
 	const linkMoves = await planLinkMoves(ctx.cwd,
 		(entry) => entry.type === type && entry.name === name && entry.target === sourceTarget,
 		() => linkLocationOf(destinationRuntime), sourceRuntime.libraryDir);
-	if (!await confirmOverwrite(ctx, "Change publication scope", `Move ${type} "${name}" to ${destinationRuntime.publicationScope === "project" ? `Project (${sourceRuntime.projectKey})` : "Global"} scope? Local copies and local edits stay unchanged.`)) return;
+	if (!await confirmOverwrite(ctx, "Change publication scope", `Move ${type} "${name}" to ${destinationRuntime.publicationScope === "project" ? `Project (${sourceRuntime.projectKey})` : "Global"} scope? Local copies and local edits stay unchanged.`,
+		[sourceRuntime, sourceRevision, sourceHash, linkMoves])) return;
 	const destinationRelative = registryResourceRelativePath(type, name, destinationRuntime);
 	const paths = [sourceTarget, destinationRelative, ...(companion ? [sourceTarget.slice(0, -3), destinationRelative.slice(0, -3)] : [])];
 	// Links are journaled in every linking project and settled by where the bytes ended up.

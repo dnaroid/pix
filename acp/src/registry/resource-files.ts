@@ -275,10 +275,33 @@ export async function agentGitPaths(executor: RegistryExecutor, runtime: Registr
 	return (await pathExists(join(runtime.libraryDir, dir))) || tracked.stdout.trim() ? [file, dir] : [file];
 }
 
-export async function hashPath(path: string, mode: "resource" | "plans" = "resource"): Promise<string> {
+/** Whole-tree destructive actions also affect hidden and generated files omitted by sync. */
+export async function reviewResource(type: ResourceType, path: string) {
+	await assertSafeResource(type, path);
+	const paths = type === "agent" ? [path, agentCompanion(path)] : [path];
+	const hashes = [];
+	for (const file of paths) {
+		try { await fs.lstat(file); }
+		catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+			hashes.push(null);
+			continue;
+		}
+		hashes.push(await hashPath(file, "complete"));
+	}
+	return hashes;
+}
+
+export async function hashPath(path: string, mode: "resource" | "plans" | "complete" = "resource"): Promise<string> {
 	const hash = createHash("sha256");
 	async function visit(current: string, rel: string): Promise<void> {
 		const stat = await fs.lstat(current);
+		// Deletion removes the entry, not its target. Never open devices or follow links.
+		if (mode === "complete" && !stat.isDirectory() && !stat.isFile()) {
+			const target = stat.isSymbolicLink() ? await fs.readlink(current) : "";
+			hash.update(`entry\0${rel}\0${stat.mode}\0${stat.ino}\0${target}\0`);
+			return;
+		}
 		if (stat.isSymbolicLink()) throw new Error(`Resource cannot contain symbolic links: ${rel || current}`);
 		if (stat.isFile()) {
 			hash.update(`file\0${rel}\0`);
@@ -287,7 +310,7 @@ export async function hashPath(path: string, mode: "resource" | "plans" = "resou
 		}
 		if (!stat.isDirectory()) throw new Error(`Unsupported resource entry: ${rel || current}`);
 		hash.update(`dir\0${rel}\0`);
-		const names = (await fs.readdir(current)).filter(name => canonicalChild(basename(current), name, mode === "plans")).sort();
+		const names = (await fs.readdir(current)).filter(name => mode === "complete" || canonicalChild(basename(current), name, mode === "plans")).sort();
 		for (const name of names) {
 			const child = join(current, name);
 			if (mode === "resource") {

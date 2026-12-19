@@ -9,7 +9,7 @@
   import { dialogCancelButtonClass, dialogPrimaryButtonClass, modalBackdropClass } from "../lib/dialog";
   import { activateModalDialog } from "../lib/modal-dialog";
   import { projectIconDataUrl, type ProjectIconImage } from "../lib/project-icon";
-  import { projectOnboardingPlan, type OnboardingResource } from "../lib/project-onboarding";
+  import { onboardingIndexDefaults, projectOnboardingPlan, type OnboardingResource } from "../lib/project-onboarding";
   import { projectName } from "../lib/recent-projects";
 
   let { workspace, client, pickIcon, generateIcon, saveIcon, onChanged }: {
@@ -35,7 +35,8 @@
   let plan: ReturnType<typeof projectOnboardingPlan> | undefined;
   let git = $state(true);
   let wiki = $state(true);
-  let knowledge = $state(false);
+  let code = $state(onboardingIndexDefaults.code);
+  let knowledge = $state(onboardingIndexDefaults.knowledge);
   let agentTools = $state<AgentToolSelection>({});
   let autoCheck = $state(false);
   let catalog = $state<OnboardingResource[]>();
@@ -120,7 +121,7 @@
       }
       if (apply) {
         plan ??= projectOnboardingPlan({
-          git, wiki, knowledge, autoCheck, agentTools: { ...agentTools },
+          git, wiki, code, knowledge, autoCheck, agentTools: { ...agentTools },
           resources: catalog?.filter(item => selected.includes(item.id)) ?? [],
           icon: iconMode === "generate" ? { kind: "generate", prompt: iconPrompt.trim() }
             : iconMode === "file" && pickedIcon ? { kind: "file", image: pickedIcon } : undefined,
@@ -157,8 +158,9 @@
           <legend class="sr-only">Project features</legend>
           <label class="flex items-center gap-2"><input type="checkbox" bind:checked={git} /> Initialize Git and add the default .gitignore</label>
           <label class="flex items-center gap-2"><input type="checkbox" bind:checked={wiki} /> Create a Wiki with a starter index</label>
+          <label class="flex items-center gap-2"><input type="checkbox" bind:checked={code} /> Enable Code indexing</label>
           <label class="flex items-center gap-2"><input type="checkbox" bind:checked={knowledge} /> Enable Knowledge indexing</label>
-          <p class="pl-5 text-muted-foreground">Includes the Wiki in project search. Does not configure a provider or start a manual embedding run.</p>
+          <p class="pl-5 text-muted-foreground">Knowledge includes the Wiki. Enabling search sources does not configure a provider or start a manual embedding run.</p>
           <label class="flex items-center gap-2"><input type="checkbox" disabled={!wiki || !knowledge}
             checked={wiki && knowledge && autoCheck} onchange={event => autoCheck = event.currentTarget.checked} /> Enable background Wiki checks</label>
           <p class="pl-5 text-muted-foreground">Requires Wiki and Knowledge indexing. Model charges may apply.</p>

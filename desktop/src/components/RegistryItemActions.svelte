@@ -60,7 +60,7 @@
     return action === "toggle-scope" && registryScopeToggleDestination(item) === "project" && !projectKey;
   }
   function tone(action: RegistryItemAction): string {
-    if (action === "remove" || action === "make-local") return "text-tool-error hover:bg-tool-error/10";
+    if (action === "remove" || (action === "make-local" && item.statusLabel !== "LINK: OK")) return "text-tool-error hover:bg-tool-error/10";
     if (action === "uninstall" || (item.status === "untracked-local" && (action === "push" || action === "pull")))
       return "text-tool-warning hover:bg-tool-warning/10";
     return "text-muted-foreground hover:bg-accent hover:text-foreground";

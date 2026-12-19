@@ -128,12 +128,18 @@ test("batch: stale guard, one publish, zero link commits and one reviewed restor
 	assert.ok(stale.batch?.every(r => r.error));
 	assert.ok(dirs.every(isLink));
 	const removed = await batch(published.generation, items("unlink"));
+	assert.deepEqual(manifest(cwd).resources, {});
+	assert.equal(removed.items.find(i => i.name === "first")?.status, "not-installed");
+	const update = await act(cwd, { action: "update", type: "skill", name: "first" });
+	assert.match(update.error ?? "", /not tracked/);
 	fs.mkdirSync(dirs[1]!);
 	const denied = await act(cwd, { action: "batch", generation: removed.generation, items: items("link") });
 	assert.ok(denied.batch?.every(r => r.error));
 	assert.ok(!fs.existsSync(dirs[0]!));
 	fs.rmdirSync(dirs[1]!);
 	await batch(removed.generation, items("link"));
+	for (const name of names) assert.equal(manifest(cwd).resources["skill:" + name].projectKey, "alpha");
+	assert.equal((await act(cwd, { action: "keep-project-key" })).error, undefined);
 	assert.equal(count(), 2);
 	for (const dir of dirs) fs.appendFileSync(path.join(dir,"SKILL.md"), "edited");
 	git(registryLibraryDir(), ["commit","-am","Edit both"]);

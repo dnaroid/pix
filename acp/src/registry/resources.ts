@@ -4,7 +4,7 @@ import { RegistryContext, RegistryExecutor, confirmOverwrite, notify } from "./c
 import { RegistryRuntime, ResourceType, SKILL_FILE } from "./model.js";
 import { pathExists, projectResourcePath, registryResourcePath, registryResourceRelativePath, resourceKey, validateName } from "./paths.js";
 import { dirname, join, relative } from "node:path";
-import { assertSafeResource, agentCompanion, agentCompanionStat, agentGitPaths, assertValidAgentDefinition, copyTree, hashResource, replaceAgent, replaceResource } from "./resource-files.js";
+import { assertSafeResource, agentCompanion, agentCompanionStat, agentGitPaths, assertValidAgentDefinition, copyTree, hashResource, replaceAgent, replaceResource, reviewResource } from "./resource-files.js";
 import { resourceRevision, runGit } from "./git.js";
 import { clearResourceProvenance, readProvenance, recordProvenance } from "./provenance.js";
 import { loadRuntimeConfig } from "./config.js";
@@ -36,11 +36,13 @@ export async function installResourceWithRuntime(
 	if (type === "skill" && !(await pathExists(join(source, SKILL_FILE)))) throw new Error(`Registry skill "${name}" is missing ${SKILL_FILE}.`);
 	if (type === "agent") await assertValidAgentDefinition(source, name);
 	const destination = projectResourcePath(ctx, type, name);
+	const revision = await resourceRevision(executor, runtime, type, name);
 	if (allowOverwrite && await pathExists(destination)) {
-		const confirmed = await confirmOverwrite(ctx, "Resource already exists", `Overwrite project ${type} "${name}" from the registry?`);
+		const confirmed = await confirmOverwrite(ctx, "Resource already exists", `Overwrite project ${type} "${name}" from the registry?`,
+			[runtime, revision, await hashResource(type, source), await reviewResource(type, destination)]);
 		if (!confirmed) throw new Error(`Project ${type} "${name}" already exists; install cancelled.`);
 	}
-	const revision = await resourceRevision(executor, runtime, type, name);
+	ctx.review?.beforeWrite();
 	if (!revision) throw new Error(`Cannot determine registry revision for ${type} "${name}".`);
 	if (beforeWrite) await beforeWrite();
 	if (!allowOverwrite) {
@@ -89,6 +91,20 @@ export async function installResourceWithRuntime(
 	await recordProvenance(ctx, runtime, type, name, revision, await hashResource(type, destination));
 }
 
+/** Both single and batch installs require a published revision and bind Project links to their key. */
+export async function installLinkedResource(
+	executor: RegistryExecutor, ctx: RegistryContext, runtime: RegistryRuntime, type: ResourceType, name: string,
+	options: { preflight?: boolean; signal?: AbortSignal } = {},
+): Promise<void> {
+	const revision = await resourceRevision(executor, runtime, type, name);
+	if (!revision) throw new Error(`Cannot determine registry revision for ${type} "${name}".`);
+	await linkResource(executor, ctx, type, name, linkLocationOf(runtime), runtime.libraryDir, options);
+	if (!options.preflight && runtime.publicationScope === "project") {
+		const source = registryResourcePath(runtime.libraryDir, type, name, runtime);
+		await recordProvenance(ctx, runtime, type, name, revision, await hashResource(type, source));
+	}
+}
+
 export async function installResource(
 	executor: RegistryExecutor, ctx: RegistryContext, type: ResourceType, name: string,
 	action: "install" | "install-global", signal: AbortSignal,
@@ -101,14 +117,8 @@ export async function installResource(
 	const globalOnly = action === "install-global";
 	if (globalOnly && runtime.publicationScope !== "global") throw new Error(`Global ${type} "${name}" is no longer available.`);
 	if (linkPublications(ctx.cwd)) {
-		const revision = await resourceRevision(executor, runtime, type, name);
-		if (!revision) throw new Error(`Cannot determine registry revision for ${type} "${name}".`);
-		await linkResource(executor, ctx, type, name, linkLocationOf(runtime), runtime.libraryDir, { signal });
-		// Keep the remote/branch binding used by keep-project-key and migrate-project-key.
-		if (runtime.publicationScope === "project") {
-			const source = registryResourcePath(runtime.libraryDir, type, name, runtime);
-			await recordProvenance(ctx, runtime, type, name, revision, await hashResource(type, source));
-		}
+		ctx.review?.beforeWrite();
+		await installLinkedResource(executor, ctx, runtime, type, name, { signal });
 		notify(ctx, `Linked ${type} "${name}" to the Registry library.`);
 		return;
 	}
@@ -197,11 +207,13 @@ export async function pushResourceWithRuntime(
 	if ((!tracked || !samePublication(tracked, runtime)) && remoteExists) {
 		const remoteHash = await hashResource(type, destination);
 		if (remoteHash !== localHash) {
-			const confirmed = await confirmOverwrite(ctx, "Registry resource already exists", `Overwrite registry ${type} "${name}" with this project's untracked copy?`);
+			const confirmed = await confirmOverwrite(ctx, "Registry resource already exists", `Overwrite registry ${type} "${name}" with this project's untracked copy?`,
+				[runtime, remoteRevision, localHash, await reviewResource(type, destination), linkPublications(ctx.cwd)]);
 			if (!confirmed) throw new Error(`Registry ${type} "${name}" already exists; push cancelled.`);
 		}
 	}
 
+	ctx.review?.beforeWrite();
 	if (type === "agent") await replaceAgent(source, destination);
 	else await replaceResource(source, destination);
 	const rel = registryResourceRelativePath(type, name, runtime);
@@ -277,6 +289,7 @@ export async function removeResourceWithRuntime(
 			ctx,
 			"Remove registry resource",
 			`Remove ${type} "${name}" from the registry? The project copy, if any, will be kept.`,
+			[runtime, await resourceRevision(executor, runtime, type, name), await reviewResource(type, target)],
 		);
 		if (!confirmed) throw new Error(`Registry ${type} "${name}" removal cancelled.`);
 	}
@@ -312,15 +325,19 @@ export async function makeResourceLocal(executor: RegistryExecutor, ctx: Registr
 	runtime = await selectPublicationRuntime(executor, ctx, runtime, type, name);
 	if (!(await pathExists(registryResourcePath(runtime.libraryDir, type, name, runtime)))) throw new Error(`${type} "${name}" is not published.`);
 	await recoverPendingLinkTransaction(ctx, runtime.libraryDir);
-	if (await linkedEntry(ctx, type, name)) {
-		// Library model: materialize a project copy; the publication stays for other projects.
-		if (!await confirmOverwrite(ctx, "Make resource local", `Replace the library link for ${type} "${name}" with a project copy? The publication stays in the library.`)) throw new Error("Make local cancelled.");
+	const entry = await linkedEntry(ctx, type, name);
+	const publication = registryResourcePath(runtime.libraryDir, type, name, runtime);
+	const evidence = [runtime, await resourceRevision(executor, runtime, type, name), await reviewResource(type, publication)];
+	if (entry) {
+		if (entry.target !== registryResourceRelativePath(type, name, runtime)) throw new Error("Publication changed. Review the link first.");
+		if (!await confirmOverwrite(ctx, "Make resource local", `Replace the library link for ${type} "${name}" with a project copy? The publication stays in the library.`,
+			[...evidence, entry, await inspectLink(ctx, entry, runtime.libraryDir)])) throw new Error("Make local cancelled.");
 		await unlinkResource(ctx, type, name, runtime.libraryDir, { materialize: true });
-		await clearResourceProvenance(ctx, type, name);
 		notify(ctx, `Made ${type} "${name}" local. The library publication was kept.`);
 		return;
 	}
-	const confirmed = await confirmOverwrite(ctx, "Make resource local", `Unpublish ${type} "${name}" from the shared Git registry? A copy will be kept in this project. Other project copies are unchanged.`);
+	const confirmed = await confirmOverwrite(ctx, "Make resource local", `Unpublish ${type} "${name}" from the shared Git registry? A copy will be kept in this project. Other project copies are unchanged.`,
+		[...evidence, await reviewResource(type, projectResourcePath(ctx, type, name))]);
 	if (!confirmed) throw new Error("Make local cancelled.");
 	// Never remove the last copy: install first if this project has none.
 	const local = projectResourcePath(ctx, type, name);
@@ -346,13 +363,14 @@ export async function uninstallResource(
 	validateName(name);
 	const target = projectResourcePath(ctx, type, name);
 	await recoverPendingLinkTransaction(ctx);
-	if (await linkedEntry(ctx, type, name)) {
+	const entry = await linkedEntry(ctx, type, name);
+	if (entry) {
 		if (options.confirm !== false && ctx.hasUI
-			&& !await confirmOverwrite(ctx, "Uninstall local resource", `Remove the library link for ${type} "${name}" from this project? The library copy will be kept.`)) {
+			&& !await confirmOverwrite(ctx, "Uninstall local resource", `Remove the library link for ${type} "${name}" from this project? The library copy will be kept.`,
+				[entry, await inspectLink(ctx, entry)])) {
 			throw new Error(`Local ${type} "${name}" uninstall cancelled.`);
 		}
 		await unlinkResource(ctx, type, name); // Removes only exact links, never library content.
-		await clearResourceProvenance(ctx, type, name);
 		notify(ctx, `Uninstalled linked ${type} "${name}". Registry copy was kept.`);
 		return;
 	}
@@ -362,6 +380,7 @@ export async function uninstallResource(
 			ctx,
 			"Uninstall local resource",
 			`Remove local ${type} "${name}" from ${relative(ctx.cwd, target)}? The registry copy will be kept.`,
+			[await reviewResource(type, target)],
 		);
 		if (!confirmed) throw new Error(`Local ${type} "${name}" uninstall cancelled.`);
 	}

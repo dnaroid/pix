@@ -7,7 +7,8 @@ import { loadRegistryConfig } from "./config-reader.js";
 import { loadRuntimeConfig, saveProjectKeyConfig, saveRegistryConfig } from "./config.js";
 import { withRegistryLibrary } from "./library/lock.js";
 import { LibrarySync } from "./library/sync.js";
-import { headlessRegistryContext, type RegistryContext, type RegistryExecutor } from "./context.js";
+import { Confirmation, headlessRegistryContext, type RegistryContext, type RegistryExecutor } from "./context.js";
+import { withRegistryReview } from "./review.js";
 import { propagateCleanUpdates, type PropagationHooks, type PropagationReport } from "./update-propagation.js";
 import type { RegistryPropagateRequest } from "../acp/registry-propagation-contract.js";
 import { collectRegistryDiff } from "./diff-service.js";
@@ -199,7 +200,7 @@ export class DesktopRegistryService {
 			else if (request.action === "project-key") await projectKey(ctx);
 			else if (request.action === "tags") await tags(request, ctx, executor, signal);
 		} catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
-		return withRegistryLibrary(async () => {
+		return withRegistryReview<RegistryUiSnapshot>(ctx, signal, async (ctx) => {
 			try {
 				switch (request.action) {
 					case "set-agent-model": await setAgentModelOverride(ctx.cwd, request.name, request.model); break;
@@ -231,7 +232,10 @@ export class DesktopRegistryService {
 						await pushProjectState(executor, ctx, request.scope, true);
 						break;
 				}
-			} catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
+			} catch (cause) {
+				if (cause instanceof Confirmation) throw cause;
+				error = cause instanceof Error ? cause.message : String(cause);
+			}
 			// A cancelled request gets no snapshot; rejecting releases the lock now.
 			signal.throwIfAborted();
 			try {
@@ -249,6 +253,6 @@ export class DesktopRegistryService {
 					error: error ?? (cause instanceof Error ? cause.message : String(cause)),
 				};
 			}
-		}, signal);
+		});
 	}
 }

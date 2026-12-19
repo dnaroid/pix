@@ -13,7 +13,8 @@ import { join } from "node:path";
 import type { RegistryHistory } from "./model.js";
 import { confirmOverwrite, notify, type RegistryContext, type RegistryExecutor } from "./context.js";
 import { loadRuntimeConfig } from "./config.js";
-import { runGit } from "./git.js";
+import { resourceRevision, runGit } from "./git.js";
+import { reviewResource } from "./resource-files.js";
 import { openRegistryLibrary } from "./library/open.js";
 import { withRestoreJournal } from "./library/restore-journal.js";
 import { assertSafeRevision } from "./library/safety.js";
@@ -115,7 +116,8 @@ export async function restoreResource(executor: RegistryExecutor, ctx: RegistryC
 			(entry) => entry.type === type && entry.name === name && entry.target === rel && Boolean(entry.companion) !== companionThen,
 			() => ({ ...linkLocationOf(runtime), companion: companionThen }), runtime.libraryDir)
 		: [];
-	if (!await confirmOverwrite(ctx, "Restore resource", `Restore ${type} "${name}" to revision ${short}? Current library edits are kept in history as a checkpoint commit; the branch is not reset.`)) {
+	if (!await confirmOverwrite(ctx, "Restore resource", `Restore ${type} "${name}" to revision ${short}? Current library edits are kept in history as a checkpoint commit; the branch is not reset.`,
+		[runtime, sha, plan, await resourceRevision(executor, runtime, type, name), await reviewResource(type, join(runtime.libraryDir, rel))])) {
 		throw new Error("Restore cancelled.");
 	}
 

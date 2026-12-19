@@ -426,19 +426,15 @@ describe("automatic project sync recovery", () => {
     fixture.store.reset();
   });
 
-  it("propagates clean updates found by refresh to the open and known projects", async () => {
+  it("never enumerates projects or propagates copies after refresh or push", async () => {
     const item = {
       id: "skill:pdf", type: "skill", name: "pdf", status: "update-available", statusLabel: "UPDATE",
       icon: "↓", local: true, remote: true, publicationScope: "global", actions: ["update"],
     };
     const withUpdate = { version: 1, configured: true, branch: "main", items: [item], checkedAt: "now" };
-    const current = { ...withUpdate, items: [{ ...item, status: "up-to-date" }] };
-    const registryAction = vi.fn()
-      .mockResolvedValueOnce(withUpdate)
-      .mockResolvedValue(current);
-    const registryPropagate = vi.fn(async () => ({
-      updated: [{ project: "/project", type: "skill", name: "pdf" }], conflicts: [], failures: [], unavailable: [],
-    }));
+    const registryAction = vi.fn().mockResolvedValue(withUpdate);
+    const knownProjects = vi.fn(() => ["/other", "/project"]);
+    const registryPropagate = vi.fn();
     const client = { registryAction, registryPropagate } as unknown as AcpClient;
     const store = createRegistryStore({
       client: () => client,
@@ -449,19 +445,18 @@ describe("automatic project sync recovery", () => {
       loadProjectTasks: vi.fn(),
       loadProjectDocuments: vi.fn(),
       reportError: vi.fn(),
-      knownProjects: () => ["/other", "/project"],
+      knownProjects,
     });
 
     await store.runAction({ action: "refresh" }, "refresh", { background: true });
 
-    await vi.waitFor(() => expect(registryPropagate).toHaveBeenCalledExactlyOnceWith({
-      cwd: "/project", projects: ["/project", "/other"], resources: [{ type: "skill", name: "pdf" }],
-    }));
-    // The open project changed on disk: its catalog is re-read, and the fresh
-    // snapshot has nothing clean left, so propagation does not loop.
-    await vi.waitFor(() => expect(registryAction).toHaveBeenCalledTimes(2));
-    expect(store.snapshot?.items[0]?.status).toBe("up-to-date");
-    expect(registryPropagate).toHaveBeenCalledOnce();
+    await store.runAction({ action: "push", type: "skill", name: "pdf" }, "push");
+    await store.runAction({ action: "push-resources" }, "push-resources");
+    await store.runAction({ action: "push-project-resources" }, "push-project-resources");
+    expect(registryAction).toHaveBeenCalledTimes(4);
+    expect(store.snapshot?.items[0]?.status).toBe("update-available");
+    expect(knownProjects).not.toHaveBeenCalled();
+    expect(registryPropagate).not.toHaveBeenCalled();
     store.reset();
   });
 

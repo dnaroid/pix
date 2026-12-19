@@ -38,8 +38,8 @@ export function createProjectOnboardingActions(options: {
       signal.throwIfAborted();
       await initializeProjectWiki(workspace, config, () => signal.throwIfAborted());
     },
-    async knowledge(signal) {
-      await setSearchSourceSelection(workspace, "knowledge", true, signal);
+    async enableIndex(source, signal) {
+      await setSearchSourceSelection(workspace, source, true, signal);
     },
     async autoCheck(signal) {
       const runId = crypto.randomUUID();

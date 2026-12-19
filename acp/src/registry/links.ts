@@ -237,6 +237,7 @@ async function recoverUnlink(ctx: RegistryContext, manifest: Provenance, tx: Ent
 			for (const link of links) await removeExactLink(link);
 			await restoreStaged(links, staging);
 			delete manifest.links[tx.key];
+			delete manifest.resources[tx.key];
 			return;
 		}
 		await fs.rm(`${staging}.partial`, { recursive: true, force: true });
@@ -246,6 +247,7 @@ async function recoverUnlink(ctx: RegistryContext, manifest: Provenance, tx: Ent
 	}
 	for (const link of [...links].reverse()) await removeExactLink(link);
 	delete manifest.links[tx.key];
+	delete manifest.resources[tx.key];
 }
 
 const sameLinkPath = (a: LinkPath, b: LinkPath) => a.path === b.path && a.target === b.target;
@@ -449,6 +451,7 @@ export async function unlinkResource(
 			for (const link of [...links].reverse()) await removeExactLink(link);
 		}
 		delete manifest.links[key];
+		delete manifest.resources[key];
 		delete manifest.pending;
 		await writeLinkManifest(ctx, manifest);
 	});

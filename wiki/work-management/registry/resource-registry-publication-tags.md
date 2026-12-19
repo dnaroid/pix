@@ -65,7 +65,8 @@ status: active
   in the Project namespace. Pushes to existing publications retain their scope.
   Existing collision/conflict protection applies.
 - **Installed** offers **Pull all** and **Push all** with workspace-wide counts
-  independent of search and type filters. Pull updates installed skills and
+  independent of search and type filters. Only bulk actions with a nonzero count
+  are shown. Pull updates installed skills and
   agents with `update-available`; Push sends `local-changes` to their existing
   Project or Global publications. Neither action installs missing copies,
   creates publications, resolves conflicts, or syncs project artifacts. The
@@ -80,22 +81,18 @@ status: active
   checkout lock with existing revision/provenance guards and no overwrite dialog.
   Failure stops the batch, reports the error and retains prior successful pushes;
   retry selects only remaining eligible edits. It does not open a sidebar panel.
-- After a successful push (single push, Push all, Sync project changes) Desktop
-  calls `pix/registry/propagate` with the open project plus its recent projects
-  (at most `MAX_PROPAGATION_PROJECTS`, 100) and the pushed resources. After a
-  successful refresh (project open, background refresh; refresh fetches the
-  registry) it does the same for the resources the snapshot shows as clean
-  `update-available`. When the open project was updated, its catalog is
-  re-read; the fresh snapshot has nothing clean left, so this does not loop
-  ([decision 0081](../../decisions/0081-registry-clean-update-propagation.md)).
-  Under the checkout lock ACP applies only `update-available` copies, rechecking
-  the local hash right before the write; a concurrent user edit wins and is
-  reported as a race. `diverged` copies are reported, never touched. Missing
-  roots are reported unavailable; projects on another remote/branch or with
+- Registry actions never propagate clean updates to other known projects
+  automatically. Successful push (single push, Push all, Sync project changes),
+  Registry refresh, and project open do not send `pix/registry/propagate`.
+  ACP keeps `pix/registry/propagate` as an explicit request; it is the only path
+  that applies clean updates to other projects. When it runs under the checkout
+  lock, ACP applies only `update-available` copies, rechecking the local hash
+  right before the write; a concurrent user edit wins and is reported as a race.
+  `diverged` copies are reported, never touched. Missing roots are reported
+  unavailable; projects on another remote/branch or with
   `resourceRegistry.autoApplyUpdates: false` are skipped; per-project failures
-  are logged without stopping the batch. Runs are serialized and coalesced;
-  one summary toast appears only when something was updated or skipped.
-  Running sessions in target projects see the new version after reload.
+  are logged without stopping the batch. Running sessions in target projects see
+  a new version after reload.
 - Published resources have a **Make project** / **Make global** visibility
   toggle. Global definitions live in `skills/<name>` or `agents/<name>.md`;
   Project definitions live in `projects/<projectKey>/skills/<name>` or
@@ -150,7 +147,10 @@ status: active
   definition in another project. Scoped install/update/push, diff, tags and
   unpublication target only the visible namespace. A scope/key change during
   asynchronous tag editing saves local tags but refuses automatic publication.
-- Make local confirms unpublication. It installs a copy first if absent, then
+- Make local on a library-linked resource (`LINK: OK`) confirms replacing the
+  link with a project copy. The copy is materialized and the library publication
+  is kept; nothing is unpublished. Otherwise Make local confirms unpublication.
+  It installs a copy first if absent, then
   removes the shared definition and companions, retaining this project's copy
   and copies already installed in other projects. An existing modified local
   copy is not overwritten. Failed installation, an existing skill copy missing
@@ -235,7 +235,10 @@ status: active
 - Every Desktop Registry action, diff and post-action snapshot is serialized
   across ACP processes by a `proper-lockfile` lock at `~/.pi/registry.lock`,
   as well as a process-local queue. Remote/branch changes retire the library
-  under that lock, as described above. Configuration and tag editors do not hold it. Failure releases
+  under that lock, as described above. Configuration and tag editors do not hold it. Confirmation dialogs run after
+  the lock is released; the action is then rebuilt under the lock and its
+  evidence rechecked before any write. A changed registry during the dialog is
+  refused as stale. Failure releases
   the lock and queue; crashed owners expire after two minutes. Lock acquisition
   retries for up to ten minutes and never falls back to unlocked access.
   Cancelling one `pix/registry/action` or diff request aborts only that
@@ -260,13 +263,18 @@ status: active
   stale or invalidated snapshot rejects it. Preflight failure of any item rejects
   the whole batch before any write (`Skipped: another selection failed
   preflight.` on the other items). After preflight, `link`/`unlink` create no
-  library commit. `publish` and `restore` create exactly one library commit for
+  library commit. Batch `link` records the same revision/key tracking as
+  Install; batch `unlink` clears that tracking, including pending-transaction
+  recovery. `publish` and `restore` create exactly one library commit for
   the batch, then push. Restore applies only to clean publication paths and
   still requires the confirmation step. Project-side failures after preflight are
   reported per item (`Published; project update failed: …`, or
   `Committed locally; …` when a later step fails). Desktop shows per-item results
   under **Batch results**. After a batch with a successful skill `link` or
   `unlink`, Desktop shows a notice to run `/reload`; it does not reload skills.
+- Desktop shows library link state with friendly labels: `LINK: OK` as
+  **Linked** and `LINK: BROKEN` as **Broken link**, with the project path as the
+  hint. Registry does not overwrite a conflicting link.
 - Desktop catalog **Copy migration** is a disclosure with **Preview migration**.
   It sends `pix/registry/action` `migration-preview` with `projects`: the open
   workspace plus Desktop's recent projects. ACP rejects more than 100 entries or
@@ -316,11 +324,11 @@ status: active
 
 `acp/test/registry.test.ts` covers content-neutral scope moves in another
 project (not registry changes) and convergence of matching copies.
-`acp/test/registry-propagation.test.ts` covers clean-update propagation, skipped
-diverged/opted-out/missing projects and the pre-write local-edit race;
-`desktop/src/lib/registry-update-propagation.test.ts` covers coalescing,
-teardown and the summary notification; `desktop/src/app/registry-store.test.ts`
-covers the refresh trigger. Run targeted
+`acp/test/registry-propagation.test.ts` covers explicit clean-update propagation,
+skipped diverged/opted-out/missing projects and the pre-write local-edit race;
+`desktop/src/app/registry-store.test.ts` covers that refresh and push do not
+trigger propagation. `acp/test/registry-link-actions.test.ts` and
+`acp/test/registry-review.test.ts` cover link batches and confirmation review. Run targeted
 registry/metadata, ACP command-validation and Desktop unit tests,
 tools-suite typecheck and Desktop/ACP typechecks. Real UI QA checks both tabs,
 tag editing/search and both conversion directions with retained evidence.

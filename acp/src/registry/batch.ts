@@ -4,7 +4,7 @@ import { type BatchItem, type BatchResult, type RegistryBatch, validBatch } from
 import { acpFileLogger } from "../logging.js";
 import { loadRuntimeConfig } from "./config.js";
 import { loadRegistryConfig } from "./config-reader.js";
-import { confirmOverwrite, type RegistryContext, type RegistryExecutor } from "./context.js";
+import { Confirmation, confirmOverwrite, type RegistryContext, type RegistryExecutor } from "./context.js";
 import { runGit } from "./git.js";
 import { openRegistryLibrary } from "./library/open.js";
 import { createPublishStaging } from "./library/publish-staging.js";
@@ -14,6 +14,7 @@ import { linkLocationOf, linkResource, planLinkMoves, recoverPendingLinkTransact
 import type { RegistryRuntime } from "./model.js";
 import { projectResourcePath, registryResourceRelativePath } from "./paths.js";
 import { recordProvenance } from "./provenance.js";
+import { installLinkedResource } from "./resources.js";
 import { assertPublicationDirectories, resolvePublicationProjectKey } from "./publication-location.js";
 import { assertSafeResource, agentCompanion, agentCompanionStat, assertValidAgentDefinition, copyTree, hashResource } from "./resource-files.js";
 import { filesAt, historyGeneration, resourceHistory } from "./resource-restore.js";
@@ -68,7 +69,7 @@ export async function registryBatch(executor: RegistryExecutor, ctx: RegistryCon
 				let hash: string | undefined;
 				if (action === "link") {
 					if (!linksEnabled || !["not-installed", "missing-local"].includes(s.kind)) throw new Error(stale);
-					await linkResource(executor, ctx, type, name, linkLocationOf(location), dir, { preflight: true });
+					await installLinkedResource(executor, ctx, location, type, name, { preflight: true });
 				} else if (action === "unlink") {
 					if (s.linkState !== "ok" || s.local?.path !== s.remote?.path) throw new Error(stale);
 				} else if (action === "publish") {
@@ -106,7 +107,7 @@ export async function registryBatch(executor: RegistryExecutor, ctx: RegistryCon
 		if (!writes) {
 			for (const { item: { type, name }, result, location } of plans) {
 				try {
-					if (action === "link") await linkResource(executor, ctx, type, name, linkLocationOf(location), dir);
+					if (action === "link") await installLinkedResource(executor, ctx, location, type, name);
 					else await unlinkResource(ctx, type, name, dir);
 				} catch (e) { result.error = message(e); }
 			}
@@ -117,7 +118,8 @@ export async function registryBatch(executor: RegistryExecutor, ctx: RegistryCon
 			e => companions.has(e.target) && Boolean(e.companion) !== companions.get(e.target),
 			e => ({ ...e, companion: companions.get(e.target)! }), dir) : [];
 		const title = (temporary ? "Publish " : "Restore ") + plans.length + " resources";
-		if (!await confirmOverwrite(ctx, title, plans.map(({ item }) => id(item) + (item.revision ? " → " + item.revision.slice(0, 8) : " → Project")).join("\n"))) {
+		const summary = plans.map(({ item }) => id(item) + (item.revision ? " → " + item.revision.slice(0, 8) : " → Project")).join("\n");
+		if (!await confirmOverwrite(ctx, title, summary, [batch.generation, plans, linksEnabled, moves])) {
 			throw new Error("Batch cancelled.");
 		}
 		const paths = plans.flatMap(p => p.paths);
@@ -149,6 +151,7 @@ export async function registryBatch(executor: RegistryExecutor, ctx: RegistryCon
 		}
 		await pushLibrary(executor, runtime);
 	} catch (e) {
+		if (e instanceof Confirmation) throw e;
 		for (const result of results) result.error ??= (committed ? "Committed locally; " : "") + message(e);
 	} finally {
 		if (temporary) await fs.rm(temporary, { recursive: true, force: true });

@@ -48,9 +48,11 @@ Make a packaged Pix Desktop usable on a clean computer without requiring a syste
   folder. Only the window that wins the claim applies changes; a folder that is
   no longer empty at claim time is refused.
 - Defaults: Initialize Git with the default ignores, create a starter Wiki, and
-  enable the Knowledge search source. Knowledge enablement does not configure a
-  provider or start a standalone embedding job.
-- Opt-in: background Wiki checks (requires Wiki and Knowledge), selected
+  enable Code indexing. Code indexing is checked by default but independently
+  optional. Knowledge indexing is unchecked by default and independently
+  optional. Enabling either search source does not configure a provider or start
+  a standalone embedding job.
+- Opt-in: Knowledge indexing, background Wiki checks (requires Wiki and Knowledge), selected
   global Registry agents/skills, and a chosen or generated project icon, saved
   last. Setup never replaces an existing project icon; retrying with the
   identical image succeeds.

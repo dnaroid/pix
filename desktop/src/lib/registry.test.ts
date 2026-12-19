@@ -30,7 +30,10 @@ describe("registry session state", () => {
       local: false, remote: false, actions: [], icon: "!",
     };
     expect(registryCatalogSection(item)).toBe("installed");
-    expect(registryFriendlyStatusLabel(item)).toBe("LINK: BROKEN");
+    expect(registryFriendlyStatusLabel(item)).toBe("Broken link");
+    const linked = { ...item, statusLabel: "LINK: OK" };
+    expect(registryFriendlyActionLabel(linked, "make-local")).toBe("Make local copy (keep publication)");
+    expect(registryFriendlyActionLabel(linked, "uninstall")).toBe("Unlink from project");
     expect(registryDiffAvailable(item)).toBe(false);
   });
 

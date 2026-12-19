@@ -318,7 +318,11 @@ export function registryActionLabel(action: RegistryItemAction): string {
 }
 
 export function registryFriendlyStatusLabel(item: RegistryItem): string {
-  if (item.statusLabel.startsWith("LINK:")) return item.statusLabel === "LINK: OK" ? "Linked" : item.statusLabel;
+  if (item.statusLabel.startsWith("LINK:")) {
+    if (item.statusLabel === "LINK: OK") return "Linked";
+    if (item.statusLabel === "LINK: BROKEN") return "Broken link";
+    return "Link conflict";
+  }
   if (item.inContext && !item.local) return "In context";
   switch (item.status) {
     case "up-to-date": return "Synced";
@@ -337,7 +341,7 @@ export function registryFriendlyStatusLabel(item: RegistryItem): string {
 export function registryFriendlyStatusDescription(item: RegistryItem): string {
   if (item.statusLabel.startsWith("LINK:")) return item.statusLabel === "LINK: OK"
     ? "Edits change the shared library. Reload skills with /reload; agents update on next spawn."
-    : "Check the project path. Registry will not overwrite a conflicting link.";
+    : `${item.statusLabel}. Check the project path. Registry will not overwrite a conflicting link.`;
   if (item.inContext && !item.local) return "Available to the active session; no project installation is needed.";
   switch (item.status) {
     case "up-to-date": return "Installed here and matches the registry.";
@@ -356,6 +360,10 @@ export function registryFriendlyStatusDescription(item: RegistryItem): string {
 }
 
 export function registryFriendlyActionLabel(item: RegistryItem, action: RegistryItemAction): string {
+  if (item.statusLabel === "LINK: OK") {
+    if (action === "make-local") return "Make local copy (keep publication)";
+    if (action === "uninstall") return "Unlink from project";
+  }
   if (item.type !== "project" && action === "push" && !item.remote) return "Save to project registry";
   if (action === "toggle-scope") {
     return registryPublicationScope(item) === "project" ? "Make global" : "Make project";

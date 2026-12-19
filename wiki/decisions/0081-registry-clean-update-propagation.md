@@ -1,6 +1,6 @@
 # 0081 — Automatic propagation of clean Registry updates to known projects
 
-- Status: accepted
+- Status: superseded
 - Recorded: 2026-12-13
 - Decided: 2026-12-13
 - Owner / approval evidence: user request in a Pi session: after a new
@@ -8,7 +8,7 @@
   the result in the status bar to reduce accidental conflicts. Conversation
   only; no durable transcript is cited.
 - Governing spec: [Registry publication scope and tags](../work-management/registry/resource-registry-publication-tags.md)
-- Replaces / replaced by: none
+- Replaced by: [0083](0083-explicit-registry-propagation.md)
 
 ## Context
 

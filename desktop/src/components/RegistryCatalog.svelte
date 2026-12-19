@@ -91,14 +91,14 @@
     {
       action: "pull-resources",
       label: "Pull all",
-      title: "Apply available Registry updates to installed skills and agents",
+      title: "Update installed project copies from the library",
       icon: ArrowDownToLine,
       count: installedItems.filter((item) => item.local && item.remote && item.status === "update-available").length,
     },
     {
       action: "push-resources",
       label: "Push all",
-      title: "Push local edits to existing Project and Global publications",
+      title: "Push edited project copies to existing Project and Global publications",
       icon: ArrowUpFromLine,
       count: installedItems.filter((item) => item.local && item.remote && item.status === "local-changes").length,
     },
@@ -274,7 +274,7 @@
       ]}
       type="button"
       aria-label="Installed resources"
-      title="Project copies and skills already available to the active session"
+      title="Library links, project copies and skills available to the active session"
       aria-pressed={catalogSection === "installed"}
       onclick={() => catalogSection = "installed"}
     >
@@ -329,14 +329,14 @@
   {#if snapshot?.librarySync}
     <p class="text-xs text-muted-foreground" role="status">Library · {snapshot.librarySync}</p>
   {/if}
-  {#if catalogSection === "installed" && snapshot?.configured}
+  {#if catalogSection === "installed" && snapshot?.configured && bulkActions.some(({ count }) => count > 0)}
     <div class="flex flex-wrap gap-1.5" role="group" aria-label="Bulk Registry actions">
-      {#each bulkActions as { action, label, title, icon: Icon, count } (action)}
+      {#each bulkActions.filter(({ count }) => count > 0) as { action, label, title, icon: Icon, count } (action)}
         <button
           type="button"
           class="inline-flex h-7 items-center gap-1.5 rounded-md border border-input bg-panel-strong px-2 text-xs font-medium hover:bg-panel-hover disabled:opacity-40"
           title={`${title}. Search and filters do not limit this action; conflicts are skipped.`}
-          disabled={remoteBusy || loading || count === 0}
+          disabled={remoteBusy || loading}
           onclick={() => onAction({ action }, action)}
         >
           <Icon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
