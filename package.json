@@ -113,7 +113,7 @@
     "generate-schemas:watch": "tsx watch scripts/generate-schemas.ts"
   },
   "dependencies": {
-    "@cortexkit/antigravity-auth-core": "2.2.1",
+    "@cortexkit/antigravity-auth-core": "3.2.14",
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@earendil-works/pi-tui": "1.10.0",

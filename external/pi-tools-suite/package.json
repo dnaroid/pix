@@ -50,7 +50,7 @@
     "check": "npm run typecheck && npm test && npm run smoke"
   },
   "dependencies": {
-    "@cortexkit/antigravity-auth-core": "2.2.1",
+    "@cortexkit/antigravity-auth-core": "3.2.14",
     "@lydell/node-pty": "1.1.0",
     "@xterm/headless": "^6.0.0",
     "ignore": "7.0.8",
