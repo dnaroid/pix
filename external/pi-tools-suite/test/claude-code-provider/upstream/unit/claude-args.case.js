@@ -84,6 +84,9 @@ test("pins cache-stable Claude settings", () => {
             "plugin-authoring@builtin": false,
             "cc-plugin-plugin-authoring@builtin": false,
             "cc-plugin-privacy@builtin": false,
+            "cc-plugin-flag-gate@builtin": false,
+            "cc-plugin-flag@builtin": false,
+            "cc-plugin-verbs@builtin": false,
         },
     });
 });

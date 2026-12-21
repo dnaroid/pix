@@ -13,6 +13,7 @@ import type { NativeImageAttachment, PreparedRequest } from "./types.ts";
 // 2.1.296 also loads plugin-authoring. Disable both its legacy alias and current
 // canonical name without relaxing initialization's empty-plugin requirement.
 // 2.1.322 also includes cc-plugin-privacy in its built-in plugin inventory.
+// 2.1.354 also loads flag-gate, flag and verbs.
 const SETTINGS = JSON.stringify({
   disableAllHooks: true,
   autoMemoryEnabled: false,
@@ -22,6 +23,9 @@ const SETTINGS = JSON.stringify({
     "plugin-authoring@builtin": false,
     "cc-plugin-plugin-authoring@builtin": false,
     "cc-plugin-privacy@builtin": false,
+    "cc-plugin-flag-gate@builtin": false,
+    "cc-plugin-flag@builtin": false,
+    "cc-plugin-verbs@builtin": false,
   },
 });
 export const EMPTY_MCP = JSON.stringify({ mcpServers: {} });

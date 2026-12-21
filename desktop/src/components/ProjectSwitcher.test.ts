@@ -31,6 +31,10 @@ describe("ProjectSwitcher project opening actions", () => {
     expect(switcherSource).toContain("onresize={updateMenuHeight}");
     expect(switcherSource).not.toContain("46vh");
   });
+  it("stretches each project row to the list width", () => {
+    // WebKit lays out a `display: grid` button as inline-grid, which otherwise shrink-wraps the row.
+    expect(switcherSource).toContain('"grid h-11 w-full min-w-0');
+  });
   it("opens folders only in the current window, without new-window actions", () => {
     expect(switcherSource).toContain("onChooseWorkspace");
     expect(switcherSource).toContain("onclick={chooseWorkspace}");

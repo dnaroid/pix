@@ -79,7 +79,8 @@ test("names a record by its bounded type and subtype", () => {
 });
 
 test("still rejects built-in plugins if explicit suppression fails", () => {
-    for (const name of ["plugin-authoring", "cc-plugin-plugin-authoring", "cc-plugin-privacy"]) {
+    for (const name of ["plugin-authoring", "cc-plugin-plugin-authoring", "cc-plugin-privacy",
+        "cc-plugin-flag-gate", "cc-plugin-flag", "cc-plugin-verbs"]) {
         assert.throws(
             () => validateClaudeInitialization({
                 ...base,

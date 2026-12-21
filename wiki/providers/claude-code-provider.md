@@ -155,9 +155,12 @@ user config; migration itself preserves visibility preferences.
 ### Built-in plugin isolation
 
 The shared launch settings for provider requests and the dormant web-search implementation
-explicitly disable the built-in `agents-md` and `plugin-authoring` plugins.
-Claude Code 2.1.296 reports the latter as `cc-plugin-plugin-authoring`; both its
-legacy alias and canonical settings key are disabled. Empty setting sources
+explicitly disable the built-in `agents-md`, `plugin-authoring`, `cc-plugin-privacy`,
+`cc-plugin-flag-gate`, `cc-plugin-flag` and `cc-plugin-verbs` plugins.
+Claude Code 2.1.296 reports plugin-authoring as `cc-plugin-plugin-authoring`; both its
+legacy alias and canonical settings key are disabled. Claude Code 2.1.322 adds
+`cc-plugin-privacy`, and 2.1.354 adds `cc-plugin-flag-gate`, `cc-plugin-flag` and
+`cc-plugin-verbs`. Empty setting sources
 alone do not suppress these built-ins. Initialization still fails closed on any
 plugin, skill or slash command that loads; no customization allowlist is added.
 This does not change the user's Claude Code settings outside Pix requests.

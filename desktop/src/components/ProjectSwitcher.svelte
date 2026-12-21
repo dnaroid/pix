@@ -383,8 +383,9 @@
       <div class="min-h-0 overflow-y-auto px-1.5 pb-1.5">
         {#each filteredProjects as project (project)}
           {@const selected = project === workspace}
+          <!-- WebKit lays a `display: grid` button out as inline-grid: without w-full the row shrink-wraps its text. -->
           <button
-            class={["grid h-11 min-w-0 grid-cols-[22px_minmax(0,1fr)_14px] items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:hover:bg-transparent", selected && "bg-panel-selected"]}
+            class={["grid h-11 w-full min-w-0 grid-cols-[22px_minmax(0,1fr)_14px] items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:hover:bg-transparent", selected && "bg-panel-selected"]}
             data-project-path={project}
             data-project-option
             type="button"
