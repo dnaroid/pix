@@ -508,18 +508,25 @@ describe.serial("Antigravity account rotation", () => {
 		expect(JSON.parse(fs.readFileSync(path.join(agentDir, "auth.json"), "utf-8")).antigravity.activeIndex).toBe(1);
 	});
 
-	test.serial("does not emit fallback marker for non-limit capacity failures after rotation is exhausted", async () => {
+	test.serial("retries a capacity wave on the same account with backoff and succeeds without rotating", async () => {
 		const agentDir = tempDir();
+		process.env.PI_TOOLS_SUITE_ANTIGRAVITY_CAPACITY_RETRY_DELAYS_MS = "0,0,0";
 		writeJson(path.join(agentDir, "auth.json"), { antigravity: antigravityCredential() });
+		const streamAuthorizations: string[] = [];
 		let streamRequests = 0;
-		(globalThis as any).fetch = async (input: RequestInfo | URL, _init?: RequestInit) => {
+		(globalThis as any).fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
 			if (url === "https://oauth2.googleapis.com/token") {
-				return new Response(JSON.stringify({ access_token: "access-1", expires_in: 3600 }), { status: 200, headers: { "content-type": "application/json" } });
+				throw new Error("a capacity wave must not trigger an account refresh");
 			}
 			if (url.includes("/v1internal:streamGenerateContent")) {
 				streamRequests += 1;
-				return new Response("server busy", { status: 503 });
+				streamAuthorizations.push(new Headers(init?.headers as HeadersInit).get("authorization") ?? "");
+				if (streamRequests <= 2) return new Response(JSON.stringify({ error: { code: 503, message: "No capacity available for model on the server", status: "UNAVAILABLE", details: [{ reason: "MODEL_CAPACITY_EXHAUSTED" }] } }), { status: 503 });
+				return new Response('data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}}\n\n', {
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				});
 			}
 			throw new Error(`Unexpected fetch ${url}`);
 		};
@@ -527,9 +534,75 @@ describe.serial("Antigravity account rotation", () => {
 		const { provider, model } = await loadProvider(agentDir);
 		const result = await runSimpleStream(provider, model);
 
+		expect(result.stopReason).toBe("stop");
+		expect(result.content).toContainEqual(expect.objectContaining({ type: "text", text: "ok" }));
+		// daily + prod endpoints answer 503 for the first attempt (2 requests), then the
+		// retry on the same account succeeds on the first endpoint (1 request).
+		expect(streamAuthorizations).toEqual(["Bearer access-0", "Bearer access-0", "Bearer access-0"]);
+		expect(JSON.parse(fs.readFileSync(path.join(agentDir, "auth.json"), "utf-8")).antigravity.activeIndex).toBe(0);
+	});
+
+	test.serial("reports a capacity wave as overloaded route, not as exhausted quota, after retries and rotation", async () => {
+		const agentDir = tempDir();
+		process.env.PI_TOOLS_SUITE_ANTIGRAVITY_CAPACITY_RETRY_DELAYS_MS = "0,0,0";
+		writeJson(path.join(agentDir, "auth.json"), { antigravity: antigravityCredential() });
+		const streamAuthorizations: string[] = [];
+		const tokenRefreshes: string[] = [];
+		(globalThis as any).fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (url === "https://oauth2.googleapis.com/token") {
+				const body = init?.body instanceof URLSearchParams ? init.body : new URLSearchParams(String(init?.body ?? ""));
+				tokenRefreshes.push(body.get("refresh_token") ?? "");
+				return new Response(JSON.stringify({ access_token: "access-1", expires_in: 3600 }), { status: 200, headers: { "content-type": "application/json" } });
+			}
+			if (url.includes("/v1internal:streamGenerateContent")) {
+				streamAuthorizations.push(new Headers(init?.headers as HeadersInit).get("authorization") ?? "");
+				return new Response("server busy", { status: 503 });
+			}
+			throw new Error(`Unexpected fetch ${url}`);
+		};
+
+		const { pi, provider, model } = await loadProvider(agentDir);
+		const result = await runSimpleStream(provider, model);
+
 		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toContain("Antigravity request failed (503)");
-		expect(result.errorMessage).not.toContain("ANTIGRAVITY_ALL_ACCOUNTS_EXHAUSTED");
+		// The marker stays: async-subagents switch to a fallback model when they see it.
+		expect(result.errorMessage).toContain("ANTIGRAVITY_ALL_ACCOUNTS_EXHAUSTED");
+		expect(result.errorMessage).toContain("no free capacity for this route");
+		expect(result.errorMessage).not.toContain("accounts are exhausted");
+		// Each attempt tries both endpoints (daily, prod) because a capacity wave may
+		// differ per endpoint. account 0: 1 attempt + 3 retries = 8 requests; account 1
+		// after rotation: 1 attempt = 2 requests, the retry budget is already spent.
+		expect(streamAuthorizations).toEqual([
+			...Array<string>(8).fill("Bearer access-0"),
+			...Array<string>(2).fill("Bearer access-1"),
+		]);
+		expect(tokenRefreshes).toEqual(["refresh-1"]);
+		expect(pi.messages.filter((message) => message.details?.kind === "switch")).toHaveLength(1);
+	});
+
+	test.serial("stops retrying a capacity wave when the request is aborted", async () => {
+		const agentDir = tempDir();
+		process.env.PI_TOOLS_SUITE_ANTIGRAVITY_CAPACITY_RETRY_DELAYS_MS = "60000,60000,60000";
+		writeJson(path.join(agentDir, "auth.json"), { antigravity: antigravityCredential() });
+		let streamRequests = 0;
+		(globalThis as any).fetch = async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/v1internal:streamGenerateContent")) {
+				streamRequests += 1;
+				return new Response("overloaded", { status: 503 });
+			}
+			throw new Error(`Unexpected fetch ${url}`);
+		};
+
+		const { provider, model } = await loadProvider(agentDir);
+		const controller = new AbortController();
+		const stream = provider.streamSimple(model, { messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }] }, { signal: controller.signal });
+		setTimeout(() => controller.abort(), 20);
+		const result = await stream.result();
+
+		expect(result.stopReason).toBe("aborted");
+		// Only the first attempt (both endpoints) is sent; the 60 s backoff is interrupted.
 		expect(streamRequests).toBe(2);
 	});
 });

@@ -49,13 +49,19 @@ function toolCallArguments(args: unknown): JsonObject {
 	return isJsonObject(args) ? args : {};
 }
 
-function isFailoverCandidate(status: number | undefined, body: string): boolean {
-	if (isLimitFailoverCandidate(status, body)) return true;
+// A transient capacity wave on Google's side: the route has no free capacity
+// right now. It is shared by every account, so rotating accounts cannot help.
+function isCapacityWave(status: number | undefined, body: string): boolean {
 	const lower = body.toLowerCase();
-	if (lower.includes("model_capacity_exhausted") || lower.includes("server busy") || lower.includes("overloaded") || lower.includes("capacity")) {
+	if (lower.includes("model_capacity_exhausted") || lower.includes("no capacity available") || lower.includes("server busy") || lower.includes("overloaded") || lower.includes("capacity")) {
 		return true;
 	}
 	return [500, 502, 503, 504].includes(status ?? 0) && (lower.includes("unavailable") || lower.includes("try again") || lower.includes("busy"));
+}
+
+function isFailoverCandidate(status: number | undefined, body: string): boolean {
+	if (isLimitFailoverCandidate(status, body)) return true;
+	return isCapacityWave(status, body);
 }
 
 function isLimitFailoverCandidate(status: number | undefined, body: string): boolean {
@@ -71,8 +77,32 @@ function isLimitFailoverCandidate(status: number | undefined, body: string): boo
 }
 
 function shouldTryNextEndpoint(status: number | undefined, body: string): boolean {
-	if (isFailoverCandidate(status, body)) return false;
-	return [404, 500, 502, 503, 504].includes(status ?? 0);
+	// A quota exhaustion is final for this account, so the next endpoint would
+	// answer the same; a capacity wave may differ per endpoint and is worth a try.
+	if (isLimitFailoverCandidate(status, body) && !isCapacityWave(status, body)) return false;
+	return isCapacityWave(status, body) || [404, 500, 502, 503, 504].includes(status ?? 0);
+}
+
+const CAPACITY_RETRY_DELAYS_MS = [5_000, 10_000, 20_000];
+// Test seam: tests pass [0, 0, 0] to keep the retry path deterministic and fast.
+const CAPACITY_RETRY_DELAYS_ENV = "PI_TOOLS_SUITE_ANTIGRAVITY_CAPACITY_RETRY_DELAYS_MS";
+
+function capacityRetryDelays(): number[] {
+	const raw = process.env[CAPACITY_RETRY_DELAYS_ENV];
+	if (raw) {
+		const parsed = raw.split(",").map((part) => Number(part.trim())).filter((ms) => Number.isFinite(ms) && ms >= 0);
+		if (parsed.length > 0) return parsed;
+	}
+	return CAPACITY_RETRY_DELAYS_MS;
+}
+
+function sleepOrAbort(ms: number, signal: AbortSignal | undefined): Promise<void> {
+	return new Promise((resolve, reject) => {
+		if (signal?.aborted) { reject(signal.reason ?? new Error("aborted")); return; }
+		const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+		const onAbort = () => { clearTimeout(timer); reject(signal?.reason ?? new Error("aborted")); };
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
 }
 
 async function sendAntigravityRequest(
@@ -204,15 +234,31 @@ export function streamAntigravity(model: AntigravityModel, context: TranscriptCo
 			let response: Response | undefined;
 			let lastError = "";
 			let allAccountsExhausted = false;
+			let lastFailureWasCapacityWave = false;
+			const retryDelays = capacityRetryDelays();
+			let capacityWaveRetries = 0;
 			while (true) {
 				const result = await sendAntigravityRequest(payload, requestApiKey, requestHeaders, model, options);
 				response = result.response;
 				lastError = result.lastError;
 				if (response.ok) break;
+				if (options?.signal?.aborted) break;
+				const quotaExhausted = isLimitFailoverCandidate(response.status, lastError);
+				const capacityWave = isCapacityWave(response.status, lastError);
+				lastFailureWasCapacityWave = capacityWave && !quotaExhausted;
+				// A capacity wave is Google-side and shared by all accounts: retry the
+				// same account with backoff instead of burning the account rotation.
+				if (lastFailureWasCapacityWave && capacityWaveRetries < retryDelays.length) {
+					const delay = retryDelays[capacityWaveRetries];
+					capacityWaveRetries += 1;
+					suiteDiagnostics.report("warn", "auth", "antigravity-capacity-retry", undefined, { attempt: capacityWaveRetries, delayMs: delay, model: model.id, status: response.status });
+					await sleepOrAbort(delay, options?.signal);
+					continue;
+				}
 				if (!isFailoverCandidate(response.status, lastError) || options?.signal?.aborted) break;
 				const nextCredential = await refreshNextFailoverCredential(attemptedAccountIndices);
 				if (!nextCredential) {
-					allAccountsExhausted = isLimitFailoverCandidate(response.status, lastError);
+					allAccountsExhausted = true;
 					break;
 				}
 				const decodedNext = decodeApiKey(nextCredential.apiKey);
@@ -230,7 +276,11 @@ export function streamAntigravity(model: AntigravityModel, context: TranscriptCo
 			if (!response?.ok) {
 				const status = response?.status ?? "no response";
 				if (allAccountsExhausted) {
-					throw new Error(`${ALL_ACCOUNTS_EXHAUSTED_MARKER} model=${model.id} status=${status}: all configured Antigravity accounts are exhausted for this model: ${lastError}`);
+					// Keep the marker: async-subagents switch to a fallback model on it.
+					const cause = lastFailureWasCapacityWave
+						? `Google reports no free capacity for this route right now (shared by all accounts; account quota is not consumed): ${lastError}`
+						: `all configured Antigravity accounts are exhausted for this model: ${lastError}`;
+					throw new Error(`${ALL_ACCOUNTS_EXHAUSTED_MARKER} model=${model.id} status=${status}: ${cause}`);
 				}
 				throw new Error(`Antigravity request failed (${status}): ${lastError}`);
 			}
