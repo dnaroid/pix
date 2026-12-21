@@ -55,7 +55,7 @@ async function windowConnection(t: TestContext, setup: (app: ReturnType<typeof c
 		connection.close();
 		server.close();
 		await adapter.dispose();
-		await rm(profile, { recursive: true, force: true });
+		await rm(profile, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 });
 	});
 	const cx = connection.agent;
 	await Promise.all([mkdir(a), mkdir(b)]);

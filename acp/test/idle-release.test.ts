@@ -43,5 +43,5 @@ async function releaseChat(bundled: boolean) {
     if (!bundled) assert.equal(await client.releaseIdle(id, path), false);
     assert.equal((await client.getState()).sessionId, id);
     assert.equal(await client.releaseIdle(id, path), true);
-  } finally { await client.stop(); await rm(workspace, { recursive: true, force: true }); }
+  } finally { await client.stop(); await rm(workspace, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 }); }
 }
