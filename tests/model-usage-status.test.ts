@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { AGY_CLI_CHANGE_LIST, AGY_CLI_VERSION } from "@cortexkit/antigravity-auth-core";
 
 import {
 	anthropicUsageStatusFromResponse,
@@ -1354,7 +1355,12 @@ describe("model usage status", () => {
 				quotaRequests += 1;
 				const headers = new Headers(init?.headers);
 				assert.equal(headers.get("Authorization"), "Bearer refreshed-access");
-				assert.match(headers.get("User-Agent") ?? "", /^antigravity\/cli\/1\.1\.24 /u);
+				// The quota widget must present the same Antigravity CLI identity as the
+				// pi-tools-suite provider; both import it from antigravity-auth-core, so
+				// assert against that source instead of a frozen version literal.
+				const userAgent = headers.get("User-Agent") ?? "";
+				assert.ok(userAgent.startsWith(`antigravity/cli/${AGY_CLI_VERSION} (`), `User-Agent carries the provider CLI version: ${userAgent}`);
+				assert.ok(userAgent.includes(`cl=${AGY_CLI_CHANGE_LIST};`), `User-Agent carries the provider change list: ${userAgent}`);
 				assert.equal(headers.get("Accept-Encoding"), "gzip");
 				assert.equal(String(init?.body), JSON.stringify({ project: "project-env" }));
 				return Response.json({

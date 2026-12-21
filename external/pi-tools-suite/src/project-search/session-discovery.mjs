@@ -19,6 +19,9 @@ export function nativeSessionDirectory(root, agentDir) {
 export class SessionCandidateCatalog {
   constructor(options) { this.cache = new Map(); this.revisions = new SessionRevisionCatalog(options); }
   dispose() { this.revisions.dispose(); this.cache.clear(); }
+  async release(root, agentDir) {
+    if (await this.revisions.release(nativeSessionDirectory(root, agentDir))) this.cache.clear();
+  }
   async snapshot(root, agentDir, signal, extraPaths = [], mapping = []) {
     const maxBytes = await loadSessionMaxFileBytes();
     const rows = await this.revisions.list(nativeSessionDirectory(root, agentDir), extraPaths, signal, maxBytes);
