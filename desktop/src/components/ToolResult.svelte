@@ -42,7 +42,7 @@
   let content = $derived(
     tool.status === "completed" && imageRead(tool)
       && tool.attachments.some((attachment) => attachment.kind === "image")
-      && /^\s*Read image file \[image\/[^\]\r\n]+\]\s*$/u.test(tool.content)
+      && /^\s*Read image file (?:[^\r\n]+ )?\[image\/[^\]\r\n]+\]\s*$/u.test(tool.content)
       ? "" : tool.content,
   );
   let inputText = $derived(toolInputText(tool));

@@ -22,7 +22,14 @@ describe("tool input and output blocks", () => {
     expect(html).not.toContain('class="tool-result"');
   });
 
+  it.each(["preview.png", "shots/my image [1].png"])("hides redundant image-read output naming %s", (path) => {
+    const html = render(ToolResult, { props: { tool: { ...imageReadTool, content: `Read image file ${path} [image/png]` } } }).body;
+    expect(html).not.toContain("Read image file");
+    expect(html).not.toContain('class="tool-result"');
+  });
+
   it.each([
+    { content: "Read image file preview.png [image/png]\nAdditional diagnostic" },
     { content: "Failed to read image: permission denied", status: "failed" as const },
     { status: "failed" as const },
     { attachments: [] },
