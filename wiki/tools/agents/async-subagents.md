@@ -230,7 +230,7 @@ in memory; it exposes tool + slash-command interfaces. `[confirmed by code]`
    the task brief omits the parent's identity; unknown-parent and same-vendor
    launches remain blocked by model selection.
    The shipped frontier list is Astra, GLM-5.4, and
-   `anthropic/claude-opus-5-5` with alias `*opus*` (any serving provider).
+   `anthropic/claude-opus-5-6` with alias `*opus*` (any serving provider).
    Sol is not frontier. Astra is enabled for `oracle` in the default list.
    Economy mode excludes both expensive candidates for OpenAI, Anthropic, and
    Z.ai parents under the default pairing, hiding the oracle from those parent

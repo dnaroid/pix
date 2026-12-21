@@ -97,8 +97,8 @@ describe("model identity", () => {
 describe("oracle frontier selection", () => {
 	test("frontier GLM parent gets frontier GPT and Opus", () => {
 		const config = configWith();
-		expect(oracle(config, "zai/glm-5.4")).toEqual(["openai-codex/gpt-6.3-astra", "anthropic/claude-opus-5-5"]);
-		expect(oracle(config, "zai-coding/glm-5.4")).toEqual(["openai-codex/gpt-6.3-astra", "anthropic/claude-opus-5-5"]);
+		expect(oracle(config, "zai/glm-5.4")).toEqual(["openai-codex/gpt-6.3-astra", "anthropic/claude-opus-5-6"]);
+		expect(oracle(config, "zai-coding/glm-5.4")).toEqual(["openai-codex/gpt-6.3-astra", "anthropic/claude-opus-5-6"]);
 		expect(isFrontierModel("zai/glm-5.3", defaultFrontierConfig())).toBe(false);
 	});
 
@@ -110,16 +110,16 @@ describe("oracle frontier selection", () => {
 			"github-copilot/gpt-6-astra",
 			"openrouter/~openai/gpt-astra-latest",
 		]) {
-			expect(oracle(config, parent)).toEqual(["anthropic/claude-opus-5-5"]);
+			expect(oracle(config, parent)).toEqual(["anthropic/claude-opus-5-6"]);
 		}
 		expect(oracle(config, "pi-claude-code-provider/opus")).toEqual(["openai-codex/gpt-6.3-astra"]);
 	});
 
 	test("non-frontier parent excludes its vendor from the entire chain", () => {
 		const config = configWith();
-		expect(oracle(config, "zai/glm-5.3-flash")).toEqual(["openai-codex/gpt-6.3-astra", "anthropic/claude-opus-5-5"]);
-		expect(oracle(config, "openai-codex/gpt-6-luna")).toEqual(["anthropic/claude-opus-5-5"]);
-		expect(oracle(config, "openai-codex/gpt-6.1-sol")).toEqual(["anthropic/claude-opus-5-5"]);
+		expect(oracle(config, "zai/glm-5.3-flash")).toEqual(["openai-codex/gpt-6.3-astra", "anthropic/claude-opus-5-6"]);
+		expect(oracle(config, "openai-codex/gpt-6-luna")).toEqual(["anthropic/claude-opus-5-6"]);
+		expect(oracle(config, "openai-codex/gpt-6.1-sol")).toEqual(["anthropic/claude-opus-5-6"]);
 		expect(oracle(config, "anthropic/claude-haiku-5")).toEqual(["openai-codex/gpt-6.3-astra"]);
 	});
 
@@ -262,7 +262,7 @@ describe("frontierOracleCandidates", () => {
 describe("economy mode", () => {
 	test("excludes expensive frontier models for every role", () => {
 		const config = configWith({ economy: true });
-		expect(() => oracle(config, "openai-codex/gpt-6-luna")).toThrow(/economy mode excluded anthropic\/claude-opus-5-5/);
+		expect(() => oracle(config, "openai-codex/gpt-6-luna")).toThrow(/economy mode excluded anthropic\/claude-opus-5-6/);
 		const core = resolveAgentTaskConfig({ id: "i", task: "x", subagentType: "implement-core" }, config);
 		expect([core.task.model, ...core.fallbackModels]).toEqual(["openai-codex/gpt-6.2-sol", "pi-claude-code-provider/sonnet"]);
 		const mechanical = resolveAgentTaskConfig({ id: "m", task: "x", subagentType: "mechanical" }, config);
@@ -271,7 +271,7 @@ describe("economy mode", () => {
 
 	test("reports economy as the reason when nothing remains, and hides the oracle", () => {
 		const config = configWith({ economy: true });
-		expect(() => oracle(config, "zai/glm-5.4")).toThrow(/economy mode excluded openai-codex\/gpt-6.3-astra, anthropic\/claude-opus-5-5/);
+		expect(() => oracle(config, "zai/glm-5.4")).toThrow(/economy mode excluded openai-codex\/gpt-6.3-astra, anthropic\/claude-opus-5-6/);
 		expect(buildSubagentCatalogPrompt(config, "zai/glm-5.4")).not.toContain("- oracle:");
 		expect(buildSubagentCatalogPrompt(config, "openai-codex/gpt-6.1-sol")).not.toContain("- oracle:");
 		expect(buildSubagentCatalogPrompt(configWith(), "openai-codex/gpt-6.1-sol")).toContain("- oracle:");
@@ -285,13 +285,13 @@ describe("economy mode", () => {
 	});
 
 	test("env toggle overrides the file and is read fresh on every load", () => {
-		expect(oracle(configWith({ economy: true }, { PI_TOOLS_SUITE_ECONOMY: "0" }), "zai/glm-5.4")).toEqual(["openai-codex/gpt-6.3-astra", "anthropic/claude-opus-5-5"]);
+		expect(oracle(configWith({ economy: true }, { PI_TOOLS_SUITE_ECONOMY: "0" }), "zai/glm-5.4")).toEqual(["openai-codex/gpt-6.3-astra", "anthropic/claude-opus-5-6"]);
 		const home = temp();
 		const cwd = temp();
 		const file = path.join(home, ".config", "pi", "pi-tools-suite.jsonc");
 		fs.mkdirSync(path.dirname(file), { recursive: true });
 		fs.writeFileSync(file, JSON.stringify({ economy: false }));
-		expect(oracle(loadSubagentConfig(cwd, { HOME: home }), "openai-codex/gpt-6-luna")).toEqual(["anthropic/claude-opus-5-5"]);
+		expect(oracle(loadSubagentConfig(cwd, { HOME: home }), "openai-codex/gpt-6-luna")).toEqual(["anthropic/claude-opus-5-6"]);
 		fs.writeFileSync(file, JSON.stringify({ economy: true }));
 		expect(() => oracle(loadSubagentConfig(cwd, { HOME: home }), "openai-codex/gpt-6-luna")).toThrow(/economy mode/);
 	});

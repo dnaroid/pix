@@ -32,7 +32,7 @@ export interface FrontierConfig {
 export const DEFAULT_FRONTIER_MODELS: readonly FrontierModelEntry[] = Object.freeze([
 	{ model: "openai-codex/gpt-6.3-astra", expensive: true, aliases: ["*gpt*astra*"], roles: ["oracle"] },
 	{ model: "zai/glm-5.4" },
-	{ model: "anthropic/claude-opus-5-5", expensive: true, aliases: ["*opus*"] },
+	{ model: "anthropic/claude-opus-5-6", expensive: true, aliases: ["*opus*"] },
 ]);
 
 export function defaultFrontierConfig(): FrontierConfig {

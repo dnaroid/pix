@@ -40,9 +40,9 @@ percentages with spend attributable to one conversation.
   Positive recorded cost is never replaced. Other providers, unknown models and
   total-token-only records are not repriced; persisted entries are not modified.
   Explicit original model IDs use their exact SDK catalog entry. Subscription
-  aliases use the bridge's current defaults: `opus` → `claude-opus-5-5`,
-  `sonnet` → `claude-sonnet-5`, `fable` → `claude-fable-5-1`, and
-  `haiku` → `claude-haiku-4-5`. Historical alias calls cannot prove their served
+  aliases use the bridge's current defaults: `opus` → `claude-opus-5-6`,
+  `sonnet` → `claude-sonnet-5-5`, `fable` → `claude-fable-5-2`, and
+  `haiku` → `claude-haiku-5-5`. Historical alias calls cannot prove their served
   version and therefore remain estimates using these defaults.
 - The breakdown groups recorded/estimated spend first by provider and then by model.
   Each model row owns its combined token/cost totals regardless of whether a

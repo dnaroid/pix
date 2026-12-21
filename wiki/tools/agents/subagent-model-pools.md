@@ -103,7 +103,7 @@ usable candidate among the remaining vendors.
 "frontierModels": [
   { "model": "openai-codex/gpt-6.3-astra", "expensive": true, "aliases": ["*gpt*astra*"], "roles": ["oracle"] },
   { "model": "zai/glm-5.4" },
-  { "model": "anthropic/claude-opus-5-5", "expensive": true, "aliases": ["*opus*"] }
+  { "model": "anthropic/claude-opus-5-6", "expensive": true, "aliases": ["*opus*"] }
 ],
 "economy": false
 ```

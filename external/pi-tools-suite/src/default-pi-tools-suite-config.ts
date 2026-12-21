@@ -95,7 +95,7 @@ export const DEFAULT_PI_TOOLS_SUITE_CONFIG_JSONC = String.raw`{
   "frontierModels": [
     { "model": "openai-codex/gpt-6.3-astra", "expensive": true, "aliases": ["*gpt*astra*"], "roles": ["oracle"] },
     { "model": "zai/glm-5.4" },
-    { "model": "anthropic/claude-opus-5-5", "expensive": true, "aliases": ["*opus*"] }
+    { "model": "anthropic/claude-opus-5-6", "expensive": true, "aliases": ["*opus*"] }
   ],
   // Economy mode: no sub-agent role selects an "expensive" frontier model.
   // Also toggled by PI_TOOLS_SUITE_ECONOMY=1/0.

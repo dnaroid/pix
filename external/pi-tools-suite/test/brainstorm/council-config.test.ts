@@ -90,7 +90,7 @@ describe("council config", () => {
 		const config = loadCouncilConfig(layout({}));
 		expect(config.models).toEqual([...DEFAULT_FRONTIER_MODELS]);
 		expect(thinkingForModel(config, "zai/glm-5.4")).toBe("max");
-		expect(thinkingForModel(config, "anthropic/claude-opus-5-5")).toBe("high");
+		expect(thinkingForModel(config, "anthropic/claude-opus-5-6")).toBe("high");
 		const cleared = loadCouncilConfig(layout({ brainstorm: { thinkingOverrides: null } }));
 		expect(thinkingForModel(cleared, "zai/glm-5.4")).toBe("high");
 	});

@@ -5,10 +5,10 @@ import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.mode
 // the subscription bridge's current defaults; historical alias usage is only
 // an API-equivalent estimate, never a reconstructed subscription bill.
 const CLAUDE_CODE_ALIASES: Readonly<Record<string, string>> = {
-	opus: "claude-opus-5-5",
-	sonnet: "claude-sonnet-5",
-	fable: "claude-fable-5-1",
-	haiku: "claude-haiku-4-5",
+	opus: "claude-opus-5-6",
+	sonnet: "claude-sonnet-5-5",
+	fable: "claude-fable-5-2",
+	haiku: "claude-haiku-5-5",
 };
 const ORIGINAL_MODELS = new Map<string, Model<"anthropic-messages">>(
 	Object.values(ANTHROPIC_MODELS).map((model) => [model.id, model]),

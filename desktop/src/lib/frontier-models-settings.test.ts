@@ -19,7 +19,7 @@ describe("frontier model settings rows", () => {
     expect(defaults.map(({ model, expensive, enabled }) => ({ model, expensive, enabled }))).toEqual([
       { model: "openai-codex/gpt-6.3-astra", expensive: true, enabled: true },
       { model: "zai/glm-5.4", expensive: false, enabled: true },
-      { model: "anthropic/claude-opus-5-5", expensive: true, enabled: true },
+      { model: "anthropic/claude-opus-5-6", expensive: true, enabled: true },
     ]);
     expect(defaults[0]!.extra).toEqual({ aliases: ["*gpt*astra*"], roles: ["oracle"] });
   });
@@ -48,13 +48,13 @@ describe("frontier model settings rows", () => {
     rows = updateFrontierModelRow(rows, 1, { expensive: false, enabled: true });
     expect(serializeFrontierModelRows(rows)[1]).toEqual({ model: "zai/glm-5.4" });
 
-    expect(moveFrontierModelRow(defaults, 2, -1).map((row) => row.model)).toEqual(["openai-codex/gpt-6.3-astra", "anthropic/claude-opus-5-5", "zai/glm-5.4"]);
+    expect(moveFrontierModelRow(defaults, 2, -1).map((row) => row.model)).toEqual(["openai-codex/gpt-6.3-astra", "anthropic/claude-opus-5-6", "zai/glm-5.4"]);
     expect(moveFrontierModelRow(defaults, 0, -1).map((row) => row.model)).toEqual(defaults.map((row) => row.model));
     expect(moveFrontierModelRow(defaults, 2, 1).map((row) => row.model)).toEqual(defaults.map((row) => row.model));
 
     expect(addFrontierModelRow(defaults, "zai/glm-5.4")).toHaveLength(3);
     expect(addFrontierModelRow(defaults, " anthropic/claude-opus-5 ").at(-1)).toEqual({ model: "anthropic/claude-opus-5", expensive: false, enabled: true, extra: {} });
-    expect(removeFrontierModelRow(defaults, 0).map((row) => row.model)).toEqual(["zai/glm-5.4", "anthropic/claude-opus-5-5"]);
+    expect(removeFrontierModelRow(defaults, 0).map((row) => row.model)).toEqual(["zai/glm-5.4", "anthropic/claude-opus-5-6"]);
   });
 
   it("drops the replaced model's vendor and aliases but keeps role limits", () => {
@@ -93,9 +93,9 @@ describe("frontier model settings rows", () => {
 describe("frontier oracle preview", () => {
   it("shows the runtime oracle chain for one frontier parent per vendor", () => {
     expect(frontierOraclePreview(defaults, false)).toEqual([
-      { parent: "gpt-6.3-astra", vendor: "openai", candidates: ["glm-5.4", "claude-opus-5-5"] },
-      { parent: "glm-5.4", vendor: "zai", candidates: ["gpt-6.3-astra", "claude-opus-5-5"] },
-      { parent: "claude-opus-5-5", vendor: "anthropic", candidates: ["gpt-6.3-astra", "glm-5.4"] },
+      { parent: "gpt-6.3-astra", vendor: "openai", candidates: ["glm-5.4", "claude-opus-5-6"] },
+      { parent: "glm-5.4", vendor: "zai", candidates: ["gpt-6.3-astra", "claude-opus-5-6"] },
+      { parent: "claude-opus-5-6", vendor: "anthropic", candidates: ["gpt-6.3-astra", "glm-5.4"] },
     ]);
   });
 
@@ -103,7 +103,7 @@ describe("frontier oracle preview", () => {
     expect(frontierOraclePreview(defaults, true)).toEqual([
       { parent: "gpt-6.3-astra", vendor: "openai", candidates: ["glm-5.4"] },
       { parent: "glm-5.4", vendor: "zai", candidates: [] },
-      { parent: "claude-opus-5-5", vendor: "anthropic", candidates: ["glm-5.4"] },
+      { parent: "claude-opus-5-6", vendor: "anthropic", candidates: ["glm-5.4"] },
     ]);
     const withoutOpus = updateFrontierModelRow(defaults, 2, { enabled: false });
     expect(frontierOraclePreview(withoutOpus, false)[1]).toEqual({ parent: "glm-5.4", vendor: "zai", candidates: ["gpt-6.3-astra"] });

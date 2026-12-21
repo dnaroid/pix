@@ -83,7 +83,7 @@ describe("session usage accounting", () => {
 
 	it("prices each known alias and explicit original model with all token categories", () => {
 		for (const [model, expected] of [
-			["opus", 29.2], ["sonnet", 14.7], ["fable", 72.75], ["haiku", 7.35],
+			["opus", 29.2], ["sonnet", 14.6], ["fable", 58.2], ["haiku", 3.675],
 			["claude-opus-4-6", 36.75],
 		] as const) {
 			const report = aggregateSessionUsage([{
