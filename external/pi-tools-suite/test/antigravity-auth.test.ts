@@ -528,145 +528,118 @@ describe.serial("Antigravity account rotation", () => {
 	});
 });
 
-describe("Antigravity model catalog and live route mapping", () => {
-	test.serial("registers the current Pi-compatible Antigravity catalog without image-output models", async () => {
+describe.serial("Antigravity model catalog and live route mapping", () => {
+	test.serial("registers only routes that answer on the free plan, without image-output models", async () => {
 		const { modelDefinitions } = await import("../src/antigravity-auth/models.js");
 		const ids = modelDefinitions.map((model: any) => model.id);
 
 		expect(ids).toEqual([
 			"antigravity-gemini-4-hydrogen-sonar",
 			"antigravity-gemini-3.8-flash",
-			"antigravity-gemini-3.7-flash",
-			"antigravity-gemini-3.6-flash",
-			"antigravity-gemini-3.5-flash",
 			"antigravity-gemini-3.5-flash-lite",
 			"antigravity-gemini-3.1-flash-lite",
-			"antigravity-gemini-3.1-pro",
-			"antigravity-claude-sonnet-4-6-thinking",
-			"antigravity-claude-opus-4-6-thinking",
-			"antigravity-gpt-oss-120b-medium",
-			// Legacy Antigravity aliases plus the Gemini CLI mirror surface.
 			"antigravity-gemini-3-flash",
-			"antigravity-claude-sonnet-4-6",
+			// Gemini CLI mirror surface.
 			"gemini-2.5-flash",
 			"gemini-3-flash-preview",
-			"gemini-3.1-pro-preview",
-			"gemini-3.1-pro-preview-customtools",
 		]);
 		expect(ids.some((id: string) => id.includes("image"))).toBeFalse();
 	});
 
-	test.serial("routes Gemini 3.5 Flash tiers to the legacy gemini-3 live routes", async () => {
-		const low = await buildAntigravityPayload("antigravity-gemini-3.5-flash", { reasoning: "low" });
-		expect(payloadModel(low)).toBe("gemini-3.5-flash-extra-low");
-		expect(payloadThinkingConfig(low)).toEqual({ thinkingBudget: 1000, includeThoughts: true });
+	test.serial("routes every catalog model to a live route at every Pi thinking level", async () => {
+		const { modelDefinitions } = await import("../src/antigravity-auth/models.js");
+		const level = (thinkingLevel: string) => ({ thinkingLevel, includeThoughts: true });
+		const budget = (thinkingBudget: number) => ({ thinkingBudget, includeThoughts: true });
+		const lite = { undefined: level("low"), minimal: level("minimal"), low: level("low"), medium: level("medium"), high: level("high"), xhigh: level("high") };
+		const expected: Record<string, { route: string; configs: Record<string, unknown> }> = {
+			"antigravity-gemini-4-hydrogen-sonar": { route: "gemini-4-hydrogen-sonar", configs: { undefined: level("low"), minimal: level("low"), low: level("low"), medium: level("medium"), high: level("high"), xhigh: level("high") } },
+			// The free plan serves 3.8 Flash through one tiered route.
+			"antigravity-gemini-3.8-flash": { route: "gemini-3.8-flash-tiered", configs: { undefined: level("medium"), minimal: level("low"), low: level("low"), medium: level("medium"), high: level("high"), xhigh: level("high") } },
+			"antigravity-gemini-3.5-flash-lite": { route: "gemini-3.5-flash-lite", configs: lite },
+			"antigravity-gemini-3.1-flash-lite": { route: "gemini-3.1-flash-lite", configs: lite },
+			"antigravity-gemini-3-flash": { route: "gemini-3-flash", configs: lite },
+			"gemini-3-flash-preview": { route: "gemini-3-flash", configs: lite },
+			"gemini-2.5-flash": { route: "gemini-2.5-flash", configs: { undefined: budget(8192), minimal: budget(8192), low: budget(8192), medium: budget(16384), high: budget(32768), xhigh: budget(32768) } },
+		};
 
-		const medium = await buildAntigravityPayload("antigravity-gemini-3.5-flash", { reasoning: "medium" });
-		expect(payloadModel(medium)).toBe("gemini-3.5-flash-low");
-		expect(payloadThinkingConfig(medium)).toEqual({ thinkingBudget: 4000, includeThoughts: true });
-
-		// Requests without an explicit level default to the medium tier.
-		const fallback = await buildAntigravityPayload("antigravity-gemini-3.5-flash");
-		expect(payloadModel(fallback)).toBe("gemini-3.5-flash-low");
-		expect(payloadThinkingConfig(fallback)).toEqual({ thinkingBudget: 4000, includeThoughts: true });
-
-		const high = await buildAntigravityPayload("antigravity-gemini-3.5-flash", { reasoning: "high" });
-		expect(payloadModel(high)).toBe("gemini-3-flash-agent");
-		expect(payloadThinkingConfig(high)).toEqual({ thinkingBudget: 10000, includeThoughts: true });
-	});
-
-	test.serial("routes Gemini 3.6 Flash tiers with fixed numeric budgets", async () => {
-		const low = await buildAntigravityPayload("antigravity-gemini-3.6-flash", { reasoning: "low" });
-		expect(payloadModel(low)).toBe("gemini-3.6-flash-low");
-		expect(payloadThinkingConfig(low)).toEqual({ thinkingBudget: 1000, includeThoughts: true });
-
-		const medium = await buildAntigravityPayload("antigravity-gemini-3.6-flash", { reasoning: "medium" });
-		expect(payloadModel(medium)).toBe("gemini-3.6-flash-medium");
-		expect(payloadThinkingConfig(medium)).toEqual({ thinkingBudget: 4000, includeThoughts: true });
-
-		const high = await buildAntigravityPayload("antigravity-gemini-3.6-flash", { reasoning: "high" });
-		expect(payloadModel(high)).toBe("gemini-3.6-flash-high");
-		expect(payloadThinkingConfig(high)).toEqual({ thinkingBudget: 10000, includeThoughts: true });
-	});
-
-	test.serial("routes Gemini 3.7 Flash tiers with the dynamic budget sentinel", async () => {
-		for (const [reasoning, tier] of [["low", "low"], [undefined, "medium"], ["high", "high"]] as const) {
-			const payload = await buildAntigravityPayload("antigravity-gemini-3.7-flash", { reasoning });
-			expect(payloadModel(payload)).toBe(`gemini-3.7-flash-${tier}`);
-			expect(payloadThinkingConfig(payload)).toEqual({ thinkingBudget: -1, includeThoughts: true });
+		expect(Object.keys(expected).sort()).toEqual(modelDefinitions.map((model: any) => model.id).sort());
+		for (const [id, { route, configs }] of Object.entries(expected)) {
+			for (const reasoning of [undefined, "minimal", "low", "medium", "high", "xhigh"]) {
+				const payload = await buildAntigravityPayload(id, { reasoning });
+				expect(payloadModel(payload)).toBe(route);
+				expect(payloadThinkingConfig(payload)).toEqual(configs[String(reasoning)]);
+			}
 		}
 	});
 
-	test.serial("routes Gemini 3.8 Flash to one tiered model with a string thinking level", async () => {
-		for (const [reasoning, tier] of [[undefined, "medium"], ["minimal", "low"], ["xhigh", "high"]] as const) {
-			const payload = await buildAntigravityPayload("antigravity-gemini-3.8-flash", { reasoning });
-			expect(payloadModel(payload)).toBe("gemini-3.8-flash-tiered");
-			expect(payloadThinkingConfig(payload)).toEqual({ thinkingLevel: tier, includeThoughts: true });
+	test.serial("refuses a model without a registered live route instead of sending it", async () => {
+		for (const id of ["antigravity-gemini-3.5-flash", "antigravity-gemini-3.7-flash", "antigravity-gemini-3.1-pro", "antigravity-claude-sonnet-4-6-thinking", "antigravity-gpt-oss-120b-medium", "gemini-3.1-pro-preview", "antigravity-gemini-4-neon"]) {
+			await expect(buildAntigravityPayload(id)).rejects.toThrow(`No live Antigravity route is registered for model "${id}"`);
 		}
 	});
+});
 
-	test.serial("sends the Flash Lite and Hydrogen Sonar ids directly", async () => {
-		for (const [id, thinkingLevel] of [["gemini-3.5-flash-lite", "minimal"], ["gemini-3.1-flash-lite", "minimal"], ["gemini-4-hydrogen-sonar", "low"]] as const) {
-			const payload = await buildAntigravityPayload(`antigravity-${id}`, { reasoning: "minimal" });
-			expect(payloadModel(payload)).toBe(id);
-			expect(payloadThinkingConfig(payload)).toEqual({ thinkingLevel, includeThoughts: true });
+describe.serial("Antigravity retired-model notices", () => {
+	test.serial("detects only a standalone retirement notice", async () => {
+		const { retiredModelNotice } = await import("../src/antigravity-auth/retired.js");
+		const notice = "Gemini 3.5 Flash is no longer available. Please switch to Gemini 3.7 Flash in the latest version of Antigravity.";
+		const text = (value: string) => ({ type: "text", text: value });
+
+		// The notice may be split across SSE chunks and lines.
+		expect(retiredModelNotice([text("Gemini 3.5 Flash is no longer"), text(" available.\n Please switch to Gemini 3.7 Flash in the latest version of Antigravity.")] as any)).toBe(notice);
+		expect(retiredModelNotice([] as any)).toBeUndefined();
+		expect(retiredModelNotice([text("OK")] as any)).toBeUndefined();
+		// A longer answer that merely quotes the notice is still an answer.
+		expect(retiredModelNotice([text(`${notice} ${"Details follow. ".repeat(40)}`)] as any)).toBeUndefined();
+		// A tool call is a result even when its text mentions the notice.
+		expect(retiredModelNotice([text(notice), { type: "toolCall", id: "call_1", name: "read", arguments: {} }] as any)).toBeUndefined();
+	});
+
+	test.serial("explains a retired route with the upstream registry state and guidance", async () => {
+		const { retiredModelError } = await import("../src/antigravity-auth/retired.js");
+		const { RETIRED_AGY_MODEL_MESSAGE, isRetiredAgyModel } = await import("@cortexkit/antigravity-auth-core");
+
+		expect(isRetiredAgyModel("gemini-3.5-flash-low")).toBe(true);
+		expect(isRetiredAgyModel("gemini-3-flash")).toBe(false);
+		const known = retiredModelError("antigravity-gemini-3.5-flash", "gemini-3.5-flash-low", "notice");
+		const unknown = retiredModelError("antigravity-gemini-3-flash", "gemini-3-flash", "notice");
+		expect(known.message).toContain("already lists this route as retired");
+		expect(unknown.message).toContain("does not list this route as retired yet");
+		for (const message of [known.message, unknown.message]) {
+			expect(message).toContain(RETIRED_AGY_MODEL_MESSAGE);
+			expect(message).toContain('"notice"');
 		}
+		expect(unknown.message).toContain('route "gemini-3-flash" (model "antigravity-gemini-3-flash")');
+		expect(unknown.message).toContain("antigravity-gemini-4-hydrogen-sonar");
 	});
 
-	test.serial("routes Gemini 3.1 Pro to the low and agent-mode live routes with upstream budgets", async () => {
-		const low = await buildAntigravityPayload("antigravity-gemini-3.1-pro");
-		expect(payloadModel(low)).toBe("gemini-3.1-pro-low");
-		expect(payloadThinkingConfig(low)).toEqual({ thinkingBudget: 1001, includeThoughts: true });
+	test.serial("fails a stream that carries a retirement notice without rotating accounts", async () => {
+		const agentDir = tempDir();
+		writeJson(path.join(agentDir, "auth.json"), { antigravity: antigravityCredential() });
+		let streamRequests = 0;
+		(globalThis as any).fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (url.includes("/v1internal:streamGenerateContent")) {
+				streamRequests += 1;
+				expect(String(init?.body)).toContain('"model":"gemini-3-flash"');
+				const events = [
+					{ response: { candidates: [{ content: { role: "model", parts: [{ text: "Gemini 3.5 Flash is no longer available." }] } }] } },
+					{ response: { candidates: [{ content: { role: "model", parts: [{ text: " Please switch to Gemini 3.7 Flash in the latest version of Antigravity." }] }, finishReason: "STOP" }] } },
+				];
+				return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), { status: 200 });
+			}
+			// No token refresh and no next-account failover: an HTTP 200 notice is
+			// not an account failure.
+			throw new Error(`Unexpected fetch ${url}`);
+		};
 
-		const high = await buildAntigravityPayload("antigravity-gemini-3.1-pro", { reasoning: "high" });
-		expect(payloadModel(high)).toBe("gemini-pro-agent");
-		expect(payloadThinkingConfig(high)).toEqual({ thinkingBudget: 10001, includeThoughts: true });
-	});
+		const { provider, model } = await loadProvider(agentDir);
+		const result = await runSimpleStream(provider, model);
 
-	test.serial("routes GPT-OSS 120B Medium without a thinking config", async () => {
-		const payload = await buildAntigravityPayload("antigravity-gpt-oss-120b-medium", { reasoning: "high" });
-		expect(payloadModel(payload)).toBe("gpt-oss-120b-medium");
-		expect(payloadThinkingConfig(payload)).toEqual({});
-	});
-
-	test.serial("routes Sonnet 4.6 Thinking through the base claude-sonnet-4-6 model", async () => {
-		const { extraHeadersForPayload } = await import("../src/antigravity-auth/payload.js");
-		const payload = await buildAntigravityPayload("antigravity-claude-sonnet-4-6-thinking", { reasoning: "medium" });
-		expect(payloadModel(payload)).toBe("claude-sonnet-4-6");
-		expect(payloadThinkingConfig(payload)).toEqual({ thinking_budget: 16384, include_thoughts: true });
-		expect(extraHeadersForPayload(payload)).toEqual({});
-	});
-
-	test.serial("keeps the dedicated Opus thinking route and legacy Antigravity routes", async () => {
-		const { extraHeadersForPayload } = await import("../src/antigravity-auth/payload.js");
-
-		const opus = await buildAntigravityPayload("antigravity-claude-opus-4-6-thinking", { reasoning: "low" });
-		expect(payloadModel(opus)).toBe("claude-opus-4-6-thinking");
-		expect(payloadThinkingConfig(opus)).toEqual({ thinking_budget: 8192, include_thoughts: true });
-		expect(extraHeadersForPayload(opus)).toEqual({});
-
-		const legacyFlash = await buildAntigravityPayload("antigravity-gemini-3-flash", { reasoning: "medium" });
-		expect(payloadModel(legacyFlash)).toBe("gemini-3-flash");
-		expect(payloadThinkingConfig(legacyFlash)).toEqual({ thinkingLevel: "medium", includeThoughts: true });
-
-		const legacySonnet = await buildAntigravityPayload("antigravity-claude-sonnet-4-6", { reasoning: "high" });
-		expect(payloadModel(legacySonnet)).toBe("claude-sonnet-4-6");
-		expect(payloadThinkingConfig(legacySonnet)).toEqual({});
-
-		// Gemini CLI mirror models keep the preview-suffix routing and string
-		// thinking levels for the flash family.
-		const cliFlash = await buildAntigravityPayload("gemini-3-flash-preview", { reasoning: "high" });
-		expect(payloadModel(cliFlash)).toBe("gemini-3-flash");
-		expect(payloadThinkingConfig(cliFlash)).toEqual({ thinkingLevel: "high", includeThoughts: true });
-
-		// The CLI 3.1 Pro preview shares the 3.1 Pro family, so it now gets the
-		// upstream numeric routes too (previously high was force-clamped to the
-		// low route because gemini-3.1-pro-high was rejected live).
-		const cliProLow = await buildAntigravityPayload("gemini-3.1-pro-preview");
-		expect(payloadModel(cliProLow)).toBe("gemini-3.1-pro-low");
-		expect(payloadThinkingConfig(cliProLow)).toEqual({ thinkingBudget: 1001, includeThoughts: true });
-		const cliProHigh = await buildAntigravityPayload("gemini-3.1-pro-preview", { reasoning: "high" });
-		expect(payloadModel(cliProHigh)).toBe("gemini-pro-agent");
-		expect(payloadThinkingConfig(cliProHigh)).toEqual({ thinkingBudget: 10001, includeThoughts: true });
+		expect(result.stopReason).toBe("error");
+		expect(result.errorMessage).toContain('Antigravity model is retired: route "gemini-3-flash"');
+		expect(result.errorMessage).toContain("no longer available");
+		expect(result.content).toEqual([]);
+		expect(streamRequests).toBe(1);
 	});
 });

@@ -73,25 +73,28 @@ const GOOGLE_QUOTA_API_URL =
   "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels";
 const USER_AGENT = "antigravity/1.11.9 windows/amd64";
 
-// Backend model keys currently exposed by the Antigravity provider.
-// Keep this in sync with pi-tools-suite/src/antigravity-auth/index.ts modelDefinitions
-// and resolveActualModel(). Multiple public Pi model IDs may share one backend
-// quota bucket, so this list intentionally contains backend keys only.
+// Backend model keys currently exposed by the Antigravity provider: the live
+// routes its catalog resolves to, not the public Pi model IDs.
+// Keep this in sync with pi-tools-suite/src/antigravity-auth/payload.ts LIVE_ROUTES.
+// Multiple public Pi model IDs may share one backend quota bucket, so this list
+// intentionally contains backend keys only.
 const ENABLED_MODEL_KEYS = new Set([
-  "gemini-3.1-pro-low",
+  "gemini-4-hydrogen-sonar",
+  "gemini-3.8-flash-tiered",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
   "gemini-3-flash",
   "gemini-2.5-flash",
-  "claude-sonnet-4-6",
-  "claude-opus-4-6-thinking",
 ]);
 
 // Display name mapping for enabled quota buckets.
 const MODEL_DISPLAY_NAMES: Record<string, string> = {
-  "gemini-3.1-pro-low": "G3 Pro",
+  "gemini-4-hydrogen-sonar": "G4 Hydrogen Sonar",
+  "gemini-3.8-flash-tiered": "G3.8 Flash",
+  "gemini-3.5-flash-lite": "G3.5 Flash Lite",
+  "gemini-3.1-flash-lite": "G3.1 Flash Lite",
   "gemini-3-flash": "G3 Flash",
   "gemini-2.5-flash": "G2.5 Flash",
-  "claude-sonnet-4-6": "Claude Sonnet",
-  "claude-opus-4-6-thinking": "Claude Opus",
 };
 
 function getPiAuthPath(): string {

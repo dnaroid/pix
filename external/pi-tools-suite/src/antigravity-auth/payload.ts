@@ -13,7 +13,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { DEFAULT_PROJECT_ID, MIN_THOUGHT_SIGNATURE_LENGTH, SKIP_THOUGHT_SIGNATURE } from "./constants";
 import { getModelHeaderStyle } from "./headers";
-import type { AntigravityContent, AntigravityModel, AntigravityPart, HeaderStyle } from "./types";
+import type { AntigravityContent, AntigravityModel, AntigravityPart } from "./types";
 
 function sanitizeText(text: string): string {
 	return text.replace(/[\uD800-\uDFFF]/g, "�");
@@ -33,10 +33,7 @@ function supportsMultimodalFunctionResponse(modelId: string): boolean {
 }
 
 function requiresGeminiThoughtSignature(modelId: string): boolean {
-	// "gemini-pro-agent" is the Antigravity agent-mode route for Gemini 3.1 Pro;
-	// it needs the same thought-signature sentinel as the versioned gemini-3
-	// routes.
-	return /^gemini(?:-live)?-[34](?:[.-]|$)/i.test(modelId) || /^gemini-pro-agent$/i.test(modelId);
+	return /^gemini(?:-live)?-[34](?:[.-]|$)/i.test(modelId);
 }
 
 function isValidThoughtSignature(signature: unknown): signature is string {
@@ -326,137 +323,66 @@ function convertTools(tools?: Tool[]): Array<{ functionDeclarations: unknown[] }
 	];
 }
 
-function reasoningLevel(options?: SimpleStreamOptions): "minimal" | "low" | "medium" | "high" | undefined {
+type ThinkingLevel = "minimal" | "low" | "medium" | "high";
+
+function reasoningLevel(options?: SimpleStreamOptions): ThinkingLevel | undefined {
 	const reasoning = options?.reasoning;
 	if (!reasoning) return undefined;
 	if (reasoning === "xhigh" || reasoning === "max") return "high";
 	return reasoning;
 }
 
-function budgetForLevel(
-	level: "minimal" | "low" | "medium" | "high",
-	budgets: NonNullable<SimpleStreamOptions["thinkingBudgets"]>,
-): number {
+function budgetForLevel(level: ThinkingLevel, budgets: NonNullable<SimpleStreamOptions["thinkingBudgets"]>): number {
 	if (level === "low" || level === "minimal") return budgets.low ?? 8192;
 	if (level === "medium") return budgets.medium ?? 16384;
 	return budgets.high ?? 32768;
 }
 
-function geminiProThinkingLevel(modelId: string, headerStyle: HeaderStyle, level: "minimal" | "low" | "medium" | "high"): "low" | "high" {
-	if (headerStyle === "antigravity" && /^gemini-3\.1-pro/i.test(modelId)) return "low";
-	if (level === "high") return "high";
-	return "low";
-}
-
-type FlashTier = "low" | "medium" | "high";
-
-/**
- * Live Antigravity routes for the versioned flash generations, keyed by the
- * public (prefix-stripped) model id. For generations with separate routes,
- * mirrors the upstream cortexkit
- * model-resolver: each thinking tier maps to a distinct live route plus a
- * numeric thinking budget (-1 = dynamic for 3.7). 3.5-flash has no
- * per-tier routes of its own and rides the older gemini-3 routes instead.
- */
-const ANTIGRAVITY_FLASH_ROUTES: Record<string, {
-	routes: Record<FlashTier, string>;
-	budgets: Record<FlashTier, number>;
-}> = {
-	"gemini-3.7-flash": {
-		routes: { low: "gemini-3.7-flash-low", medium: "gemini-3.7-flash-medium", high: "gemini-3.7-flash-high" },
-		budgets: { low: -1, medium: -1, high: -1 },
-	},
-	"gemini-3.6-flash": {
-		routes: { low: "gemini-3.6-flash-low", medium: "gemini-3.6-flash-medium", high: "gemini-3.6-flash-high" },
-		budgets: { low: 1_000, medium: 4_000, high: 10_000 },
-	},
-	"gemini-3.5-flash": {
-		routes: { low: "gemini-3.5-flash-extra-low", medium: "gemini-3.5-flash-low", high: "gemini-3-flash-agent" },
-		budgets: { low: 1_000, medium: 4_000, high: 10_000 },
-	},
+type LiveRoute = (level: ThinkingLevel | undefined, budgets?: SimpleStreamOptions["thinkingBudgets"]) => {
+	actualModel: string;
+	thinkingConfig?: Record<string, unknown>;
 };
 
-function flashTier(level: "minimal" | "low" | "medium" | "high" | undefined): FlashTier {
-	if (level === "high") return "high";
-	if (level === undefined || level === "medium") return "medium";
-	return "low";
-}
+/** A route that takes the Pi thinking level verbatim and defaults to low. */
+const levelRoute = (route: string): LiveRoute => (level) => ({
+	actualModel: route,
+	thinkingConfig: { thinkingLevel: level ?? "low", includeThoughts: true },
+});
+
+/**
+ * Live routes for every catalog id (antigravity- prefix and -preview suffix
+ * stripped), verified on a free-plan account on 2026-12-21 at every Pi
+ * thinking level. A route missing here answers HTTP 429 RESOURCE_EXHAUSTED
+ * on the free plan or is retired upstream, so it is neither registered nor
+ * resolved; see models.ts.
+ */
+const LIVE_ROUTES: Record<string, LiveRoute> = {
+	"gemini-4-hydrogen-sonar": (level) => ({
+		actualModel: "gemini-4-hydrogen-sonar",
+		thinkingConfig: { thinkingLevel: !level || level === "minimal" ? "low" : level, includeThoughts: true },
+	}),
+	// The free plan serves 3.8 Flash through one tiered route.
+	"gemini-3.8-flash": (level) => ({
+		actualModel: "gemini-3.8-flash-tiered",
+		thinkingConfig: { thinkingLevel: !level ? "medium" : level === "minimal" ? "low" : level, includeThoughts: true },
+	}),
+	"gemini-3.5-flash-lite": levelRoute("gemini-3.5-flash-lite"),
+	"gemini-3.1-flash-lite": levelRoute("gemini-3.1-flash-lite"),
+	"gemini-3-flash": levelRoute("gemini-3-flash"),
+	"gemini-2.5-flash": (level, budgets) => ({
+		actualModel: "gemini-2.5-flash",
+		thinkingConfig: { thinkingBudget: budgetForLevel(level ?? "low", budgets ?? {}), includeThoughts: true },
+	}),
+};
 
 function resolveActualModel(
 	model: AntigravityModel,
 	options?: SimpleStreamOptions,
 ): { actualModel: string; thinkingConfig?: Record<string, unknown> } {
-	const headerStyle = getModelHeaderStyle(model);
-	const requested = model.id.replace(/^antigravity-/i, "");
-	const requestedLevel = reasoningLevel(options);
-	const level = requestedLevel ?? "low";
-	let effective = requested;
-	const requestedLower = requested.toLowerCase();
-
-	if (requestedLower.includes("gemini-3")) {
-		if (headerStyle === "antigravity") {
-			effective = requested.replace(/-preview-customtools$/i, "").replace(/-preview$/i, "");
-		} else {
-			effective = requested.replace(/-(minimal|low|medium|high)$/i, "");
-			if (!/-preview($|-)/i.test(effective)) effective = `${effective}-preview`;
-		}
-	}
-
-	const lower = effective.toLowerCase();
-
-	if (headerStyle === "antigravity") {
-		if (lower === "gemini-3.8-flash") {
-			return { actualModel: "gemini-3.8-flash-tiered", thinkingConfig: { thinkingLevel: flashTier(requestedLevel), includeThoughts: true } };
-		}
-		if (lower === "gemini-4-hydrogen-sonar") {
-			return { actualModel: effective, thinkingConfig: { thinkingLevel: level === "minimal" ? "low" : level, includeThoughts: true } };
-		}
-		// Older versioned Flash and 3.1 Pro use per-tier models and numeric budgets.
-		const flash = ANTIGRAVITY_FLASH_ROUTES[lower];
-		if (flash) {
-			const tier = flashTier(requestedLevel);
-			return {
-				actualModel: flash.routes[tier],
-				thinkingConfig: { thinkingBudget: flash.budgets[tier], includeThoughts: true },
-			};
-		}
-		if (/^gemini-3\.1-pro$/.test(lower)) {
-			const high = level === "high";
-			return {
-				actualModel: high ? "gemini-pro-agent" : "gemini-3.1-pro-low",
-				thinkingConfig: { thinkingBudget: high ? 10_001 : 1_001, includeThoughts: true },
-			};
-		}
-	}
-
-	if (/^gemini-3(?:\.\d+)?-pro/.test(lower)) {
-		// Live Antigravity currently rejects gemini-3.1-pro-high with a generic
-		// 400 INVALID_ARGUMENT, while gemini-3.1-pro-low works. Keep the public
-		// model usable even when Pi's current/default thinking level is high.
-		const thinkingLevel = geminiProThinkingLevel(lower, headerStyle, level);
-		if (headerStyle === "antigravity") {
-			return { actualModel: `${effective}-${thinkingLevel}`, thinkingConfig: { thinkingLevel, includeThoughts: true } };
-		}
-		return { actualModel: effective, thinkingConfig: { thinkingLevel, includeThoughts: true } };
-	}
-	if (/^gemini-3(?:\.\d+)?-flash/.test(lower)) {
-		return { actualModel: effective, thinkingConfig: { thinkingLevel: level, includeThoughts: true } };
-	}
-	if (lower.includes("claude") && lower.includes("thinking")) {
-		const budgets = options?.thinkingBudgets ?? {};
-		const budget = budgetForLevel(level, budgets);
-		// Sonnet 4.6 thinking is served by the base claude-sonnet-4-6 route with
-		// thinking enabled via the budget, while Opus keeps a dedicated
-		// -thinking route.
-		const actualModel = /^claude-sonnet/.test(lower) ? effective.replace(/-thinking$/i, "") : effective;
-		return { actualModel, thinkingConfig: { thinking_budget: budget, include_thoughts: true } };
-	}
-	if (lower.includes("gemini-2.5")) {
-		const budgets = options?.thinkingBudgets ?? {};
-		const budget = budgetForLevel(level, budgets);
-		return { actualModel: effective, thinkingConfig: { thinkingBudget: budget, includeThoughts: true } };
-	}
-	return { actualModel: effective };
+	const routeKey = model.id.replace(/^antigravity-/i, "").replace(/-preview$/i, "").toLowerCase();
+	const route = LIVE_ROUTES[routeKey];
+	if (!route) throw new Error(`No live Antigravity route is registered for model "${model.id}"`);
+	return route(reasoningLevel(options), options?.thinkingBudgets);
 }
 
 export function buildPayload(model: AntigravityModel, context: TranscriptContext, options?: SimpleStreamOptions): Record<string, unknown> {

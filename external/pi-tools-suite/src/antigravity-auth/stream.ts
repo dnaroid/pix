@@ -5,8 +5,10 @@ import { clampAccountIndex, decodeApiKey, getPiAuthPath, getStoredAccounts, read
 import { getAntigravityHeaders, getModelHeaderStyle } from "./headers";
 import { refreshNextFailoverCredential, refreshStoredAntigravityCredential } from "./oauth";
 import { buildPayload, extraHeadersForPayload, partThoughtSignature } from "./payload";
+import { retiredModelError, retiredModelNotice } from "./retired";
 import { emitAntigravityStatus } from "./status";
 import type { AntigravityChunk, AntigravityModel, PiAuthData } from "./types";
+import { diagnosticErrorType, suiteDiagnostics } from "../lib/suite-diagnostics";
 
 function baseUsage(): NonNullable<AssistantMessage["usage"]> {
 	return {
@@ -299,6 +301,16 @@ export function streamAntigravity(model: AntigravityModel, context: TranscriptCo
 			}
 			closeOpenText();
 			closeOpenThinking();
+			// A retired route answers HTTP 200 with a notice instead of a result.
+			// Surface it as an error so Pi never shows or stores the notice as an
+			// assistant answer; it is not an account failure, so no rotation.
+			const notice = retiredModelNotice(output.content);
+			if (notice) {
+				const error = retiredModelError(model.id, String(payload.model), notice);
+				suiteDiagnostics.report("warn", "auth", "antigravity-model-retired", undefined, { errorType: diagnosticErrorType(error) });
+				output.content = [];
+				throw error;
+			}
 			if (options?.signal?.aborted) throw new Error("Request was aborted");
 			if (output.stopReason === "pending") throw new Error("Antigravity stream ended without a finish reason");
 			if (output.stopReason === "error" || output.stopReason === "aborted") throw new Error("Antigravity stopped with an error finish reason");
