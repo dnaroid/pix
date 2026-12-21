@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { buildClaudeEnvironment } from "./auth.ts";
 import { providerModels } from "./catalog.ts";
 import { bridgeArgv, bridgeLaunch, formatBridgeArgv } from "./claude-args.ts";
-import { MODEL_ALIASES, type ModelAliasVersions } from "./claude-models.ts";
 import type { VersionStatus } from "./compatibility.ts";
 import { NEUTRAL_BUN_CONFIG, hostRuntimeDescription, needsBunConfig } from "./host-runtime.ts";
 import { superviseProcess, terminateProcessGroup, type ProcessResult, type ProcessSupervisor } from "./process-utils.ts";
@@ -140,7 +139,6 @@ export interface DoctorSummaryInput {
   claudeStatus: VersionStatus;
   installation: ClaudeInstallation;
   modelIds: readonly string[];
-  modelVersions?: ModelAliasVersions;
   metrics?: RequestMetrics;
   metricsLogError?: string;
   runtimeCleanup: RuntimeCleanupResult;
@@ -170,8 +168,6 @@ export function formatDoctorSummary(input: DoctorSummaryInput): string {
     `Claude: ${input.installation.executable} (${input.installation.subscriptionType} subscription)`,
     `Models: ${input.modelIds.join(", ")}`,
   ];
-  const servedModels = formatServedModels(input);
-  if (servedModels) lines.push(`Served models (Claude Code install): ${servedModels}`);
   if (input.bridgeProbe) {
     lines.push(`Bridge: ${input.bridgeProbe.ok ? "ok" : "BROKEN"} via ${formatBridgeArgv(input.bridgeProbe.argv)} (${input.bridgeProbe.detail})`);
   }
@@ -234,25 +230,4 @@ function promptCacheNote(metrics: RequestMetrics): string | undefined {
   return `Prompt cache: last request reused ${reused}% over ${metrics.messageCount} messages. ` +
     "One low reading is not evidence, and Pi's own summary requests never reuse; " +
     "repeat it before concluding caching is broken";
-}
-
-/**
- * Name the concrete model each alias would be served. Fable needs a caveat on
- * Pro: `claude auth status` exposes no usage-credit field, so this reports what
- * the install would serve without implying it knows whether credits are on.
- */
-function formatServedModels(input: DoctorSummaryInput): string {
-  const versions = input.modelVersions;
-  if (!versions) return "";
-  const advertised = MODEL_ALIASES.filter((alias) => input.modelIds.includes(alias));
-  if (advertised.length === 0) return "";
-  const entries = advertised.map((alias) => {
-    const model = versions[alias];
-    if (model === undefined) return `${alias} undetermined`;
-    const caveat = alias === "fable" && input.installation.subscriptionType === "pro"
-      ? " (Pro: requires usage credits enabled)"
-      : "";
-    return `${alias} ${model}${caveat}`;
-  });
-  return entries.join(", ");
 }

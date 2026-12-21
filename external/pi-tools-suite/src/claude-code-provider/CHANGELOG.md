@@ -19,6 +19,7 @@
 
 ### Removed
 
+- The doctor no longer prints "Served models (Claude Code install)", and the diagnostic report no longer has `modelVersions`. Claude Code 2.1.354 no longer embeds the readable alias table they came from.
 - **Breaking.** Removed multi-account/profile rotation: account failover, rotation delay, per-account cooldown, account selection and the `accounts`, `autoRotate`, `selectedAccount` and `rotationDelaySeconds` settings. `claudeCodeProvider` accepts only `showRateLimitWarnings`; retired keys are ignored. Requests use the single default Claude Code login (`CLAUDE_CONFIG_DIR` is still forwarded when set).
 - Desktop's Claude account switcher, the Settings "Claude Accounts" section and the sign-in profile choice were removed. Sign-in runs `"${PI_CLAUDE_CODE_PROVIDER_PATH:-claude}" auth login --claudeai`.
 

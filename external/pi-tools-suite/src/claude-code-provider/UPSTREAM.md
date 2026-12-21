@@ -71,6 +71,11 @@ Maintained differences:
     fresh preflight. `PI_CLAUDE_CODE_PROVIDER_PREFLIGHT_CACHE=off` disables the
     cache. Stale runtime-directory cleanup runs in the background instead of
     blocking the extension factory; the doctor awaits it.
+12. `src/claude-models.ts` is removed, with its test, the doctor's "Served models"
+    line and the report's `modelVersions` field. It read an alias table embedded
+    as text in the Claude Code executable; 2.1.354 ships compiled code without it,
+    so every alias was `undetermined`. Do not restore it on an upstream merge
+    unless upstream has a source that works with current builds.
 
 `DESIGN.md`, `SECURITY.md` and `CHANGELOG.md` are retained upstream reference
 documents, **not** current Pix contracts. Upstream command/install instructions

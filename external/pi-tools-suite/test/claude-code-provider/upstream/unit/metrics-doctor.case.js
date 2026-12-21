@@ -138,25 +138,6 @@ test("doctor and serialized metrics report optional pre-stream retry observation
     assert.match(formatDoctorSummary({ ...doctorBase(), metrics: observed }), /^Pre-stream retries: 3, last .*overloaded.*529.*527/m);
     assert.deepEqual(JSON.parse(serializeRequestMetrics(observed)).preStreamRetries, preStreamRetries);
 });
-test("doctor names the model each alias would be served, or says it cannot", () => {
-    const base = { ...doctorBase(), modelIds: ["sonnet", "fable", "opus", "haiku"] };
-    // No map at all: the doctor stays exactly as it was before the scan existed.
-    assert.doesNotMatch(formatDoctorSummary(base), /Claude Code install/);
-    const versions = { sonnet: "claude-sonnet-5", fable: "claude-fable-5-1", opus: "claude-opus-5", haiku: "claude-haiku-4-5" };
-    const pro = formatDoctorSummary({ ...base, modelVersions: versions });
-    assert.match(pro, /^Served models \(Claude Code install\): sonnet claude-sonnet-5, fable claude-fable-5-1 \(Pro: requires usage credits enabled\), opus claude-opus-5, haiku claude-haiku-4-5$/m);
-    // The caveat is about entitlement, not detection: auth status exposes no
-    // credit field, so the wording must not claim to know either way.
-    assert.doesNotMatch(pro, /credits (?:are|enabled and|disabled)/);
-    const max = formatDoctorSummary({ ...base, installation: { ...base.installation, subscriptionType: "max" }, modelVersions: versions });
-    assert.doesNotMatch(max, /requires usage credits/);
-    // An alias the scanner could not identify is reported as undetermined rather
-    // than omitted silently, and never as unavailable: the scan is not a runtime check.
-    assert.match(formatDoctorSummary({ ...base, modelVersions: { sonnet: "claude-sonnet-5" } }), /sonnet claude-sonnet-5, fable undetermined, opus undetermined, haiku undetermined/);
-    assert.match(formatDoctorSummary({ ...base, modelVersions: {} }), /sonnet undetermined/);
-    assert.doesNotMatch(formatDoctorSummary({ ...base, modelVersions: {} }), /unavailable/);
-});
-
 test("doctor summary handles absent, successful, and failed request diagnostics", () => {
     const base = { platformStatus: platformStatus("linux", "x64", "6.6-microsoft-standard-WSL2", "Ubuntu"), piStatus: versionStatus("Pi", "1", "1"), claudeStatus: versionStatus("Claude Code", "2", "1"), installation: { executable: "/usr/bin/claude", version: "2", subscriptionType: "pro" }, modelIds: ["sonnet"], runtimeCleanup: { removed: 0, failures: 0 } };
     assert.match(formatDoctorSummary(base), /no request metrics recorded/);
