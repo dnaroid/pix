@@ -542,6 +542,79 @@ describe.serial("Antigravity account rotation", () => {
 		expect(JSON.parse(fs.readFileSync(path.join(agentDir, "auth.json"), "utf-8")).antigravity.activeIndex).toBe(0);
 	});
 
+	test.serial("retries a capacity wave that the prod endpoint reports as a bare 429 RESOURCE_EXHAUSTED", async () => {
+		const agentDir = tempDir();
+		process.env.PI_TOOLS_SUITE_ANTIGRAVITY_CAPACITY_RETRY_DELAYS_MS = "0,0,0";
+		writeJson(path.join(agentDir, "auth.json"), { antigravity: antigravityCredential() });
+		const streamAuthorizations: string[] = [];
+		let attempts = 0;
+		(globalThis as any).fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (url === "https://oauth2.googleapis.com/token") {
+				throw new Error("a capacity wave must not trigger an account refresh");
+			}
+			if (url.includes("/v1internal:streamGenerateContent")) {
+				streamAuthorizations.push(new Headers(init?.headers as HeadersInit).get("authorization") ?? "");
+				// Observed 2026-12-21: the daily endpoint blames capacity, the prod endpoint
+				// repeats it as a bare 429 whose body looks exactly like a spent quota.
+				if (url.startsWith("https://daily-cloudcode-pa.googleapis.com")) attempts += 1;
+				if (attempts <= 2) {
+					if (url.startsWith("https://daily-cloudcode-pa.googleapis.com")) {
+						return new Response(JSON.stringify({ error: { code: 503, message: "No capacity available for model gemini-helium-low on the server", status: "UNAVAILABLE", details: [{ reason: "MODEL_CAPACITY_EXHAUSTED" }] } }), { status: 503 });
+					}
+					return new Response(JSON.stringify({ error: { code: 429, message: "Resource has been exhausted (e.g. check quota).", status: "RESOURCE_EXHAUSTED" } }), { status: 429 });
+				}
+				return new Response('data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}}\n\n', {
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				});
+			}
+			throw new Error(`Unexpected fetch ${url}`);
+		};
+
+		const { provider, model } = await loadProvider(agentDir);
+		const result = await runSimpleStream(provider, model);
+
+		expect(result.stopReason).toBe("stop");
+		expect(result.content).toContainEqual(expect.objectContaining({ type: "text", text: "ok" }));
+		// Two failed attempts (daily + prod each), then the third attempt succeeds on daily.
+		expect(streamAuthorizations).toEqual(["Bearer access-0", "Bearer access-0", "Bearer access-0", "Bearer access-0", "Bearer access-0"]);
+		expect(JSON.parse(fs.readFileSync(path.join(agentDir, "auth.json"), "utf-8")).antigravity.activeIndex).toBe(0);
+	});
+
+	test.serial("still rotates without retrying when both endpoints report a spent quota", async () => {
+		const agentDir = tempDir();
+		process.env.PI_TOOLS_SUITE_ANTIGRAVITY_CAPACITY_RETRY_DELAYS_MS = "0,0,0";
+		writeJson(path.join(agentDir, "auth.json"), { antigravity: antigravityCredential() });
+		const streamAuthorizations: string[] = [];
+		const tokenRefreshes: string[] = [];
+		(globalThis as any).fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (url === "https://oauth2.googleapis.com/token") {
+				const body = init?.body instanceof URLSearchParams ? init.body : new URLSearchParams(String(init?.body ?? ""));
+				tokenRefreshes.push(body.get("refresh_token") ?? "");
+				return new Response(JSON.stringify({ access_token: "access-1", expires_in: 3600 }), { status: 200, headers: { "content-type": "application/json" } });
+			}
+			if (url.includes("/v1internal:streamGenerateContent")) {
+				streamAuthorizations.push(new Headers(init?.headers as HeadersInit).get("authorization") ?? "");
+				return new Response(JSON.stringify({ error: { code: 429, message: "Resource has been exhausted (e.g. check quota).", status: "RESOURCE_EXHAUSTED" } }), { status: 429 });
+			}
+			throw new Error(`Unexpected fetch ${url}`);
+		};
+
+		const { provider, model } = await loadProvider(agentDir);
+		const result = await runSimpleStream(provider, model);
+
+		expect(result.stopReason).toBe("error");
+		expect(result.errorMessage).toContain("ANTIGRAVITY_ALL_ACCOUNTS_EXHAUSTED");
+		expect(result.errorMessage).toContain("all configured Antigravity accounts are exhausted");
+		expect(result.errorMessage).not.toContain("no free capacity");
+		// A 429 is not retried on the same account and does not fall through to the
+		// second endpoint: one request per account.
+		expect(streamAuthorizations).toEqual(["Bearer access-0", "Bearer access-1"]);
+		expect(tokenRefreshes).toEqual(["refresh-1"]);
+	});
+
 	test.serial("reports a capacity wave as overloaded route, not as exhausted quota, after retries and rotation", async () => {
 		const agentDir = tempDir();
 		process.env.PI_TOOLS_SUITE_ANTIGRAVITY_CAPACITY_RETRY_DELAYS_MS = "0,0,0";

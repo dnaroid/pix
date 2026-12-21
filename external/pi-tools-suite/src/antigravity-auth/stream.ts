@@ -111,9 +111,10 @@ async function sendAntigravityRequest(
 	requestHeaders: Record<string, string>,
 	model: AntigravityModel,
 	options?: SimpleStreamOptions,
-): Promise<{ response: Response; lastError: string }> {
+): Promise<{ response: Response; lastError: string; priorEndpointCapacityWave: boolean }> {
 	let response: Response | undefined;
 	let lastError = "";
+	let priorEndpointCapacityWave = false;
 	const headerStyle = getModelHeaderStyle(model);
 	const endpoints = headerStyle === "gemini-cli" ? [ENDPOINT_PROD] : STREAM_ENDPOINTS;
 	for (const endpoint of endpoints) {
@@ -150,9 +151,13 @@ async function sendAntigravityRequest(
 		if (response.ok) break;
 		lastError = await response.text().catch(() => response?.statusText ?? "");
 		if (!shouldTryNextEndpoint(response.status, lastError)) break;
+		// The prod endpoint repeats a capacity wave as a bare 429 RESOURCE_EXHAUSTED
+		// that is indistinguishable from a spent quota; remember that the endpoint
+		// we are leaving already blamed capacity.
+		if (isCapacityWave(response.status, lastError)) priorEndpointCapacityWave = true;
 	}
 	if (!response) throw new Error("Antigravity request failed: no response");
-	return { response, lastError };
+	return { response, lastError, priorEndpointCapacityWave };
 }
 
 function updateUsage(output: AssistantMessage, model: AntigravityModel, metadata: NonNullable<AntigravityChunk["response"]>["usageMetadata"]): void {
@@ -243,8 +248,8 @@ export function streamAntigravity(model: AntigravityModel, context: TranscriptCo
 				lastError = result.lastError;
 				if (response.ok) break;
 				if (options?.signal?.aborted) break;
-				const quotaExhausted = isLimitFailoverCandidate(response.status, lastError);
-				const capacityWave = isCapacityWave(response.status, lastError);
+				const quotaExhausted = isLimitFailoverCandidate(response.status, lastError) && !result.priorEndpointCapacityWave;
+				const capacityWave = isCapacityWave(response.status, lastError) || result.priorEndpointCapacityWave;
 				lastFailureWasCapacityWave = capacityWave && !quotaExhausted;
 				// A capacity wave is Google-side and shared by all accounts: retry the
 				// same account with backoff instead of burning the account rotation.
