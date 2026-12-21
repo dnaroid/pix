@@ -410,6 +410,10 @@ struct SidebarRegistryCacheEntry {
 struct PackageTerminalSession {
     window_label: String,
     workspace: PathBuf,
+    /// Exact path the project started the terminal with. Project stop and
+    /// activity match only this, so a deleted, moved or retargeted folder
+    /// still finds its own terminals and never another project's.
+    requested_workspace: PathBuf,
     kind: PackageTerminalKind,
     script: String,
     command: String,
@@ -758,6 +762,7 @@ struct PackageTerminalSnapshot {
     exit_code: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     signal: Option<String>,
+    output_position: u64,
     output_base64: String,
     started_at_ms: u64,
 }
@@ -774,6 +779,7 @@ struct PackageTerminalActivity {
 #[serde(rename_all = "camelCase")]
 struct PackageTerminalOutputEvent {
     terminal_id: String,
+    output_position: u64,
     data_base64: String,
 }
 
@@ -1721,12 +1727,56 @@ async fn package_terminal_list(
     app: AppHandle,
     window_label: String,
     workspace: String,
+    subscriber: Option<String>,
 ) -> Result<Vec<PackageTerminalSnapshot>, String> {
     run_blocking(move || {
         let root = canonical_workspace(Path::new(&workspace))?;
-        package_terminal_snapshots(&app, &window_label, &root)
+        package_terminal_snapshots(&app, &window_label, &root, subscriber.as_deref())
     })
     .await
+}
+
+#[tauri::command]
+async fn package_terminal_screen(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    terminal_id: String,
+    subscriber: String,
+) -> Result<PackageTerminalSnapshot, String> {
+    let label = window.label().to_owned();
+    run_blocking(move || {
+        let state = app.state::<PackageTerminalState>();
+        let mut sessions = state
+            .sessions
+            .lock()
+            .map_err(|_| "package terminal state is poisoned".to_owned())?;
+        let session = sessions
+            .get_mut(&terminal_id)
+            .filter(|s| s.window_label == label)
+            .ok_or_else(|| "package terminal no longer exists in this window".to_owned())?;
+        session.output.subscribe(Some(&subscriber));
+        Ok(package_terminal_snapshot(&terminal_id, session))
+    })
+    .await
+}
+
+#[tauri::command]
+fn package_terminal_unsubscribe(
+    state: tauri::State<'_, PackageTerminalState>,
+    window: tauri::WebviewWindow,
+    subscriber: String,
+) -> Result<(), String> {
+    let mut sessions = state
+        .sessions
+        .lock()
+        .map_err(|_| "package terminal state is poisoned".to_owned())?;
+    for session in sessions
+        .values_mut()
+        .filter(|s| s.window_label == window.label())
+    {
+        session.output.unsubscribe(&subscriber);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1734,6 +1784,7 @@ async fn package_terminal_start(
     app: AppHandle,
     window_label: String,
     workspace: String,
+    subscriber: Option<String>,
     script: String,
     cols: u16,
     rows: u16,
@@ -1743,6 +1794,7 @@ async fn package_terminal_start(
             app,
             window_label,
             PathBuf::from(workspace),
+            subscriber,
             script,
             cols,
             rows,
@@ -1756,6 +1808,7 @@ async fn package_terminal_start_shell(
     app: AppHandle,
     window_label: String,
     workspace: String,
+    subscriber: Option<String>,
     launch_command_id: Option<String>,
     cols: u16,
     rows: u16,
@@ -1765,6 +1818,7 @@ async fn package_terminal_start_shell(
             app,
             window_label,
             PathBuf::from(workspace),
+            subscriber,
             launch_command_id,
             cols,
             rows,
@@ -1827,8 +1881,7 @@ async fn package_terminal_stop_workspace(
     workspace: String,
 ) -> Result<(), String> {
     run_blocking(move || {
-        let root = canonical_workspace(Path::new(&workspace))?;
-        stop_package_terminals_for_workspace(&app, &window_label, &root, true)
+        stop_package_terminals_for_workspace(&app, &window_label, Path::new(&workspace), true)
     })
     .await
 }
@@ -1839,11 +1892,8 @@ async fn package_terminal_activity(
     window_label: String,
     workspace: String,
 ) -> Result<Vec<PackageTerminalActivity>, String> {
-    run_blocking(move || {
-        let root = canonical_workspace(Path::new(&workspace))?;
-        package_terminal_activity_for(&app, &window_label, &root)
-    })
-    .await
+    run_blocking(move || package_terminal_activity_for(&app, &window_label, Path::new(&workspace)))
+        .await
 }
 
 #[tauri::command]
@@ -6000,18 +6050,22 @@ fn package_terminal_snapshots(
     app: &AppHandle,
     window_label: &str,
     workspace: &Path,
+    subscriber: Option<&str>,
 ) -> Result<Vec<PackageTerminalSnapshot>, String> {
     let state = app.state::<PackageTerminalState>();
-    let sessions = state
+    let mut sessions = state
         .sessions
         .lock()
         .map_err(|_| "package terminal state is poisoned".to_owned())?;
     let mut snapshots = sessions
-        .iter()
+        .iter_mut()
         .filter(|(_, session)| {
             session.window_label == window_label && session.workspace == workspace
         })
-        .map(|(id, session)| package_terminal_snapshot(id, session))
+        .map(|(id, session)| {
+            session.output.subscribe(subscriber);
+            package_terminal_snapshot(id, session)
+        })
         .collect::<Vec<_>>();
     snapshots.sort_by_key(|snapshot| snapshot.started_at_ms);
     Ok(snapshots)
@@ -6030,6 +6084,7 @@ fn package_terminal_snapshot(
         status: session.status,
         exit_code: session.exit_code,
         signal: session.signal.clone(),
+        output_position: session.output.position(),
         output_base64: BASE64.encode(session.output.to_vec()),
         started_at_ms: session.started_at_ms,
     }
@@ -6039,6 +6094,7 @@ fn start_package_terminal(
     app: AppHandle,
     window_label: String,
     workspace: PathBuf,
+    subscriber: Option<String>,
     script: String,
     cols: u16,
     rows: u16,
@@ -6060,6 +6116,8 @@ fn start_package_terminal(
         app,
         window_label,
         root,
+        workspace,
+        subscriber,
         PackageTerminalKind::Script,
         script,
         command_label,
@@ -6074,6 +6132,7 @@ fn start_shell_terminal(
     app: AppHandle,
     window_label: String,
     workspace: PathBuf,
+    subscriber: Option<String>,
     launch_command_id: Option<String>,
     cols: u16,
     rows: u16,
@@ -6087,6 +6146,8 @@ fn start_shell_terminal(
         app,
         window_label,
         root,
+        workspace,
+        subscriber,
         PackageTerminalKind::Shell,
         label,
         command_label,
@@ -6101,6 +6162,8 @@ fn spawn_package_terminal(
     app: AppHandle,
     window_label: String,
     root: PathBuf,
+    requested_workspace: PathBuf,
+    subscriber: Option<String>,
     kind: PackageTerminalKind,
     label: String,
     command_label: String,
@@ -6169,13 +6232,15 @@ fn spawn_package_terminal(
             .lock()
             .map_err(|_| "package terminal state is poisoned".to_owned())?;
         prune_package_terminal_history(&mut sessions, &window_label);
-        let running_count = sessions
-            .values()
-            .filter(|session| session.window_label == window_label && session.running.is_some())
-            .count();
+        let at_limit = package_terminal_at_limit(
+            sessions
+                .values()
+                .map(|session| (session.window_label.as_str(), session.running.is_some())),
+            &window_label,
+        );
         if lifetime.cancelled.load(Ordering::Acquire)
             || lifecycle.exiting.load(Ordering::Acquire)
-            || running_count >= MAX_RUNNING_PACKAGE_TERMINALS_PER_WINDOW
+            || at_limit
             || !window_exists
         {
             true
@@ -6185,6 +6250,7 @@ fn spawn_package_terminal(
                 PackageTerminalSession {
                     window_label: window_label.clone(),
                     workspace: root.clone(),
+                    requested_workspace: requested_workspace.clone(),
                     kind,
                     script: label,
                     command: command_label.clone(),
@@ -6232,13 +6298,16 @@ fn spawn_package_terminal(
         supervise_package_terminal(supervisor_app, supervisor_id, child, exited, drained)
     });
 
-    let sessions = state
+    let mut sessions = state
         .sessions
         .lock()
         .map_err(|_| "package terminal state is poisoned".to_owned())?;
     sessions
-        .get(&id)
-        .map(|session| package_terminal_snapshot(&id, session))
+        .get_mut(&id)
+        .map(|session| {
+            session.output.subscribe(subscriber.as_deref());
+            package_terminal_snapshot(&id, session)
+        })
         .ok_or_else(|| "package terminal disappeared during startup".to_owned())
 }
 
@@ -6493,6 +6562,16 @@ fn login_shell_path() -> Option<std::ffi::OsString> {
     None
 }
 
+fn package_terminal_at_limit<'a>(
+    terminals: impl Iterator<Item = (&'a str, bool)>,
+    window: &str,
+) -> bool {
+    terminals
+        .filter(|(label, running)| *label == window && *running)
+        .count()
+        >= MAX_RUNNING_PACKAGE_TERMINALS_PER_WINDOW
+}
+
 fn prune_package_terminal_history(
     sessions: &mut HashMap<String, PackageTerminalSession>,
     window_label: &str,
@@ -6518,7 +6597,7 @@ fn prune_package_terminal_history(
 
 fn append_package_terminal_output(app: &AppHandle, terminal_id: &str, data: &[u8]) {
     let state = app.state::<PackageTerminalState>();
-    let window_label = {
+    let (window_label, output_position) = {
         let Ok(mut sessions) = state.sessions.lock() else {
             return;
         };
@@ -6526,13 +6605,17 @@ fn append_package_terminal_output(app: &AppHandle, terminal_id: &str, data: &[u8
             return;
         };
         session.output.push(data);
-        session.window_label.clone()
+        if !session.output.has_consumer() {
+            return;
+        }
+        (session.window_label.clone(), session.output.position())
     };
     let _ = app.emit_to(
         &window_label,
         "package-terminal://output",
         PackageTerminalOutputEvent {
             terminal_id: terminal_id.to_owned(),
+            output_position,
             data_base64: BASE64.encode(data),
         },
     );
@@ -6815,9 +6898,7 @@ fn package_terminal_activity_for(
             .map_err(|_| "package terminal state is poisoned".to_owned())?;
         sessions
             .iter()
-            .filter(|(_, session)| {
-                session.window_label == window_label && session.workspace == workspace
-            })
+            .filter(|(_, session)| terminal_in_project(session, window_label, workspace))
             .filter_map(|(id, session)| {
                 let running = session.running.as_ref()?;
                 Some((
@@ -6910,6 +6991,16 @@ fn forget_package_terminal(
     Ok(())
 }
 
+/// Project stop/activity ownership: the exact path the project started the
+/// terminal with, never a canonical form that a retargeted symlink could change.
+fn terminal_in_project(
+    session: &PackageTerminalSession,
+    window_label: &str,
+    workspace: &Path,
+) -> bool {
+    session.window_label == window_label && session.requested_workspace == workspace
+}
+
 fn stop_package_terminals_for_workspace(
     app: &AppHandle,
     window_label: &str,
@@ -6925,9 +7016,7 @@ fn stop_package_terminals_for_workspace(
         sessions
             .iter()
             .filter(|(_, session)| {
-                session.window_label == window_label
-                    && session.workspace == workspace
-                    && session.running.is_some()
+                terminal_in_project(session, window_label, workspace) && session.running.is_some()
             })
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>()
@@ -8990,6 +9079,8 @@ pub fn run() {
             native_repository_semantic_config::native_repository_semantic_config_set,
             package_scripts,
             package_terminal_list,
+            package_terminal_screen,
+            package_terminal_unsubscribe,
             package_terminal_start,
             package_terminal_start_shell,
             package_terminal_write,
@@ -9463,6 +9554,43 @@ mod tests {
         fs::write(workspace.join("package.json"), "[]\n").expect("write invalid package root");
         assert!(package_scripts_from(&workspace).is_err());
         fs::remove_dir_all(workspace).expect("remove temporary workspace");
+    }
+
+    #[test]
+    fn package_terminal_window_capacity_and_input_owner() {
+        let mut running = vec![("a", true); 5];
+        running.extend([("a", false), ("b", true)]);
+        assert!(!package_terminal_at_limit(running.iter().copied(), "a"));
+        running.push(("a", true));
+        assert!(package_terminal_at_limit(running.iter().copied(), "a"));
+        assert!(!package_terminal_at_limit(running.iter().copied(), "b"));
+        let mut sessions = HashMap::new();
+        for n in 0..13 {
+            sessions.insert(
+                n.to_string(),
+                PackageTerminalSession {
+                    window_label: if n == 12 { "b" } else { "a" }.into(),
+                    workspace: PathBuf::from("/a"),
+                    requested_workspace: PathBuf::from("/a"),
+                    kind: PackageTerminalKind::Shell,
+                    script: String::new(),
+                    command: String::new(),
+                    launch_command_id: None,
+                    started_at_ms: n,
+                    status: PackageTerminalStatus::Exited,
+                    exit_code: Some(0),
+                    signal: None,
+                    stop_requested: false,
+                    output: package_terminal_output::OutputHistory::new(32),
+                    running: None,
+                },
+            );
+        }
+        prune_package_terminal_history(&mut sessions, "a");
+        assert!(!sessions.contains_key("0"));
+        assert_eq!(sessions.len(), 12);
+        assert!(package_terminal_for_window(&sessions, "a", "12").is_err());
+        assert!(package_terminal_for_window(&sessions, "b", "12").is_ok());
     }
 
     #[test]

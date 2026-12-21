@@ -33,6 +33,7 @@ export function createSessionRuntimeStore(options: SessionRuntimeStoreOptions) {
   }
 
   return {
+    get pendingLoadCount() { return loading.pendingLoadCount; },
     get statuses() { return status.statuses; },
     get modelUsageRefreshing() { return status.modelUsageRefreshing; },
     get dcpStatsRefreshing() { return status.dcpStatsRefreshing; },
@@ -51,6 +52,10 @@ export function createSessionRuntimeStore(options: SessionRuntimeStoreOptions) {
     captureOwnership: loading.captureOwnership,
     markReady: loading.markReady,
     forget,
+    setVisible(value: boolean) {
+      loading.setVisible(value);
+      status.setVisible(value);
+    },
     invalidatePrewarm: loading.invalidatePrewarm,
     schedulePrewarm: loading.schedulePrewarm,
     handleSessionState: status.handleSessionState,

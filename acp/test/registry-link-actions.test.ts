@@ -61,31 +61,6 @@ test("Install refuses unsafe Git paths and existing copies without fallback", { 
 	}
 });
 
-test("migration preview groups variants, never creates keys or replaces copies", { timeout: TIMEOUT_MS }, async () => {
-	const { root, project: cwd } = await fixture(null);
-	const other = project(root, "other");
-	const source = project(root, "source", false);
-	await act(source, { action: "install", type: "skill", name: "demo" });
-	for (const dir of [cwd, other]) {
-		for (const part of ["registry.jsonc", "skills"]) {
-			fs.cpSync(path.join(source, ".pi", part), path.join(dir, ".pi", part), { recursive: true });
-		}
-	}
-	const preview = async (...projects: string[]) => (await act(cwd, { action: "migration-preview", projects })).migration!;
-	const before = fs.readFileSync(path.join(cwd, ".pi/registry.jsonc"), "utf8");
-	assert.match(await preview(), /up-to-date → Link/);
-	writeSkill(cwd, "demo", "edited");
-	assert.match(await preview(), /local-changes → Publish only after confirmation/);
-	writeSkill(other, "demo", "another");
-	const report = await preview(other, cwd, path.join(root, "missing"));
-	assert.match(report, /2\/3 projects/);
-	assert.equal(report.match(/Review · multiple copies/g)?.length, 2);
-	assert.equal(fs.existsSync(path.join(cwd, ".pi/registry-project-key")), false);
-	assert.equal(fs.readFileSync(path.join(cwd, ".pi/registry.jsonc"), "utf8"), before);
-	assert.equal(isLink(path.join(cwd, ".pi/skills/demo")), false);
-	assert.doesNotMatch(fs.readFileSync(library("skills/demo/SKILL.md"), "utf8"), /edited/);
-});
-
 test("batch links ten global skills without a commit", { timeout: TIMEOUT_MS }, async () => {
 	const { project: cwd } = await fixture();
 	await act(cwd, { action: "refresh" });

@@ -26,16 +26,15 @@
   import { glbViewer } from "./glb-viewer-action";
   import "../styles/glb-viewer.css";
   import type { PreviewScrollPosition } from "../lib/preview-history";
-  import type { ProjectFileLineRange, ProjectFilePreview, ProjectFileSaveGuard } from "../lib/project-files";
+  import type { ProjectFileLineRange, ProjectFilePreview } from "../lib/project-files";
   import { highlightCode, languageForFilePath } from "../lib/syntax-highlight";
   import MarkdownText from "./MarkdownText.svelte";
   import PreviewCopyButton from "./PreviewCopyButton.svelte";
   import WikiConsistencyReport from "./WikiConsistencyReport.svelte";
   import type { KnowledgeCheckResult, KnowledgeCitation, KnowledgeReportLanguage } from "../../../acp/src/knowledge/contract";
   import { knowledgeEvidenceText } from "../lib/knowledge-citation";
-  import type { ManualKnowledgeCheckInput, ProjectKnowledgeJob } from "../app/project-knowledge-queue.svelte";
   import { stripKnowledgeCheckStamp } from "../../../acp/src/knowledge/stamp";
-  import { createPreviewEditorController } from "./preview-editor-controller.svelte";
+  import type { createProjectPreviewEditor } from "../app/project-preview-editor";
   import { createPreviewFileSearchController } from "./preview-file-search-controller.svelte";
   import { createPreviewMarkdownController } from "./preview-markdown-controller.svelte";
   import { createPreviewScrollController } from "./preview-scroll-controller.svelte";
@@ -64,7 +63,7 @@
     scrollPosition,
     canGoBack = false,
     canGoForward = false,
-    editable = false,
+    editorController,
     externalEditorLabel,
     onBack,
     onForward,
@@ -75,11 +74,6 @@
     onResolveProjectMedia,
     onOpenLocalFile,
     onResolveLocalMedia,
-    onSaveProjectFile,
-    onCheckKnowledge,
-    knowledgeJobs = [],
-    onEnqueueKnowledgeCheck,
-    onCancelKnowledgeCheck,
     knowledgeCheckEnabled = true,
     onResolveKnowledge,
     knowledgeResolving = false,
@@ -87,7 +81,6 @@
     onAnnotateFile,
     onTranslateDocument,
     onScrollPositionChange,
-    onDirtyChange,
     onClose,
   }: {
     attachment?: Attachment;
@@ -105,7 +98,7 @@
     scrollPosition: PreviewScrollPosition;
     canGoBack?: boolean;
     canGoForward?: boolean;
-    editable?: boolean;
+    editorController: ReturnType<typeof createProjectPreviewEditor>;
     externalEditorLabel?: string;
     onBack?: () => void;
     onForward?: () => void;
@@ -116,11 +109,6 @@
     onResolveProjectMedia?: (path: string) => Promise<Attachment | undefined>;
     onOpenLocalFile?: (path: string) => void | Promise<void>;
     onResolveLocalMedia?: (path: string) => Promise<Attachment | undefined>;
-    onSaveProjectFile?: (path: string, content: string, guard?: ProjectFileSaveGuard) => Promise<boolean>;
-    onCheckKnowledge?: (path: string, content: string, signal: AbortSignal) => Promise<KnowledgeCheckResult | undefined>;
-    knowledgeJobs?: readonly ProjectKnowledgeJob[];
-    onEnqueueKnowledgeCheck?: (input: ManualKnowledgeCheckInput) => number | undefined;
-    onCancelKnowledgeCheck?: (id: number) => void;
     knowledgeCheckEnabled?: boolean;
     onResolveKnowledge?: (result: KnowledgeCheckResult, snapshot: string) => void | Promise<void>;
     knowledgeResolving?: boolean;
@@ -130,7 +118,6 @@
     /** Whole-document Markdown translation with a project cache. */
     onTranslateDocument?: PreviewDocumentTranslator;
     onScrollPositionChange?: (id: number, position: PreviewScrollPosition) => void;
-    onDirtyChange?: (dirty: boolean) => void;
     onClose: () => void;
   } = $props();
 
@@ -143,7 +130,6 @@
   let VisualEditor = $state<typeof import("./WikiMarkdownEditor.svelte").default>();
   let visualEditor = $state<{ readMarkdown: () => string; focus: () => void } | null>(null);
   let visualHost = $state<HTMLDivElement | undefined>();
-  let editorMode = $state<"visual" | "source">("visual");
   let visualLoadError = $state<string | null>(null);
   const diagnostics = createDiagnosticLogger(() => ({ workspace }));
 
@@ -166,7 +152,7 @@
   const markdown = $derived(language === "markdown");
   const renderAsMarkdown = $derived(language === "markdown" && !lineRange);
   const previewContent = $derived(file ? markdown && !file.virtualWikiDirectory ? stripKnowledgeCheckStamp(file.content) : file.content : "");
-  const canCheckKnowledge = $derived(markdown && !file?.virtualWikiDirectory && knowledgeCheckEnabled && Boolean(onEnqueueKnowledgeCheck || onCheckKnowledge));
+  const canCheckKnowledge = $derived(markdown && !file?.virtualWikiDirectory && knowledgeCheckEnabled && editorController.canCheckKnowledge);
   const highlighted = $derived(
     file && !renderAsMarkdown ? highlightCode(previewContent, language) : undefined,
   );
@@ -240,20 +226,8 @@
     annotations.toggle(file.path, previewContent);
   }
 
-  const editorController = createPreviewEditorController({
-    previewId: () => previewId,
-    file: () => file,
-    editable: () => editable && !file?.virtualWikiDirectory,
-    workspace: () => workspace,
-    onSaveProjectFile: () => onSaveProjectFile,
-    onCheckKnowledge: () => onCheckKnowledge,
-    knowledgeJobs: () => knowledgeJobs,
-    onEnqueueKnowledgeCheck: () => onEnqueueKnowledgeCheck,
-    onCancelKnowledgeCheck: () => onCancelKnowledgeCheck,
-    onKnowledgeCheckError: (error) => diagnostics.warn("wiki:consistency-check-failed", error),
-    onDirtyChange: () => onDirtyChange,
-  });
-  const editorState = editorController.state;
+  const editorState = $derived(editorController.state);
+  const editorMode = $derived(editorState.mode);
   const editing = $derived(editorState.editing);
   const saving = $derived(editorState.saving);
   const checking = $derived(editorController.checking);
@@ -269,7 +243,6 @@
   const savedCheckTitle = $derived(savedKnowledgeStamp
     ? `${savedKnowledgeStamp.reportLanguage === "ru" ? "В проверенных фрагментах противоречий не найдено" : "No contradictions found in the reviewed passages"} · ${savedKnowledgeStamp.checkedAt} · ${savedKnowledgeStamp.modelRef}` : "");
   const visualEditing = $derived(editing && markdown && editorMode === "visual");
-  onDestroy(editorController.dispose);
 
   $effect(() => {
     if (!visualEditing || VisualEditor) return;
@@ -369,13 +342,13 @@
   function beginEdit(): void {
     translation.showOriginal();
     annotations.hide();
-    editorMode = renderAsMarkdown ? "visual" : "source";
+    editorState.mode = renderAsMarkdown ? "visual" : "source";
     visualLoadError = null;
     editorController.begin();
   }
   function switchEditorMode(mode: "visual" | "source"): void {
     if (visualEditing && visualEditor) editorController.updateDraft(visualEditor.readMarkdown());
-    editorMode = mode;
+    editorState.mode = mode;
   }
   async function resolveEditorImage(source: string): Promise<string | undefined> {
     if (/^https?:\/\//iu.test(source)) return source;
@@ -392,7 +365,7 @@
     if (markdownLinkBase === "document") await onOpenProjectFile?.(reference.path, reference.range);
     else await openProjectFromMarkdown(reference.path, reference.range);
   }
-  const handleEditorKeydown = editorController.handleKeydown;
+  const handleEditorKeydown = $derived(editorController.handleKeydown);
   function handleEditorCopy(event: ClipboardEvent): void {
     const editor = event.currentTarget;
     if (!(editor instanceof HTMLTextAreaElement) || !event.clipboardData) return;
@@ -716,6 +689,7 @@
           </div>
         {:else}
         <textarea
+          data-preview-editor
           bind:this={editorElement}
           class="preview-editor min-h-0 min-w-0 flex-1 resize-none bg-background p-5 font-mono text-sm leading-6 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           value={editorState.draft}

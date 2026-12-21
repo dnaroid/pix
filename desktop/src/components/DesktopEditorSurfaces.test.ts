@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import appSource from "../App.svelte?raw";
+import appSource from "../app/project-runtime.svelte.ts?raw";
 import workbenchBuilderSource from "../app/desktop-workbench-prop-builders.ts?raw";
+import projectPreviewEditorSource from "../app/project-preview-editor.ts?raw";
 import diffSource from "./GitDiffPane.svelte?raw";
 import previewSource from "./PreviewPane.svelte?raw";
 import previewEditorControllerSource from "./preview-editor-controller.svelte.ts?raw";
@@ -50,7 +51,7 @@ describe("desktop editor work surfaces", () => {
 
   it("keeps editable project and user-config text files in edit mode, including line-range previews", () => {
     expect(workbenchBuilderSource).toContain('const userConfigKind = activePreview?.kind === "file" ? activePreview.userConfigKind : undefined');
-    expect(workbenchBuilderSource).toContain('&& (userConfigKind !== undefined || isWorkspaceProjectFilePath(activePreview.file.path))');
+    expect(projectPreviewEditorSource).toContain('&& (config !== undefined || isWorkspaceProjectFilePath(file.path))');
     expect(previewEditorControllerSource).not.toContain("markdown: () => boolean");
     expect(previewSource).toContain("{#if editing}");
     expect(previewSource).not.toContain("{#if renderAsMarkdown && editing}");

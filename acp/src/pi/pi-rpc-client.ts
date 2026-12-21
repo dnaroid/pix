@@ -138,6 +138,7 @@ export type PiSessionStats = Awaited<ReturnType<RpcClient["getSessionStats"]>> &
 	/** Proven current tree identity; injected by Pix's bridge, never a message offset. */
 	readonly pixSearchLeafId?: string | null;
 	readonly pixSearchSessionPath?: string;
+	readonly pixIdleRelease?: boolean;
 	/** Live DCP estimate injected by Pix's RPC entry when the DCP extension is active. */
 	readonly pixDcpTokensSaved?: number | undefined;
 	/** Live DCP context-map snapshot injected by Pix's RPC entry. */
@@ -220,6 +221,8 @@ export interface PiMessagePart {
 export interface PiClient {
 	start(): Promise<void>;
 	stop(): Promise<void>;
+	releaseIdle?(id: string, path: string, signal?: AbortSignal): Promise<boolean>;
+	readonly retirement?: "pending" | "committed" | "exited" | undefined;
 	onEvent(listener: PiEventListener): () => void;
 	/**
 	 * Observe the pi process dying (crash or graceful exit). The listener is
@@ -345,6 +348,69 @@ export class PiRpcClient implements PiClient {
 		if (client) await client.stop();
 	}
 
+	private retiring = false;
+	private retirementState: PiClient["retirement"];
+	get retirement() { return this.retirementState; }
+
+	/** Success means the child drained and exited, not just that RPC accepted
+	 * the prompt. Never use RpcClient.stop() as a timeout fallback here. */
+	async releaseIdle(id: string, path: string, signal?: AbortSignal): Promise<boolean> {
+		const client = this.requireClient();
+		const rpc = client as unknown as {
+			process?: ChildProcess;
+			pendingRequests?: Map<string, unknown>;
+			send(command: unknown): Promise<{ success: boolean; data?: { disposition?: string }; error?: string }>;
+		};
+		const child = rpc.process;
+		if (!child || this.retiring || this.retirement) return false;
+		const deadline = AbortSignal.timeout(10_000);
+		const lifetime = signal ? AbortSignal.any([signal, deadline]) : deadline;
+		lifetime.throwIfAborted();
+		const aborted = Promise.withResolvers<never>();
+		const abort = () => aborted.reject(lifetime.reason);
+		lifetime.addEventListener("abort", abort, { once: true });
+		const exit = Promise.withResolvers<boolean>();
+		const finished = (code: number | null) => {
+			// The SDK may reject send on exit before reading the final stdout line.
+			this.retirementState = "exited";
+			exit.resolve(code === 0);
+		};
+		try {
+			const stats = await Promise.race([this.getSessionStats(), aborted.promise]);
+			if (!stats.pixIdleRelease || this.client !== client || this.retiring || this.exitError
+				|| rpc.pendingRequests?.size !== 0) return false;
+			lifetime.throwIfAborted();
+			child.once("exit", finished);
+			this.retiring = true;
+			this.retirementState = "pending";
+			// A timeout is not a refusal. A late refusal can reopen this client;
+			// until then lazy session/load must not report it ready.
+			const accepted = rpc.send({ type: "prompt", message: "\0pix:release-idle",
+				streamingBehavior: { pixRelease: { id, path } } }).then(response => {
+				if (!response.success && response.error === "Session not releasable" && this.retirement === "pending") {
+					this.retirementState = undefined;
+					return false;
+				}
+				if (!response.success || response.data?.disposition !== "handled") throw new Error("Invalid release response");
+				if (this.retirement === "pending") this.retirementState = "committed";
+				return true;
+			});
+			if (!await Promise.race([accepted, aborted.promise])) return false;
+			const ok = await Promise.race([exit.promise, aborted.promise]);
+			if (!ok) throw new Error("Pi failed to retire cleanly");
+			this.unsubscribeClientEvents?.();
+			this.unsubscribeClientEvents = undefined;
+			this.client = undefined;
+			return true;
+		} finally {
+			// A late exit after an unconfirmed release must follow normal
+			// disconnect handling. Never stop or signal the child here.
+			this.retiring = false;
+			lifetime.removeEventListener("abort", abort);
+			child.off("exit", finished);
+		}
+	}
+
 	onEvent(listener: PiEventListener): () => void {
 		this.eventListeners.add(listener);
 		return () => this.eventListeners.delete(listener);
@@ -377,6 +443,7 @@ export class PiRpcClient implements PiClient {
 		const child = (client as unknown as { process?: ChildProcess | null }).process;
 		if (!child) return;
 		child.once("exit", (code: number | null, signal: string | null) => {
+			if (this.retiring && code === 0) { this.exitListeners.clear(); return; }
 			const tail = tailForLog(client.getStderr());
 			const detail = signal ? `signal ${signal}` : `exit code ${code ?? "unknown"}`;
 			const error = new Error(`pi process exited unexpectedly (${detail})${tail}`);

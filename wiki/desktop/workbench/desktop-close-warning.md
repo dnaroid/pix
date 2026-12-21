@@ -33,12 +33,31 @@ status: active
   Activity writes are serialized and intermediate updates coalesced. Destroyed
   windows are removed from the native activity registry.
 
+## Project close from the rail
+
+**Close project** in the project rail menu inspects that project for running
+conversations, queued
+messages, pending questions, active or completion-pending sub-agents, background
+shell jobs, busy terminals, unsaved Preview edits, an unsent message edit and an
+unsent composer draft.
+
+- Each concern found is listed in the confirmation **Close project with unfinished
+  work?** (OK: **Close project**). Cancel stops nothing. Work that appears while
+  the dialog is open is shown again before anything is stopped.
+- A project that is saving (tasks, documents, registry, workspace opening or a
+  session mutation) is refused with a warning and stays open.
+- After consent, the project's commands are held, its terminals are stopped and
+  its ACP sessions are closed. If any session stop fails, the project stays open;
+  the attempted session routes are retired and reconciled through `session/load`.
+- The window close and Quit guard also treats unsaved Preview edits as unsaved work.
+
 ## Constraints and failure cases
 
 - Warning state reflects Desktop-reported runtime activity; it does not detect
   arbitrary external processes or prevent forced termination/crashes. Activity
   IPC failures are reported through the ordinary Desktop error path.
-- This does not add unsent-composer or unsaved-document warnings, or change TUI.
+- Unsaved Preview edits in a window are reported to the same window close and
+  Quit guard. Unsent composer text is not warned about. This does not change TUI.
 - An isolated QA process may finish without a consent dialog after its own
   infrastructure SIGINT/SIGTERM/SIGHUP cancellation. This still runs the native
   save/child-cleanup worker; it does not change working-app Quit/Restart or QA

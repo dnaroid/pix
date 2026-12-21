@@ -10,12 +10,13 @@ export function createProjectGitRefresh(
 ) {
   const failures = createFailureStreakReporter((error) => reportFailure?.(error));
   let disposed = false;
+  let visible = true;
   let running = false;
   let pending = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   async function request(): Promise<void> {
-    if (disposed) return;
+    if (disposed || !visible) return;
     if (running) {
       pending = true;
       return;
@@ -30,7 +31,7 @@ export function createProjectGitRefresh(
       if (!disposed) failures.failure(error);
     } finally {
       running = false;
-      if (!disposed) {
+      if (!disposed && visible) {
         if (pending) {
           pending = false;
           void request();
@@ -41,6 +42,13 @@ export function createProjectGitRefresh(
 
   return {
     request,
+    setVisible(value: boolean) {
+      if (disposed || value === visible) return;
+      visible = value;
+      pending = false;
+      clearTimeout(timer);
+      if (value) void request();
+    },
     dispose() {
       disposed = true;
       pending = false;

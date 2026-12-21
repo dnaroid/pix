@@ -184,6 +184,11 @@ test("persisted history cursor pages older turns without splitting the first vis
 	const tail = await readPersistedHistoryTail(sessionPath, 3);
 	assert.ok(tail?.cursor);
 	assert.deepEqual(tail.replayKeys, ["u4", "a4", "u5", "a5"]);
+	assert.ok(tail.endCursor);
+	await writeFile(sessionPath, JSON.stringify(lines.at(-1)) + "\n", { flag: "a" });
+	const restored = await readPersistedHistoryBefore(sessionPath, tail.endCursor, 3);
+	assert.deepEqual(restored?.replayKeys, tail.replayKeys);
+	assert.equal(restored?.cursor, tail.cursor);
 	assert.equal(tail.messages[0]?.role, "user", "the visible page starts at a user-turn boundary");
 
 	const older = await readPersistedHistoryBefore(sessionPath, tail.cursor, 3);

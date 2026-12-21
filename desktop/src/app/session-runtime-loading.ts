@@ -13,6 +13,8 @@ export function createSessionRuntimeLoading(options: SessionRuntimeStoreOptions)
   }>();
   const configOptionsBySessionId = new Map<string, SessionConfigOption[]>();
   const ownersBySessionId = new Map<string, object>();
+  let visible = true;
+  let prewarmTimer: ReturnType<typeof setTimeout> | undefined;
   let prewarmGeneration = 0;
 
   function isReady(sessionId: string): boolean {
@@ -136,6 +138,8 @@ export function createSessionRuntimeLoading(options: SessionRuntimeStoreOptions)
   }
 
   function invalidatePrewarm(): void {
+    clearTimeout(prewarmTimer);
+    prewarmTimer = undefined;
     prewarmGeneration += 1;
   }
 
@@ -145,8 +149,11 @@ export function createSessionRuntimeLoading(options: SessionRuntimeStoreOptions)
     sessionIds: readonly string[],
     limit = 2,
   ): void {
-    const generation = ++prewarmGeneration;
-    setTimeout(() => {
+    invalidatePrewarm();
+    if (!visible) return;
+    const generation = prewarmGeneration;
+    prewarmTimer = setTimeout(() => {
+      prewarmTimer = undefined;
       void (async () => {
         let warmed = 0;
         for (const sessionId of sessionIds) {
@@ -186,6 +193,10 @@ export function createSessionRuntimeLoading(options: SessionRuntimeStoreOptions)
     },
     markReady,
     forget,
+    setVisible(value: boolean) {
+      visible = value;
+      if (!visible) invalidatePrewarm();
+    },
     invalidatePrewarm,
     schedulePrewarm,
     reset,

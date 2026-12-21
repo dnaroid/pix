@@ -1,9 +1,9 @@
 import type { ComponentProps } from "svelte";
 import type { SessionConfigOption, SessionInfo } from "@agentclientprotocol/sdk";
 import { resolveUsageSessionId, type UsageSessionTarget } from "../lib/usage-stats";
-import DesktopSidebar from "../components/DesktopSidebar.svelte";
+import type DesktopSidebar from "../components/DesktopSidebar.svelte";
 import type { AcpClient, RuntimeStatus } from "../lib/acp-client";
-import ProjectSwitcher from "../components/ProjectSwitcher.svelte";
+import type ProjectSwitcher from "../components/ProjectSwitcher.svelte";
 import type { createAttachmentDraftController } from "./attachment-drafts";
 import type { createGitAssist } from "./git-assist";
 import type { createKnowledgeResolution } from "./knowledge-resolution.svelte";
@@ -67,10 +67,10 @@ export function createDesktopSidebarViewModel(options: {
   workspaceController: ReturnType<typeof createWorkspaceController>;
 }) {
   const projectSwitchDisabled = $derived(
-    options.anyPromptRunning()
+    !options.workspaceController.keepsProjectsOpen && (options.anyPromptRunning()
       || options.sessionMutationRunning()
       || options.projectTasks.saving
-      || options.projectActions.actionId !== null,
+      || options.projectActions.actionId !== null),
   );
   const onProjectSwitcherOpen = () => {
     options.sessionTabs.closeSessionSelector();

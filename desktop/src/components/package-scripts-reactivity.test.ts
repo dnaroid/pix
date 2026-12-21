@@ -4,6 +4,8 @@ import { expect, it, vi } from "vitest";
 // @ts-expect-error Execute client runes: SSR effects are inert.
 import * as client from "svelte/internal/client";
 import source from "./package-scripts-controller.svelte.ts?raw";
+import * as replay from "../lib/terminal-replay";
+import * as screens from "./terminal-screen";
 import * as terminalInput from "../lib/terminal-input";
 import * as projectColors from "../lib/project-colors";
 import * as launchCommands from "../lib/project-launch-commands";
@@ -11,8 +13,13 @@ import * as commandHistory from "../lib/project-command-history";
 import * as packageScripts from "../lib/package-scripts";
 import type { createPackageScriptsController } from "./package-scripts-controller.svelte";
 import { launchCommandMenu } from "../lib/launch-command-menu";
+import { ProjectViewMemory, type TerminalMemory } from "../app/project-view-memory";
 
-function fixture(files = new Map<string, string>()) {
+const javascript = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext } }).outputText;
+const compiled = compileModule(javascript, { filename: "package-scripts-controller.svelte.js", generate: "client" }).js.code;
+const commonjs = ts.transpileModule(compiled, { compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS } }).outputText;
+
+function fixture(files = new Map<string, string>(), selection?: TerminalMemory) {
   const listeners = new Map<string, (event: { payload: unknown }) => void>();
   const unlisten = vi.fn();
   const defaultInvoke = async (command: string, rawArgs?: unknown): Promise<unknown> => {
@@ -29,9 +36,6 @@ function fixture(files = new Map<string, string>()) {
     return undefined;
   };
   const invoke = vi.fn(defaultInvoke);
-  const javascript = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext } }).outputText;
-  const compiled = compileModule(javascript, { filename: "package-scripts-controller.svelte.js", generate: "client" }).js.code;
-  const commonjs = ts.transpileModule(compiled, { compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS } }).outputText;
   const exports: { createPackageScriptsController?: typeof createPackageScriptsController } = {};
   const dependencies: Record<string, unknown> = {
     "svelte/internal/client": client,
@@ -42,6 +46,8 @@ function fixture(files = new Map<string, string>()) {
       listeners.set(event, handler);
       return unlisten;
     } },
+    "../lib/terminal-replay": replay,
+    "./terminal-screen": screens,
     "../lib/terminal-input": terminalInput,
     "../lib/project-colors": projectColors,
     "../lib/project-launch-commands": launchCommands,
@@ -57,7 +63,7 @@ function fixture(files = new Map<string, string>()) {
   let controller!: ReturnType<typeof createPackageScriptsController>;
   let disposeController!: () => void;
   const stop = client.effect_root(() => {
-    controller = exports.createPackageScriptsController!({ workspace: () => client.get(props).workspace, terminalView: () => null });
+    controller = exports.createPackageScriptsController!({ workspace: () => client.get(props).workspace, terminalView: () => null, selection: () => selection });
     disposeController = controller.start();
   });
   const update = (workspace = client.get(props).workspace) => {
@@ -72,6 +78,29 @@ async function settle() {
   for (let i = 0; i < 10; i++) await Promise.resolve();
   client.flush();
 }
+
+it("remembers only the selected PTY id per surface and opening, falling back when it has gone", async () => {
+  const a = new ProjectViewMemory();
+  const b = new ProjectViewMemory();
+  async function mount(memory: TerminalMemory, ids = ["first", "last"]) {
+    const f = fixture(undefined, memory);
+    f.invoke.mockImplementation(async (command, args) => command === "package_terminal_list"
+      ? ids.map((id) => ({ id, kind: "shell", status: "running", outputBase64: "", startedAtMs: 1 }))
+      : f.defaultInvoke(command, args));
+    await settle();
+    return f;
+  }
+  const first = await mount(a.workbenchTerminal);
+  try { await first.controller.selectTerminal("first"); } finally { first.stop(); }
+  expect(a.workbenchTerminal.selected).toEqual({ workspace: "/one", id: "first" });
+  for (const memory of [a.sidebarTerminal, b.workbenchTerminal, a.workbenchTerminal]) {
+    const f = await mount(memory);
+    try { expect(f.controller.activeTerminalId).toBe(memory === a.workbenchTerminal ? "first" : "last"); }
+    finally { f.stop(); }
+  }
+  const missing = await mount(a.workbenchTerminal, ["other"]);
+  try { expect(missing.controller.activeTerminalId).toBe("other"); } finally { missing.stop(); }
+});
 
 it("restores persisted history in a new controller and retains it when editing commands", async () => {
   const files = new Map([["/one", '// settings\n{"recentCommandRuns":{"launch:dev":123},"color":"#abc"}']]);
@@ -233,8 +262,8 @@ it("does not rank failed starts or late starts from a previous workspace", async
     await f.controller.runScript({ name: "failed", command: "false" });
     expect(f.controller.recentCommandRuns).toEqual({});
     let resolveStart!: (value: unknown) => void;
-    f.invoke.mockImplementation((command: string) => command === "package_terminal_start"
-      ? new Promise((resolve) => { resolveStart = resolve; }) : Promise.resolve(undefined));
+    f.invoke.mockImplementation((command, args) => command === "package_terminal_start"
+      ? new Promise((resolve) => { resolveStart = resolve; }) : f.defaultInvoke(command, args));
     const opening = f.controller.runScript({ name: "late", command: "late" });
     f.update("/two");
     await settle();
@@ -275,5 +304,93 @@ it("still reloads on workspace change or explicit refresh and rejects the old lo
     f.controller.refresh();
     await settle();
     expect(f.invoke.mock.calls.filter(([command]) => command === "package_scripts")).toHaveLength(3);
+  } finally { f.stop(); }
+});
+
+it("joins a split UTF-8 snapshot, overlapping events and exit while the list is pending", async () => {
+  const f = fixture();
+  let resolve!: (value: unknown) => void;
+  f.invoke.mockImplementation((command, args) => command === "package_terminal_list"
+    ? new Promise((done) => resolve = done) : f.defaultInvoke(command, args));
+  try {
+    await settle();
+    const emit = (data: string, end: number) => f.listeners.get(packageScripts.PACKAGE_TERMINAL_OUTPUT_EVENT)!({
+      payload: { terminalId: "pty", dataBase64: btoa(data), outputPosition: end },
+    });
+    emit("a", 1);
+    emit("\xc3\xa9b", 4);
+    f.listeners.get(packageScripts.PACKAGE_TERMINAL_EXIT_EVENT)!({ payload: { terminalId: "pty", status: "exited", exitCode: 0 } });
+    resolve([{ id: "pty", status: "running", outputPosition: 2, outputBase64: btoa("a\xc3") }]);
+    await settle();
+    expect(f.controller.activeTerminal).toMatchObject({ output: "aéb", status: "exited", exitCode: 0 });
+  } finally { f.stop(); }
+});
+
+it("detaches a late start without killing it on hide, but reaps it after retirement", async () => {
+  for (const retired of [false, true]) {
+    const owner = new ProjectViewMemory();
+    const f = fixture(undefined, owner.workbenchTerminal);
+    await settle();
+    let resolve!: (value: unknown) => void;
+    f.invoke.mockImplementation((command, args) => command === "package_terminal_start"
+      ? new Promise((done) => resolve = done) : f.defaultInvoke(command, args));
+    const pending = f.controller.runScript({ name: "test", command: "vitest" });
+    await settle();
+    f.stop();
+    if (retired) owner.clear();
+    resolve({ id: "late", status: "running", outputBase64: "" });
+    await pending;
+    const calls = f.invoke.mock.calls.map(([command]) => command);
+    expect(calls.includes("package_terminal_stop")).toBe(retired);
+    expect(calls.includes("package_terminal_forget")).toBe(retired);
+    expect(calls.filter((name) => name === "package_terminal_unsubscribe")).toHaveLength(2);
+  }
+});
+
+it("attaches the PTY before unrelated package discovery settles", async () => {
+  const f = fixture();
+  let resolve!: (value: unknown) => void;
+  f.invoke.mockImplementation((command, args) => {
+    if (command === "package_scripts") return new Promise((done) => resolve = done);
+    if (command === "package_terminal_list") return Promise.resolve([
+      { id: "pty", status: "running", outputPosition: 0, outputBase64: "" },
+    ]);
+    return f.defaultInvoke(command, args);
+  });
+  try {
+    await settle();
+    f.listeners.get(packageScripts.PACKAGE_TERMINAL_OUTPUT_EVENT)!({
+      payload: { terminalId: "pty", dataBase64: btoa("live"), outputPosition: 4 },
+    });
+    expect(f.controller.activeTerminal?.output).toBe("live");
+    resolve({ exists: false, scripts: [] });
+    await settle();
+    expect(f.controller.activeTerminal?.output).toBe("live");
+  } finally { f.stop(); }
+});
+
+it("does not undo a start or forget with an older listing", async () => {
+  const f = fixture();
+  const old = { id: "old", status: "exited", outputPosition: 0, outputBase64: "" };
+  let refresh!: (items: unknown[]) => void;
+  f.invoke.mockImplementation((command, args) => command === "package_terminal_list"
+    ? Promise.resolve([old]) : f.defaultInvoke(command, args));
+  try {
+    await settle();
+    f.invoke.mockImplementation((command, args) => {
+      if (command === "package_terminal_list") return new Promise((resolve) => refresh = resolve);
+      if (command === "package_terminal_start") return Promise.resolve({ ...old, id: "new", status: "running" });
+      return f.defaultInvoke(command, args);
+    });
+    f.controller.refresh();
+    await settle();
+    await f.controller.closeTerminal(f.controller.terminals[0]!);
+    await f.controller.runScript({ name: "test", command: "vitest" });
+    refresh([old]);
+    await settle();
+    f.listeners.get(packageScripts.PACKAGE_TERMINAL_OUTPUT_EVENT)!({
+      payload: { terminalId: "new", dataBase64: btoa("ok"), outputPosition: 2 },
+    });
+    expect(f.controller.terminals.map(item => [item.id, item.output])).toEqual([["new", "ok"]]);
   } finally { f.stop(); }
 });

@@ -473,7 +473,9 @@ the selected sources (up to 60 seconds) and returns one combined response. See
   on full success. Because the checkpoint is scalar, one pending mature session
   may hold it back; successful unchanged attempts are reused in memory meanwhile.
   Manual Index/Continue bypasses the idle delay only, not the 24-hour creation
-  minimum. Mature-file changes use directory events coalesced into dirty paths,
+  minimum. A running manual index pins its workspace's search lane, so switching
+  the foreground project does not cancel it; the lane is retired only after the
+  run finishes and it is no longer foreground. Mature-file changes use directory events coalesced into dirty paths,
   bootstrap plus bounded five-minute missed-event reconciliation, and maturity
   deadlines that admit sessions even without events. The one-shot CLI fully
   reconciles. Optional ACP snapshot requests can warm the digest from a bounded

@@ -8,6 +8,7 @@ import { createGitCiStore } from "./git-ci.svelte";
 import { createGitWorkspaceStore } from "./git-workspace.svelte";
 import { toasts } from "./toasts.svelte";
 import { createPreviewStore } from "./preview.svelte";
+import { createProjectPreviewEditor } from "./project-preview-editor";
 import { createProjectDocumentsStore } from "./project-documents.svelte";
 import { createPlanLaunchesStore } from "./plan-launches.svelte";
 import { createProjectTasksStore } from "./project-tasks.svelte";
@@ -20,6 +21,7 @@ import type { WikiConflictsOpenInput } from "./workbench-wiki-conflicts.svelte";
 import { readWikiCheckDocument } from "../lib/wiki-check-inventory";
 
 type DesktopProjectServicesOptions = {
+  recent?: Parameters<typeof createProjectWorkspaceStore>[0]["recent"];
   client: () => AcpClient | null;
   knowledgeBackgroundReady?: () => boolean;
   /** ACP finished `initialize`; requests sent earlier fail with "transport is not started". */
@@ -50,6 +52,7 @@ export function createDesktopProjectServices(options: DesktopProjectServicesOpti
     reportError: options.reportError,
   });
   const projectWorkspace = createProjectWorkspaceStore({
+    recent: options.recent,
     workspace: options.workspace,
     reportError: options.reportError,
     afterSave: () => registry.scheduleProjectSync("workspace"),
@@ -151,7 +154,6 @@ export function createDesktopProjectServices(options: DesktopProjectServicesOpti
       if (options.workspace() === workspace) projectWorkspace.refreshColors([workspace]);
     },
     reportError: options.reportError,
-    knownProjects: () => projectWorkspace.recentProjects,
   });
   const gitCi = createGitCiStore({
     workspace: options.workspace,
@@ -186,6 +188,8 @@ export function createDesktopProjectServices(options: DesktopProjectServicesOpti
     tasks,
     workspace: projectWorkspace,
     preview,
+    previewEditor: createProjectPreviewEditor(options.workspace, preview, documents,
+      (error) => backgroundDiagnostics.warn("wiki:consistency-check-failed", error)),
     documents,
     loadDocuments,
     wikiConsistency,

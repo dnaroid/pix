@@ -26,10 +26,12 @@ status: active
   below). This works independently of OS notification permission
   and notification settings. Attention is retained per conversation and window
   until its conversation is visible in a foreground Pix window; viewing one
-  conversation does not clear another window or background tab. A new prompt,
+  conversation does not clear another window or background tab. Focus
+  acknowledges only marks whose project and conversation are visible in that
+  window; hidden projects keep theirs. A new prompt,
   session deletion or workspace reset clears the corresponding stale attention.
 - Project icons: while the main icon exists and the app is not exiting, each
-  window with unseen or paused attention gets its own menu-bar icon next to the
+  project of each window with unseen or paused attention gets its own menu-bar icon next to the
   main **P** icon. The icon disappears when neither reason applies. Each is a
   44 px rounded-square project badge drawn
   by the renderer on canvas: the project logo (`.pi/project-icon.*`,
@@ -37,7 +39,9 @@ status: active
   logo is available. The badge has no dot: its presence is the indicator, and
   the main icon's amber dot is shown only while some attention has no project
   icon (for example, a failed badge render or decode). Left-click release restores
-  and focuses that window and selects the conversation that owns its attention.
+  and focuses that window and selects the conversation that owns its attention. The source project is
+  shown first; a project that is no longer open, or a conversation it no longer
+  lists, is not redirected to another project or chat.
   The first still-unseen entry owns the icon until acknowledged or cleared;
   the next unseen entry then takes over. When a window has no unseen entry, the
   first paused session owns its project icon (paused attention, below); a newly

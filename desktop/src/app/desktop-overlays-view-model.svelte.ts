@@ -1,5 +1,5 @@
 import type { ComponentProps } from "svelte";
-import DesktopOverlays from "../components/DesktopOverlays.svelte";
+import type DesktopOverlays from "../components/DesktopOverlays.svelte";
 import { quotaWaitTimezoneLabel } from "../lib/quota-wait";
 import type { PendingElicitation, createElicitationStore } from "./elicitation.svelte";
 import type { createDesktopCommandController } from "./desktop-command-controller.svelte";

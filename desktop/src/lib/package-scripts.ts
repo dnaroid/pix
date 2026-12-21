@@ -28,12 +28,14 @@ export interface PackageTerminalSnapshot {
   readonly status: PackageTerminalStatus;
   readonly exitCode?: number;
   readonly signal?: string;
+  readonly outputPosition?: number;
   readonly outputBase64: string;
   readonly startedAtMs: number;
 }
 
 export interface PackageTerminalOutputEvent {
   readonly terminalId: string;
+  readonly outputPosition?: number;
   readonly dataBase64: string;
 }
 

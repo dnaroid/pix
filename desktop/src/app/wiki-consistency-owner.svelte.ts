@@ -24,14 +24,24 @@ export function createWikiConsistencyOwner(options: Options) {
     if (observed && observed.workspace === workspace) return observed.path;
     return options.wikiPath() ?? "";
   };
-  const state = createWikiConsistencyTreeState({ ...options, wikiPath });
+  let suspended = false;
+  const state = createWikiConsistencyTreeState({ ...options, wikiPath: () => suspended ? "" : wikiPath() });
   let disposed = false;
   // Headless hosts (Node tests) have no focus/visibility signals to drive refresh.
   const defaultPeriodic = typeof window === "undefined" || typeof document === "undefined"
     ? () => ({ dispose() {} }) : createProjectFilesRefresh;
-  const periodic = (options.periodic ?? defaultPeriodic)(async () => { state.refresh(); });
+  const start = () => (options.periodic ?? defaultPeriodic)(async () => { state.refresh(); });
+  let periodic: { dispose(): void } | undefined = start();
 
   return {
+    setSuspended(value: boolean) {
+      if (disposed || suspended === value) return;
+      suspended = value;
+      periodic?.dispose();
+      periodic = suspended ? undefined : start();
+      // Empty root abandons the current scan, its timer and inventory cursor.
+      state.refresh();
+    },
     summary: state.summary,
     findings: state.findings,
     wikiPath,
@@ -46,7 +56,7 @@ export function createWikiConsistencyOwner(options: Options) {
     dispose(): void {
       if (disposed) return;
       disposed = true;
-      periodic.dispose();
+      periodic?.dispose();
       state.dispose();
       observed = undefined;
     },

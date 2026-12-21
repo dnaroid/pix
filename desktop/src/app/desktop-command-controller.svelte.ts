@@ -19,10 +19,8 @@ import {
 type DesktopCommandControllerOptions = {
   platform: DesktopShortcutPlatform;
   activeFormElicitation: () => boolean;
-  anyPromptRunning: () => boolean;
+  canChooseWorkspace: () => boolean;
   sessionMutationRunning: () => boolean;
-  tasksSaving: () => boolean;
-  taskActionId: () => string | null;
   activeConversationWorkbenchTabId: () => WorkbenchTabId | null;
   activeWorkbenchTabId: () => WorkbenchTabId | null;
   activeWorkbenchTabKind: () => WorkbenchTabKind | undefined;
@@ -69,10 +67,7 @@ export function createDesktopCommandController(options: DesktopCommandController
       case "application.commandPalette":
         return !options.activeFormElicitation();
       case "workspace.choose":
-        return !options.anyPromptRunning()
-          && !options.sessionMutationRunning()
-          && !options.tasksSaving()
-          && options.taskActionId() === null;
+        return options.canChooseWorkspace();
       case "editor.conversation":
         return !!options.activeConversationWorkbenchTabId() && options.activeWorkbenchTabKind() !== "session";
       case "editor.preview":

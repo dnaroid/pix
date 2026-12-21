@@ -82,7 +82,7 @@ describe("SearchIndexPanel source contract", () => {
     expect(panel).toContain('selectionKnown && !enabled');
   });
   it("syncs the authored catalogue for the workspace even while Settings is closed", () => {
-    expect(owner).toContain("startSearchIndexSync(connection, selected, SETTINGS_SEARCH_CATALOG");
+    expect(owner).toContain("startSearchIndexSync(client, workspace, SETTINGS_SEARCH_CATALOG");
     expect(sidebar).toContain("view={searchIndexes} controller={searchIndexController}");
     expect(sidebar).toContain("createWorkspaceSearchIndexOwner");
     expect(owner).toContain("createWorkspaceSearchIndexController(selected, connection");

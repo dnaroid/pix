@@ -96,7 +96,9 @@ export function createElicitationStore(options: ElicitationStoreOptions) {
   function requestInternal(
     request: CreateElicitationRequest,
     notifyPending: boolean,
+    signal?: AbortSignal,
   ): Promise<CreateElicitationResponse> {
+    if (signal?.aborted) return Promise.resolve({ action: "cancel" });
     const question = parseQuestionElicitation(request);
     const field = parseElicitation(request);
     if (!question && !field) return Promise.resolve({ action: "cancel" });
@@ -110,7 +112,16 @@ export function createElicitationStore(options: ElicitationStoreOptions) {
     }
 
     const identity = "elicitationId" in request && typeof request.elicitationId === "string" ? { elicitationId: request.elicitationId } : {};
-    return new Promise((resolve) => {
+    return new Promise((finish) => {
+      function resolve(response: CreateElicitationResponse) {
+        signal?.removeEventListener("abort", interrupt);
+        finish(response);
+      }
+      function interrupt() {
+        remove(pending);
+        if (pending.kind === "question") options.cancelQuestionImageOperation(pending.requestId);
+        resolve(interruptedResponse(pending));
+      }
       const pending: PendingElicitation = question
         ? {
             kind: "question",
@@ -130,12 +141,13 @@ export function createElicitationStore(options: ElicitationStoreOptions) {
         next.set(ownerSessionId, pending);
         pendingBySession = next;
       }
+      signal?.addEventListener("abort", interrupt, { once: true });
       if (notifyPending) options.onPendingCreated?.(pending);
     });
   }
 
-  function request(request: CreateElicitationRequest): Promise<CreateElicitationResponse> {
-    return requestInternal(request, true);
+  function request(request: CreateElicitationRequest, signal?: AbortSignal): Promise<CreateElicitationResponse> {
+    return requestInternal(request, true, signal);
   }
 
   function updateQuestionnaire(active: PendingElicitation | null, state: QuestionnaireState, requestId?: number): void {

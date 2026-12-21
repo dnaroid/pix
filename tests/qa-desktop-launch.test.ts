@@ -51,6 +51,22 @@ test("bounded exact CLI flags", () => {
 	for (const args of [["launch"], ["launch", "--manifest", "/x", "--seed-config"], ["prepare", "--timeout-ms", "900001"], ["prepare", "--state", "../escape"], ["prepare", "--seed-config", "--seed-config"], ["prepare", "--state"]]) assert.throws(() => parseArguments(args));
 });
 
+test("multi-project QA requires an explicit launch opt-in", () => {
+	const manifest = { profileDir: "/qa/profile", workspace: "/qa/workspace" };
+	for (const value of [undefined, "0", "true", "1"]) {
+		const env = launchEnvironment(manifest, { PI_UI_QA_MULTI_PROJECT: value });
+		assert.equal(env.PI_UI_QA_MULTI_PROJECT, value === "1" ? "1" : undefined);
+	}
+});
+
+test("native window-restore QA requires an explicit launch opt-in", () => {
+	const manifest = { profileDir: "/qa/profile", workspace: "/qa/workspace" };
+	for (const value of [undefined, "0", "true", "1"]) {
+		const env = launchEnvironment(manifest, { PI_UI_QA_WINDOW_RESTORE: value });
+		assert.equal(env.PI_UI_QA_WINDOW_RESTORE, value === "1" ? "1" : undefined);
+	}
+});
+
 test("launch environment overrides isolation roots and removes working watcher/profile values", () => {
 	const env = launchEnvironment({ profileDir: "/private/profile", workspace: "/private/workspace" }, { HOME: "/real", PI_CODING_AGENT_DIR: "/real/agent", PI_CONFIG_DIR: "/real/config", PIX_DESKTOP_WATCH_STATE: "/working/state", PIX_CONFIG_PROFILE: "working", PI_UI_QA_OTHER: "wrong", PATH: "/bin" });
 	assert.equal(env.HOME, "/private/profile/home");

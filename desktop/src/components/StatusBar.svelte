@@ -18,7 +18,12 @@
   import NotificationCenter from "./NotificationCenter.svelte";
   import BackgroundJobsStatus from "./BackgroundJobsStatus.svelte";
   import SessionSkillsStatus from "./SessionSkillsStatus.svelte";
+  import { getContext } from "svelte";
+  import { PROJECT_RAIL } from "../app/project-rail";
   import type { PlanProgress } from "../lib/project-documents";
+
+  // The wider project rail moves its icon column 5px right; keep the provider icon on it.
+  const wideRail = !!getContext(PROJECT_RAIL);
 
   type ConfigValue = { value: string; name: string; group?: string };
 
@@ -139,7 +144,7 @@
 </script>
 
 <!-- Keep status popovers above positioned composer content, including its textarea. -->
-<footer data-status-bar class="relative z-20 flex h-full min-w-0 select-none items-center gap-2 border-t border-border bg-chrome pl-[3.5px] pr-2.5 text-xs text-muted-foreground">
+<footer data-status-bar class="relative z-20 flex h-full min-w-0 select-none items-center gap-2 border-t border-border bg-chrome pl-[3.5px] pr-2.5 text-xs text-muted-foreground" style:padding-left={wideRail ? "8.5px" : undefined}>
   <div class="flex min-w-0 flex-1 items-center gap-2">
     {#if modelThinking.currentModel}
       <button

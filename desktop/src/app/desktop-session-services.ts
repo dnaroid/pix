@@ -9,6 +9,7 @@ import { createSessionRuntimeStore } from "./session-runtime.svelte";
 import { createSessionTabsState } from "./session-tabs-state.svelte";
 
 type DesktopSessionServicesOptions = {
+  tabStorage?: Parameters<typeof createSessionTabsState>[0];
   client: () => AcpClient | null;
   workspace: () => string;
   state: ActiveSessionState;
@@ -28,7 +29,7 @@ type DesktopSessionServicesOptions = {
 
 export function createDesktopSessionServices(options: DesktopSessionServicesOptions) {
   const activity = createSessionActivityStore({ onChange: options.onActivityChanged });
-  const tabs = createSessionTabsState();
+  const tabs = createSessionTabsState(options.tabStorage);
   const catalog = createSessionCatalog({
     client: options.client,
     workspace: options.workspace,

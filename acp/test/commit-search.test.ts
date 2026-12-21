@@ -493,3 +493,26 @@ test("background commit watcher indexes on history change only and never retries
   await until(() => results === 2);
   assert.equal(calls, 2, "only the new commit is embedded");
 });
+
+test("detaching a commit poll preserves a manual waiter and prevents another poll", async t => {
+  const r = await repository(t); await r.commit("first");
+  const blocked = gate();
+  let published = 0, calls = 0;
+  const s = service(t, {
+    ...options(async texts => {
+      calls++;
+      blocked.entered();
+      await blocked.wait;
+      return texts.map(() => [1, 0, 0]);
+    }),
+    onBackgroundResult: () => { published++; },
+  });
+  s.watch(r.cwd);
+  await blocked.start;
+  const manual = s.index({ cwd: r.cwd, source: "commits" });
+  try { await s.unwatch(r.cwd + "/."); }
+  finally { blocked.release(); }
+  assert.equal((await manual).complete, true);
+  assert.equal(published, 0);
+  assert.equal(calls, 1);
+});

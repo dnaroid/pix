@@ -38,7 +38,7 @@ afterEach(() => {
 	for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
-async function fixture(sessionId = "sess-1") {
+async function fixture(sessionId = "sess-1", mode = "tui") {
 	const root = await fs.promises.realpath(fs.mkdtempSync(path.join(os.tmpdir(), "bg-tools-")));
 	roots.push(root);
 	process.env.HOME = path.join(root, "home");
@@ -55,7 +55,7 @@ async function fixture(sessionId = "sess-1") {
 	const statuses: Array<string | undefined> = [];
 	const sessionManager = { getSessionId: () => sessionId, getSessionFile: () => undefined };
 	const ctx: any = {
-		cwd: workspace, sessionManager, model: { provider: "anthropic", id: "claude-sonnet" }, mode: "tui",
+		cwd: workspace, sessionManager, model: { provider: "anthropic", id: "claude-sonnet" }, mode,
 		isIdle: () => true,
 		ui: { notify: (message: string) => notices.push(message), setStatus: (_key: string, text?: string) => statuses.push(text) },
 	};
@@ -138,10 +138,12 @@ describe.if(process.platform !== "win32").serial("background shell tools", () =>
 	});
 
 	test.serial("network bind warning and session_shutdown kills jobs", async () => {
-		const { pi, ctx } = await fixture();
+		const { pi, ctx } = await fixture("shell-release", "rpc");
 		const started = await pi.tools.get("Bash").execute("c1", { command: "sleep 30 # --host 0.0.0.0", run_in_background: true }, undefined, undefined, ctx);
 		expect(started.content[0].text).toContain("all network interfaces");
 		expect(started.details.networkWarning).toBe(true);
+		const busy = ctx.sessionManager[Symbol.for("pix.shell.busy")];
+		expect(busy()).toBe(true);
 		const pid = started.details.backgroundJob.pid;
 		await pi.emit("session_shutdown", ctx, { reason: "quit" });
 		expect(() => process.kill(pid, 0)).toThrow();

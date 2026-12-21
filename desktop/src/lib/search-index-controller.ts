@@ -18,6 +18,7 @@ export function createSearchIndexController(options: Omit<Parameters<typeof moni
   setSource?: (source: SearchSource, enabled: boolean, signal: AbortSignal) => Promise<SourcePolicy>;
   onChange(state: SearchIndexViewState): void;
   workspace?: string;
+  selected?(): boolean;
 }) {
   let state = emptySearchIndexView();
   let disposed = false;
@@ -38,6 +39,7 @@ export function createSearchIndexController(options: Omit<Parameters<typeof moni
     isIndexing: () => Object.values(state.actions).some(action => action?.running),
   });
   return {
+    setVisible: monitor.setVisible,
     refresh: () => { void monitor.refresh(); },
     start: (source: Parameters<typeof indexing.start>[0]) => {
       if (options.readSelection && !state.snapshot.selection?.enabled[source]) return;
@@ -60,6 +62,8 @@ export function createSearchIndexController(options: Omit<Parameters<typeof moni
     // Closing the panel still stops manual work, but does not erase its outcome
     // or the independent background activity used by the Activity Bar.
     closePanel: () => {
+      // Unmounting a project is not an explicit request to cancel indexing.
+      if (options.selected?.() === false) return;
       for (const source of Object.keys(state.actions) as Array<keyof IndexActions>) indexing.cancel(source);
     },
     configChanged: () => {

@@ -10,7 +10,7 @@ function notificationHarness(foreground = false) {
     isPermissionGranted: vi.fn(async () => true),
     requestPermission: vi.fn(async () => "granted" as NotificationPermission),
     sendNotification: vi.fn(async () => undefined),
-    listenActivation: vi.fn(async (_handler: (sessionId: string | null) => void): Promise<() => void> => () => undefined),
+    listenActivation: vi.fn(async (_handler: (sessionId: string | null, workspace: string) => void): Promise<() => void> => () => undefined),
     focusWindow: vi.fn(async () => undefined),
   };
   const service = createDesktopNotificationService({ isForeground: () => foreground, api });
@@ -32,7 +32,7 @@ describe("desktop native notifications", () => {
       isPermissionGranted: vi.fn(async () => true),
       requestPermission: vi.fn(async () => "granted" as NotificationPermission),
       sendNotification: vi.fn(async () => undefined),
-      listenActivation: vi.fn(async (_handler: (sessionId: string | null) => void) => vi.fn()),
+      listenActivation: vi.fn(async (_handler: (sessionId: string | null, workspace: string) => void) => vi.fn()),
       focusWindow: vi.fn(async () => undefined),
     };
     const service = createDesktopNotificationService({
@@ -53,7 +53,7 @@ describe("desktop native notifications", () => {
       isPermissionGranted: vi.fn(async () => false),
       requestPermission: vi.fn(async () => "granted" as NotificationPermission),
       sendNotification: vi.fn(async () => undefined),
-      listenActivation: vi.fn(async (_handler: (sessionId: string | null) => void) => vi.fn()),
+      listenActivation: vi.fn(async (_handler: (sessionId: string | null, workspace: string) => void) => vi.fn()),
       focusWindow: vi.fn(async () => undefined),
     };
     const service = createDesktopNotificationService({ isForeground: () => false, api });
@@ -66,12 +66,12 @@ describe("desktop native notifications", () => {
     expect(api.sendNotification).toHaveBeenNthCalledWith(1, {
       title: "Pix — Question",
       body: "Research: Which branch should I use?",
-      sessionId: "session-1",
+      sessionId: "session-1", workspace: ""
     });
     expect(api.sendNotification).toHaveBeenNthCalledWith(2, {
       title: "Pix — Completed",
       body: "Research",
-      sessionId: "session-1",
+      sessionId: "session-1", workspace: ""
     });
   });
 
@@ -82,7 +82,7 @@ describe("desktop native notifications", () => {
       isPermissionGranted: vi.fn(async () => granted),
       requestPermission: vi.fn(async () => "denied" as NotificationPermission),
       sendNotification: vi.fn(async () => undefined),
-      listenActivation: vi.fn(async (_handler: (sessionId: string | null) => void) => vi.fn()),
+      listenActivation: vi.fn(async (_handler: (sessionId: string | null, workspace: string) => void) => vi.fn()),
       focusWindow: vi.fn(async () => undefined),
     };
     const service = createDesktopNotificationService({ isForeground: () => false, api, now: () => clock });
@@ -113,7 +113,7 @@ describe("desktop native notifications", () => {
       isPermissionGranted: vi.fn(async (): Promise<boolean> => { throw new Error("no bridge"); }),
       requestPermission: vi.fn(async () => "granted" as NotificationPermission),
       sendNotification: vi.fn(async (): Promise<void> => { throw new Error("send failed"); }),
-      listenActivation: vi.fn(async (_handler: (sessionId: string | null) => void) => vi.fn()),
+      listenActivation: vi.fn(async (_handler: (sessionId: string | null, workspace: string) => void) => vi.fn()),
       focusWindow: vi.fn(async () => undefined),
     };
     const service = createDesktopNotificationService({ isForeground: () => false, api, now: () => clock, reportWarning });
@@ -139,10 +139,10 @@ describe("desktop native notifications", () => {
     const onClick = api.listenActivation.mock.calls[0]?.[0];
     expect(onClick).toEqual(expect.any(Function));
 
-    onClick?.("session-2");
+    onClick?.("session-2", "");
 
     await vi.waitFor(() => expect(api.focusWindow).toHaveBeenCalledTimes(1));
-    await vi.waitFor(() => expect(activateSession).toHaveBeenCalledWith("session-2"));
+    await vi.waitFor(() => expect(activateSession).toHaveBeenCalledWith("session-2", ""));
   });
 
   it("routes older notifications by their captured session, not the latest delivery", async () => {
@@ -152,8 +152,8 @@ describe("desktop native notifications", () => {
     await service.completed("first", "First");
     await service.completed("second", "Second");
     expect(api.listenActivation).toHaveBeenCalledTimes(1);
-    api.listenActivation.mock.calls[0]?.[0]("first");
-    await vi.waitFor(() => expect(activateSession).toHaveBeenCalledWith("first"));
+    api.listenActivation.mock.calls[0]?.[0]("first", "");
+    await vi.waitFor(() => expect(activateSession).toHaveBeenCalledWith("first", ""));
     expect(activateSession).not.toHaveBeenCalledWith("second");
   });
 
@@ -192,7 +192,7 @@ describe("desktop native notifications", () => {
     await service.completed("second", "Second");
     expect(api.listenActivation).toHaveBeenCalledTimes(2);
     expect(api.sendNotification).toHaveBeenCalledWith({
-      title: "Pix — Completed", body: "Second", sessionId: "second",
+      title: "Pix — Completed", body: "Second", sessionId: "second", workspace: ""
     });
   });
 
@@ -208,7 +208,7 @@ describe("desktop native notifications", () => {
     service.dispose();
     subscribed(unlisten);
     await sending;
-    api.listenActivation.mock.calls[0]?.[0]("first");
+    api.listenActivation.mock.calls[0]?.[0]("first", "");
     expect(unlisten).toHaveBeenCalledTimes(1);
     expect(api.sendNotification).not.toHaveBeenCalled();
     expect(api.focusWindow).not.toHaveBeenCalled();
@@ -224,8 +224,8 @@ describe("desktop native notifications", () => {
     service.setActivationHandler(activateSession);
     const stop = service.start();
     await service.completed("first", "First");
-    api.listenActivation.mock.calls[0]?.[0]("first");
-    await vi.waitFor(() => expect(activateSession).toHaveBeenCalledWith("first"));
+    api.listenActivation.mock.calls[0]?.[0]("first", "");
+    await vi.waitFor(() => expect(activateSession).toHaveBeenCalledWith("first", ""));
     stop();
     stop();
     expect(unlisten).toHaveBeenCalledTimes(1);
@@ -239,8 +239,34 @@ describe("desktop native notifications", () => {
     expect(api.sendNotification).toHaveBeenCalledWith({
       title: "Pix — Paused",
       body: "Long refactor",
-      sessionId: "session-3",
+      sessionId: "session-3", workspace: ""
     });
+  });
+});
+
+describe("project-addressed notifications", () => {
+  it("keeps the source project of two parallel questions while the window is minimized", async () => {
+    const { api } = notificationHarness();
+    const preferences = vi.fn(async (_workspace: string) => ({ notificationsEnabled: true, soundOnlyEnabled: false }));
+    const isActiveSession = vi.fn((_sessionId: string | null, _workspace: string) => true);
+    // Minimized: the window is not foreground, so even the active chat notifies.
+    const service = createDesktopNotificationService({ api, preferences, isActiveSession, isForeground: () => false });
+    const activate = vi.fn();
+    service.setActivationHandler(activate);
+    await Promise.all([
+      service.project(() => "/a").question("question-a", "A", "Need input"),
+      service.project(() => "/b").question("question-b", "B", "Need input"),
+    ]);
+    expect((api.sendNotification.mock.calls as unknown as [{ workspace: string; sessionId: string | null }][])
+      .map(([call]) => [call.workspace, call.sessionId])).toEqual([
+      ["/a", "question-a"], ["/b", "question-b"],
+    ]);
+    expect(preferences.mock.calls.map(([workspace]) => workspace)).toEqual(expect.arrayContaining(["/a", "/b"]));
+    const click = api.listenActivation.mock.calls[0]![0];
+    click("question-b", "/b");
+    click("question-a", "/a");
+    await vi.waitFor(() => expect(activate.mock.calls).toEqual([["question-b", "/b"], ["question-a", "/a"]]));
+    service.dispose();
   });
 });
 
@@ -299,7 +325,7 @@ describe("sound-only notifications", () => {
     await h.service.completed("inactive", "Second");
     expect(h.playPixSound).toHaveBeenCalledTimes(1);
     expect(h.api.sendNotification).toHaveBeenCalledWith({
-      title: "Pix — Completed", body: "Second", sessionId: "inactive",
+      title: "Pix — Completed", body: "Second", sessionId: "inactive", workspace: ""
     });
   });
 
@@ -413,7 +439,7 @@ describe("desktop agent notification coordinator", () => {
     expect(api.sendNotification).toHaveBeenCalledWith({
       title: "Pix — Completed",
       body: "Background task",
-      sessionId: "session-1",
+      sessionId: "session-1", workspace: ""
     });
   });
 
@@ -434,7 +460,7 @@ describe("desktop agent notification coordinator", () => {
     expect(api.sendNotification).toHaveBeenCalledWith({
       title: "Pix — Error",
       body: "Limits: Agent stopped after reaching the turn/request limit.",
-      sessionId: "session-1",
+      sessionId: "session-1", workspace: ""
     });
   });
 
@@ -452,7 +478,7 @@ describe("desktop agent notification coordinator", () => {
     expect(api.sendNotification).toHaveBeenCalledWith({
       title: "Pix — Error",
       body: "Design session: Agent stopped before completing the request. Check the conversation for details.",
-      sessionId: "session-error",
+      sessionId: "session-error", workspace: ""
     });
   });
 

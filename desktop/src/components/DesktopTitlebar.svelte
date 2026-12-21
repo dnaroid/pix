@@ -7,7 +7,8 @@
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import type { DesktopBuildStatus } from "../app/desktop-watch-restart.svelte";
-  import type { ComponentProps } from "svelte";
+  import { getContext, type ComponentProps } from "svelte";
+  import { PROJECT_RAIL } from "../app/project-rail";
   import ProjectSwitcher from "./ProjectSwitcher.svelte";
   import SessionSelector from "./SessionSelector.svelte";
   import WorkbenchTabs from "./WorkbenchTabs.svelte";
@@ -34,6 +35,13 @@
     selector: ComponentProps<typeof SessionSelector> | null;
   } = $props();
 
+  let switcher = $state.raw<ReturnType<typeof ProjectSwitcher>>();
+  // The project rail shows the project identity; the titlebar keeps only its menu.
+  const projectRail = getContext(PROJECT_RAIL) !== undefined;
+  export function openProjects(trigger: HTMLElement) {
+    switcher?.openFrom(trigger);
+  }
+
   const buildHints: Record<DesktopBuildStatus, string> = {
     idle: "",
     queued: "New build queued",
@@ -53,7 +61,7 @@
   <div use:titlebarRegionDrag class={["shrink-0", isMacOS ? "w-[76px]" : "w-3"]} data-tauri-drag-region></div>
 
   {#if projectSwitcher?.workspace}
-    <ProjectSwitcher {...projectSwitcher} variant="titlebar" />
+    <ProjectSwitcher bind:this={switcher} {...projectSwitcher} variant="titlebar" hideTrigger={projectRail} />
   {/if}
 
   <div use:titlebarRegionDrag class="relative flex min-w-0 flex-1" data-tauri-drag-region>

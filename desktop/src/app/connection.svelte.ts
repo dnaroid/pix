@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { AcpClient, type QueueState, type QueuedUserMessage } from "../lib/acp-client";
 import { acpCrashReport, cleanAcpDiagnostic } from "../lib/acp-crash-diagnostics";
 import type { SessionStateNotification } from "../lib/session-state";
-import type { AcpExit, ForkReadyNotification } from "../lib/acp-client-types";
+import type { AcpExit, AcpClientHandlers, ForkReadyNotification } from "../lib/acp-client-types";
 import { TauriAcpTransport } from "../lib/tauri-transport";
 import { emitUsageStatsChanged } from "../lib/usage-stats-events";
 import type { DesktopDiagnosticEvent } from "../lib/diagnostic-logging";
@@ -15,6 +15,7 @@ import type { DesktopDiagnosticEvent } from "../lib/diagnostic-logging";
 export type ConnectionStatus = "starting" | "ready" | "error" | "stopped";
 
 type ConnectionStoreOptions = {
+  projectForWorkspace?: AcpClientHandlers["projectForWorkspace"];
   workspace: () => string;
   onSessionUpdate: (notification: SessionNotification) => void;
   onRegistryChanged?: (generation: number, skills: boolean) => void;
@@ -45,6 +46,7 @@ export function createConnectionStore(options: ConnectionStoreOptions) {
   let connectPromise: Promise<void> | null = null;
   let reconnectPromise: Promise<void> | null = null;
   let disposePromise: Promise<void> | null = null;
+  let automaticRetryUsed = false;
   function record(event: DesktopDiagnosticEvent): void {
     try { options.recordDiagnostic?.(event); }
     catch { /* Logging must not affect connection ownership. */ }
@@ -54,7 +56,8 @@ export function createConnectionStore(options: ConnectionStoreOptions) {
     const workspace = options.workspace();
     const report = acpCrashReport(exit, diagnostics);
     options.setErrorMessage(report.message);
-    if (!workspace) return;
+    // stderr on a shared transport can contain diagnostics from other roots.
+    if (!workspace || options.projectForWorkspace) return;
     // Persist even if reconnect follows immediately. Only the original failure
     // may update the banner; stale completion must not touch the new session.
     void invoke<string>("save_acp_crash_log", { workspace, content: report.content }).then(
@@ -92,6 +95,9 @@ export function createConnectionStore(options: ConnectionStoreOptions) {
     options.setErrorMessage(null);
     const transport = new TauriAcpTransport();
     const next: AcpClient = new AcpClient(transport, {
+      projectForWorkspace: options.projectForWorkspace
+        ? (cwd) => client === next ? options.projectForWorkspace?.(cwd) : undefined
+        : undefined,
       onSessionUpdate: (notification) => {
         if (client === next) options.onSessionUpdate(notification);
       },
@@ -127,6 +133,7 @@ export function createConnectionStore(options: ConnectionStoreOptions) {
       },
       onExit: (exit) => {
         if (client !== next) return;
+        const recover = options.projectForWorkspace && status === "ready" && !exit.requested && !automaticRetryUsed;
         client = null;
         generation += 1;
         imagePromptSupported = false;
@@ -136,7 +143,16 @@ export function createConnectionStore(options: ConnectionStoreOptions) {
         if (!exit.requested) {
           reportCrash(exit, generation);
         }
-        void next.dispose().catch(() => {});
+        const failedGeneration = generation;
+        const shutdown = next.dispose().catch(options.reportError);
+        if (recover) {
+          automaticRetryUsed = true;
+          // Wait for this generation's startup and shutdown. A manual retry or
+          // teardown meanwhile wins; never recursively restart a failed retry.
+          void Promise.allSettled([shutdown, connectPromise, reconnectPromise]).then(() => {
+            if (!disposed && generation === failedGeneration && !client) return connect();
+          }).catch(options.reportError);
+        }
       },
     });
     client = next;
@@ -163,6 +179,7 @@ export function createConnectionStore(options: ConnectionStoreOptions) {
   function reconnect(): Promise<void> {
     if (disposed) return Promise.resolve();
     if (reconnectPromise) return reconnectPromise;
+    automaticRetryUsed = false;
     const pending = performReconnect(++generation).finally(() => {
       if (reconnectPromise === pending) reconnectPromise = null;
     });

@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { FileMentionMatch } from "./file-mentions.js";
 import { logPixEvent } from "./app/logger.js";
@@ -11,6 +12,7 @@ export class FileMentionIndex {
 
 	query(cwd: string, query: string, signal?: AbortSignal): Promise<FileMentionMatch[]> {
 		if (signal?.aborted) return Promise.resolve([]);
+		cwd = resolve(cwd);
 		if (this.cwd !== cwd || !this.worker) {
 			this.dispose();
 			this.cwd = cwd;
@@ -57,6 +59,14 @@ export class FileMentionIndex {
 			this.worker!.ref();
 			this.worker!.postMessage({ id, query: query.slice(0, 256) });
 		});
+	}
+
+	async release(cwd: string): Promise<void> {
+		if (this.cwd !== resolve(cwd) || !this.worker) return;
+		const worker = this.worker;
+		this.worker = undefined;
+		this.cwd = "";
+		await worker.terminate();
 	}
 
 	dispose(): void {

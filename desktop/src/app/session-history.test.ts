@@ -5,6 +5,71 @@ import { createActiveSessionState } from "./active-session-state.svelte";
 import { createSessionHistory } from "./session-history.svelte";
 
 describe("desktop lazy session history", () => {
+  it("releases only unmodified older pages and restores them around a live stream", async () => {
+    const sessionHistory = vi.fn(async (_id: string, _full?: boolean, cursor?: string) => {
+      const text = cursor ?? "tail";
+      return {
+        cursor: !cursor ? "middle" : cursor === "middle" ? "first" : undefined,
+        updates: [{ sessionUpdate: "user_message_chunk", messageId: text, content: { type: "text", text } }],
+        deferredToolCallIds: [],
+      };
+    });
+    const client = { sessionHistory } as unknown as AcpClient;
+    const state = createActiveSessionState();
+    state.setSessionId("s");
+    state.initializeSessionTranscript("s");
+    const history = createSessionHistory({
+      client: () => client, state, workspace: () => "/project", ensureRuntime: vi.fn(),
+      runtimeReady: () => true, scheduleScrollToLatest: vi.fn(), recoverUnavailableSession: vi.fn(), reportError: vi.fn(),
+    });
+    await history.hydrate(client, "s", "/project", history.begin());
+    await history.loadOlder();
+    await history.loadOlder();
+    history.releaseOlderPages();
+    expect(state.sessionTranscript("s")?.items).toMatchObject([{ text: "tail" }]);
+    state.setTranscriptFor("s", applySessionUpdates(state.transcript, [
+      { sessionUpdate: "agent_message_chunk", messageId: "reply", content: { type: "text", text: "live" } },
+    ]));
+    expect(await history.loadOlder()).toBe(true);
+    expect(await history.loadOlder()).toBe(true);
+    expect(state.transcript.items).toMatchObject([{ text: "first" }, { text: "middle" }, { text: "tail" }, { text: "live" }]);
+    const changed = state.transcript.items.map((row, i) => i === 1 ? { ...row } : row);
+    state.setTranscriptFor("s", { items: changed });
+    history.releaseOlderPages();
+    expect(state.transcript.items).toEqual(changed.slice(1));
+    expect(await history.loadOlder()).toBe(true);
+    expect(state.transcript.items).toEqual(changed);
+  });
+
+  it("pages out a persisted tail only after a new turn and restores it without replaying later appends", async () => {
+    const sessionHistory = vi.fn(async (_id: string, _full?: boolean, cursor?: string) => ({
+      endCursor: cursor ? undefined : "420",
+      updates: [{ sessionUpdate: "user_message_chunk", messageId: "before", content: { type: "text", text: "old" } }],
+      deferredToolCallIds: [],
+    }));
+    const client = { sessionHistory } as unknown as AcpClient;
+    const state = createActiveSessionState();
+    state.setSessionId("s");
+    state.initializeSessionTranscript("s");
+    const history = createSessionHistory({
+      client: () => client, state, workspace: () => "/project", ensureRuntime: vi.fn(),
+      runtimeReady: () => true, scheduleScrollToLatest: vi.fn(), recoverUnavailableSession: vi.fn(), reportError: vi.fn(),
+    });
+    await history.hydrate(client, "s", "/project", history.begin());
+    history.releaseOlderPages();
+    expect(state.transcript.items).toHaveLength(1);
+    state.setTranscriptFor("s", applySessionUpdates(state.transcript, Array.from({ length: 64 }, (_, n) => ({
+      sessionUpdate: n ? "agent_message_chunk" as const : "user_message_chunk" as const,
+      messageId: "live-" + n, content: { type: "text" as const, text: String(n) },
+    }))));
+    const before = state.transcript.items;
+    history.releaseOlderPages();
+    expect(state.transcript.items).toEqual(before.slice(1));
+    expect(await history.loadOlder()).toBe(true);
+    expect(sessionHistory).toHaveBeenLastCalledWith("s", false, "420");
+    expect(state.transcript.items).toEqual(before);
+  });
+
   it("restores incomplete history without reviving a retired hydration request", async () => {
     let finish!: (value: unknown) => void;
     const client = { sessionHistory: () => new Promise((resolve) => { finish = resolve; }) } as unknown as AcpClient;

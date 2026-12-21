@@ -153,7 +153,7 @@ export function createSessionRuntimeStatus(options: SessionRuntimeStatusOptions)
         modelUsageRefreshing = next;
         // Release the automatic quota busy flag before the nudge takes its
         // own quota generation. Do not await CLI work on the activation path.
-        if (startupClaudeNudge) void refreshClaudeLimits(sessionId, true);
+        if (startupClaudeNudge && quotaRecovery.visible) void refreshClaudeLimits(sessionId, true);
       }
     }
   }
@@ -528,6 +528,7 @@ export function createSessionRuntimeStatus(options: SessionRuntimeStatusOptions)
     get claudeLimitsRefreshing() { return claudeLimitsRefreshing; },
     get claudeLimitsFailed() { return claudeLimitsFailed; },
     handleSessionState,
+    setVisible: quotaRecovery.setVisible,
     refreshStatus,
     refreshDcpStats,
     refreshSessionUsage,

@@ -40,6 +40,7 @@
     onChooseWorkspaceInNewWindow,
     onOpenProjectSettings,
     variant = "sidebar",
+    hideTrigger = false,
   }: {
     workspace: string;
     recentProjects: string[];
@@ -58,6 +59,8 @@
     /** Opens the current project's name/color/logo settings. */
     onOpenProjectSettings?: () => void;
     variant?: "sidebar" | "titlebar";
+    /** Multi-project windows open the menu only from the project rail. */
+    hideTrigger?: boolean;
   } = $props();
 
   let root = $state<HTMLDivElement | null>(null);
@@ -148,8 +151,28 @@
     });
   }
 
-  export function close(): void {
+  let externalTrigger: HTMLElement | undefined;
+  let anchor = $state.raw<{ left: number; top: number }>();
+  /** Opens from an external control (the project rail); a repeat click closes. */
+  export function openFrom(invoker: HTMLElement): void {
+    if (open && externalTrigger === invoker) return close(true);
+    externalTrigger = invoker;
+    const rect = invoker.getBoundingClientRect();
+    anchor = hideTrigger ? { left: rect.right + 4, top: rect.top } : undefined;
+    if (!open) toggle();
+  }
+
+  // The click that opened the menu from an external trigger bubbles to the
+  // window afterwards; it must not count as an outside click.
+  function outside(target: EventTarget | null): boolean {
+    return open && !!root && target instanceof Node && !root.contains(target) && !externalTrigger?.contains(target);
+  }
+
+  export function close(restore = false): void {
     open = false;
+    if (restore) (externalTrigger?.isConnected ? externalTrigger : trigger)?.focus();
+    externalTrigger = undefined;
+    anchor = undefined;
   }
 
   function selectProject(project: string): void {
@@ -186,20 +209,17 @@
   }
 
   function handleWindowClick(event: MouseEvent): void {
-    if (!open || !root || !(event.target instanceof Node) || root.contains(event.target)) return;
-    close();
+    if (outside(event.target)) close();
   }
 
   function handleWindowFocusin(event: FocusEvent): void {
-    if (!open || !root || !(event.target instanceof Node) || root.contains(event.target)) return;
-    close();
+    if (outside(event.target)) close();
   }
 
   function handleWindowKeydown(event: KeyboardEvent): void {
     if (!open || event.key !== "Escape") return;
     event.preventDefault();
-    close();
-    trigger?.focus();
+    close(true);
   }
 
   function handleTriggerKeydown(event: KeyboardEvent): void {
@@ -235,8 +255,7 @@
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      close();
-      trigger?.focus();
+      close(true);
       return;
     }
     if (event.key === "Tab") {
@@ -291,11 +310,12 @@
 
 <div
   class={variant === "titlebar"
-    ? "relative flex h-full shrink-0 items-center pr-1.5"
+    ? ["relative flex h-full shrink-0 items-center", !hideTrigger && "pr-1.5"]
     : "border-b border-sidebar-border bg-chrome/70"}
   bind:this={root}
 >
   {#if variant === "titlebar"}
+    {#if !hideTrigger}
     <button
       bind:this={trigger}
       class="project-titlebar-badge grid h-6 w-6 select-none place-items-center rounded-sm border border-border font-mono text-xs font-semibold hover:brightness-110 focus-visible:outline-2 focus-visible:outline-ring"
@@ -313,6 +333,7 @@
       oncontextmenu={handleBadgeContextmenu}
       onkeydown={handleTriggerKeydown}
     >{#if projectIcons.get(workspace)}<img class="h-full w-full rounded-[inherit] object-cover" src={projectIcons.get(workspace)} alt="" draggable="false" />{:else}{projectAbbreviation(workspace)}{/if}</button>
+    {/if}
   {:else}
     <button
       bind:this={trigger}
@@ -345,9 +366,11 @@
       class={[
         "grid grid-rows-[auto_minmax(0,1fr)_auto] overflow-y-auto bg-sidebar",
         variant === "titlebar"
-          ? "absolute left-0 top-full z-50 mt-1 w-80 max-w-[calc(100vw-16px)] overflow-hidden rounded-md border border-sidebar-border shadow-xl"
+          ? [anchor ? "fixed z-[100]" : "absolute left-0 top-full z-50 mt-1", "w-80 max-w-[calc(100vw-16px)] overflow-hidden rounded-md border border-sidebar-border shadow-xl"]
           : "border-t border-sidebar-border",
       ]}
+      style:left={anchor ? `${anchor.left}px` : undefined}
+      style:top={anchor ? `${anchor.top}px` : undefined}
       style:max-height={`${menuAvailableHeight}px`}
       role="menu"
       tabindex="-1"

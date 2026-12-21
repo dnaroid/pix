@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { SvelteMap } from "svelte/reactivity";
 import { confirmDesktopDeletion } from "../lib/confirm-deletion";
 import { withSymlinkConfirmation } from "../lib/symlink-confirmation";
 import { isWorkspaceProjectFilePath, type ProjectFilePreview, type ProjectFileSaveGuard } from "../lib/project-files";
@@ -41,9 +42,10 @@ export function createProjectDocumentsStore(options: ProjectDocumentsStoreOption
   let wikiPath = $state<string | null>("wiki");
   let generation = 0;
   let workspaceGeneration = 0;
-  const writes = new Map<string, Promise<ProjectFilePreview | undefined>>();
+  const writes = new SvelteMap<string, Promise<ProjectFilePreview | undefined>>();
+  let suspended = false;
   let removing = $state<string | null>(null);
-  let fileMutationReservations = 0;
+  let fileMutationReservations = $state(0);
   const judge = createKnowledgeJudgeGate();
   let automatic!: ReturnType<typeof createWikiAutoCheckScheduler>;
   const reportBackground = (error: unknown, workspace = options.workspace()) =>
@@ -52,7 +54,7 @@ export function createProjectDocumentsStore(options: ProjectDocumentsStoreOption
     workspace: options.workspace,
     generation: () => workspaceGeneration,
     pause: () => automatic?.reset(),
-    resume: () => { if (options.knowledgeBackgroundReady) automatic?.start(); },
+    resume: () => { if (!suspended && options.knowledgeBackgroundReady) automatic?.start(); },
     reportError: reportBackground,
   });
   const knowledgeQueue = createProjectKnowledgeQueue({
@@ -125,7 +127,7 @@ export function createProjectDocumentsStore(options: ProjectDocumentsStoreOption
 
   async function load(projectPath: string): Promise<void> {
     const requestGeneration = ++generation;
-    if (options.knowledgeBackgroundReady && options.workspace() === projectPath) automatic.start();
+    if (!suspended && options.knowledgeBackgroundReady && options.workspace() === projectPath) automatic.start();
     try {
       const next = await invoke<ProjectDocumentsSnapshot>("list_project_documents", {
         workspace: projectPath,
@@ -316,6 +318,16 @@ export function createProjectDocumentsStore(options: ProjectDocumentsStoreOption
   }
 
   return {
+    get busy() {
+      return !!(writes.size || removing || fileMutationReservations || autoSettings.saving)
+        || knowledgeQueue.jobs.some(job => job.state === "running" || job.state === "queued");
+    },
+    setSuspended(value: boolean) {
+      if (suspended === value) return;
+      suspended = value;
+      if (value) automatic.reset();
+      else if (options.knowledgeBackgroundReady) automatic.start();
+    },
     async prepareFileMutation(): Promise<() => void> {
       fileMutationReservations++;
       await Promise.allSettled([...writes.values()]);

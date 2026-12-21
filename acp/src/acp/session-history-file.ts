@@ -26,6 +26,8 @@ export interface PersistedHistoryTail {
 	readonly toolResultRefs: ReadonlyMap<string, PersistedToolResultRef>;
 	readonly imageRefs: ReadonlyMap<string, PersistedImageRef>;
 	readonly cursor?: string;
+	/** Exclusive upper bound of a persisted tail, independent of later appends. */
+	readonly endCursor?: string;
 }
 
 interface ParsedTailEntry {
@@ -53,7 +55,7 @@ export async function readPersistedHistoryTail(
 	const size = await stat(sessionPath).then((result) => result.size).catch(() => undefined);
 	if (size === undefined) return undefined;
 	if (size <= 0) return emptyPersistedHistory();
-	return await readPersistedHistoryWindow(sessionPath, size, limit);
+	return { ...await readPersistedHistoryWindow(sessionPath, size, limit), endCursor: String(size) };
 }
 
 /** Read the history page immediately preceding an opaque cursor returned by a previous read. */

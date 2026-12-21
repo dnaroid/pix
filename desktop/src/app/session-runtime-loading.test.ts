@@ -247,3 +247,25 @@ describe("runtime loading ownership", () => {
     expect(state.store.pendingLoadCount).toBe(0);
   });
 });
+
+it("cancels pending prewarm and never continues past an in-flight load after hiding", async () => {
+  vi.useFakeTimers();
+  try {
+    const { store, client, requests, succeed } = setup();
+    const warm = () => store.schedulePrewarm(client, "/workspace", ["b", "c"]);
+    warm();
+    store.setVisible(false);
+    warm();
+    await vi.runAllTimersAsync();
+    expect(requests).toHaveLength(0);
+    store.setVisible(true);
+    warm();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests).toHaveLength(1);
+    store.setVisible(false);
+    succeed(0);
+    await vi.runAllTimersAsync();
+    expect(requests).toHaveLength(1);
+    expect(store.isReady("b")).toBe(true);
+  } finally { vi.useRealTimers(); }
+});

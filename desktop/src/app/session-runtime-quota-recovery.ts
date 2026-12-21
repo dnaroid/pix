@@ -3,6 +3,7 @@ const STARTUP_RETRY_DELAYS_MS = [5_000, 15_000, 30_000] as const;
 
 /** Owns quota retry timers and the finite per-runtime startup recovery budget. */
 export function createRuntimeQuotaRecovery(refreshQuota: (sessionId: string) => void) {
+  let visible = true;
   const credentialTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const startupTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let startupOwners = new WeakMap<object, { attempts: number; settled: boolean }>();
@@ -38,7 +39,7 @@ export function createRuntimeQuotaRecovery(refreshQuota: (sessionId: string) => 
 
   function scheduleStartupQuotaRetry(sessionId: string, owner: object, canRetry: () => boolean): void {
     const state = startupState(owner);
-    if (state.settled || startupTimers.has(sessionId)) return;
+    if (!visible || state.settled || startupTimers.has(sessionId)) return;
     const delay = STARTUP_RETRY_DELAYS_MS[state.attempts];
     if (delay === undefined) return;
     state.attempts += 1;
@@ -51,7 +52,7 @@ export function createRuntimeQuotaRecovery(refreshQuota: (sessionId: string) => 
   // Missing-credential retries only read local auth until Claude refreshes it;
   // they never launch a CLI. Unlike failed I/O recovery, this cadence can persist.
   function scheduleModelUsageCredentialRetry(sessionId: string): void {
-    if (credentialTimers.has(sessionId)) return;
+    if (!visible || credentialTimers.has(sessionId)) return;
     credentialTimers.set(sessionId, setTimeout(() => {
       credentialTimers.delete(sessionId);
       refreshQuota(sessionId);
@@ -63,15 +64,24 @@ export function createRuntimeQuotaRecovery(refreshQuota: (sessionId: string) => 
     clearStartupQuotaRetry(sessionId);
   }
 
-  function reset(): void {
+  function cancelTimers(): void {
     for (const timer of credentialTimers.values()) clearTimeout(timer);
     for (const timer of startupTimers.values()) clearTimeout(timer);
     credentialTimers.clear();
     startupTimers.clear();
+  }
+
+  function reset(): void {
+    cancelTimers();
     startupOwners = new WeakMap();
   }
 
   return {
+    setVisible(value: boolean) {
+      visible = value;
+      if (!visible) cancelTimers();
+    },
+    get visible() { return visible; },
     clearStartupQuotaRetry, clearModelUsageCredentialRetry, settleStartupQuotaRetry,
     scheduleStartupQuotaRetry, scheduleModelUsageCredentialRetry, forget, reset,
   };

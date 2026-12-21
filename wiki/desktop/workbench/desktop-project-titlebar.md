@@ -154,7 +154,8 @@ without blocking desktop interactions.
   initials; the unfocused-window titlebar state dims/desaturates the image.
 - Project settings opens from the `Project settings…` footer item of the
   project switcher menu (titlebar and sidebar variants, shown only with an open
-  workspace) and from right-click on the titlebar project badge; the badge
+  workspace) and from right-click on the titlebar project badge (hidden in the
+  project rail, which offers **Icon and color…** instead); the badge
   contextmenu is consumed so no native/global context menu appears. The Project
   panel header no longer has a settings button.
 - Project settings has a `Logo` section with `Initials` and `Image` modes. In

@@ -51,7 +51,6 @@ export interface RegistryHistory {
 export type RegistryBatchItem = import("../../../acp/src/acp/registry-batch-contract").BatchItem;
 
 export interface RegistrySnapshot {
-  migration?: string;
   generation?: string;
   linksEnabled?: boolean;
   batch?: { id: string; error?: string }[];
@@ -101,7 +100,6 @@ export type RegistryDiffState =
   | { readonly phase: "error"; readonly target: RegistryDiffTarget; readonly error: string };
 
 export type RegistryActionRequest =
-  | { action: "migration-preview"; projects: string[] }
   | { action: "batch"; generation: string; items: RegistryBatchItem[] }
   | { action: "snapshot" }
   | { action: "history"; type: "skill" | "agent"; name: string; revision?: string; generation?: string }
@@ -444,7 +442,6 @@ export function parseRegistrySnapshot(value: unknown): RegistrySnapshot | undefi
   if (value.error !== undefined && typeof value.error !== "string") return undefined;
 
   if (value.history !== undefined && !validHistory(value.history)) return undefined;
-  if (value.migration !== undefined && typeof value.migration !== "string") return undefined;
   if (value.batch !== undefined && (!Array.isArray(value.batch) || !value.batch.every(r => isRecord(r)
     && typeof r.id === "string" && (r.error === undefined || typeof r.error === "string")))) return undefined;
   const items: RegistryItem[] = [];
@@ -458,7 +455,6 @@ export function parseRegistrySnapshot(value: unknown): RegistrySnapshot | undefi
     configured: value.configured,
     ...(typeof value.generation === "string" ? { generation: value.generation } : {}),
     ...(typeof value.linksEnabled === "boolean" ? { linksEnabled: value.linksEnabled } : {}),
-    ...(typeof value.migration === "string" ? { migration: value.migration } : {}),
     ...(Array.isArray(value.batch) ? { batch: value.batch } : {}),
     ...(value.history ? { history: value.history } : {}),
     ...(typeof value.librarySync === "string" ? { librarySync: value.librarySync } : {}),

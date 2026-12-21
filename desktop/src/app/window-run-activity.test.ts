@@ -30,10 +30,10 @@ describe("window run activity synchronization", () => {
     sync.update(true);
     sync.update(false);
     sync.update(true);
-    sync.update(true, false);
-    expect(write.mock.calls).toEqual([[true, true]]);
+    sync.update(true, false, true);
+    expect(write.mock.calls).toEqual([[true, true, false]]);
     resolve();
-    await vi.waitFor(() => expect(write.mock.calls).toEqual([[true, true], [true, false]]));
+    await vi.waitFor(() => expect(write.mock.calls).toEqual([[true, true, false], [true, false, true]]));
   });
   it("does not send retained writes or report late errors after disposal", async () => {
     let reject!: (error: Error) => void;

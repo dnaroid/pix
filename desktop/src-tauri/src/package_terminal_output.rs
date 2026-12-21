@@ -32,6 +32,9 @@ const PENDING_CHUNKS: usize = 64;
 pub(crate) struct OutputHistory {
     bytes: VecDeque<u8>,
     capacity: usize,
+    position: u64,
+    // None keeps compatibility with views that do not manage subscriptions.
+    subscribers: Option<std::collections::HashSet<String>>,
 }
 
 impl OutputHistory {
@@ -39,10 +42,35 @@ impl OutputHistory {
         Self {
             bytes: VecDeque::new(),
             capacity,
+            position: 0,
+            subscribers: None,
         }
     }
 
+    pub(crate) fn position(&self) -> u64 {
+        self.position
+    }
+
+    pub(crate) fn subscribe(&mut self, subscriber: Option<&str>) {
+        if let Some(id) = subscriber {
+            self.subscribers
+                .get_or_insert_with(Default::default)
+                .insert(id.to_owned());
+        }
+    }
+
+    pub(crate) fn unsubscribe(&mut self, id: &str) {
+        if let Some(subscribers) = &mut self.subscribers {
+            subscribers.remove(id);
+        }
+    }
+
+    pub(crate) fn has_consumer(&self) -> bool {
+        self.subscribers.as_ref().is_none_or(|ids| !ids.is_empty())
+    }
+
     pub(crate) fn push(&mut self, data: &[u8]) {
+        self.position += data.len() as u64;
         if data.len() >= self.capacity {
             self.bytes.clear();
             self.bytes.extend(&data[data.len() - self.capacity..]);
@@ -186,6 +214,25 @@ fn batch_output<F: FnMut(&[u8])>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn last_detach_mutes_delivery_without_pausing_history() {
+        let mut history = OutputHistory::new(4);
+        assert!(history.has_consumer());
+        history.subscribe(Some("sidebar"));
+        history.subscribe(Some("workbench"));
+        history.push(b"abc");
+        history.unsubscribe("sidebar");
+        assert!(history.has_consumer());
+        history.unsubscribe("workbench");
+        assert!(!history.has_consumer());
+        history.push(b"defghi");
+        history.subscribe(Some("replacement"));
+        history.unsubscribe("sidebar");
+        assert!(history.has_consumer());
+        assert_eq!(history.position(), 9);
+        assert_eq!(history.to_vec(), b"fghi");
+    }
 
     #[test]
     fn history_keeps_the_newest_bytes_within_capacity() {

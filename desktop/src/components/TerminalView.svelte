@@ -1,6 +1,7 @@
 <script lang="ts">
   import "@xterm/xterm/css/xterm.css";
   import "./terminal-font.css";
+  import { attachScreen } from "./terminal-screen";
   import { onMount, untrack } from "svelte";
   import type { FitAddon } from "@xterm/addon-fit";
   import type { ILink, Terminal } from "@xterm/xterm";
@@ -18,6 +19,7 @@
   const TERMINAL_SCROLLBACK_LINES = 5_000;
 
   let {
+    screen,
     initialContent = "",
     content,
     running,
@@ -28,6 +30,7 @@
     onResize = () => {},
     resolveLinks,
   }: {
+    screen?: { owner: object; workspace: string; id: string };
     initialContent?: string;
     /**
      * Optional controlled output mode. When provided, appended content is
@@ -128,35 +131,45 @@
       import("@xterm/addon-fit"),
     ]);
     if (!lifetime.isActive() || !container?.isConnected) return undefined;
-    const next = new TerminalConstructor({
-      allowTransparency: false,
-      convertEol,
-      cursorBlink: true,
-      cursorInactiveStyle: "outline",
-      cursorStyle: "block",
-      disableStdin: !running,
-      // Keep Geist for normal text; the bundled mono Nerd face fills missing icon glyphs.
-      fontFamily: '"Geist Mono", "Pix Terminal Nerd Glyphs", ui-monospace, monospace',
-      fontWeight: 400,
-      fontWeightBold: 500,
-      fontSize: 10,
-      lineHeight: 1.25,
-      // A terminal emulator must render the application's chosen ANSI/RGB colors
-      // verbatim. Raising this causes xterm to rewrite low-contrast colors.
-      minimumContrastRatio: 1,
-      scrollback: TERMINAL_SCROLLBACK_LINES,
-      theme: terminalTheme(container),
-    });
-    const fit = new FitAddonConstructor();
-    next.loadAddon(fit);
-    next.open(container);
+    const host = container;
+    function create() {
+      const next = new TerminalConstructor({
+        allowTransparency: false,
+        convertEol,
+        cursorBlink: true,
+        cursorInactiveStyle: "outline",
+        cursorStyle: "block",
+        disableStdin: !running,
+        // Keep Geist for normal text; the bundled mono Nerd face fills missing icon glyphs.
+        fontFamily: '"Geist Mono", "Pix Terminal Nerd Glyphs", ui-monospace, monospace',
+        fontWeight: 400,
+        fontWeightBold: 500,
+        fontSize: 10,
+        lineHeight: 1.25,
+        // A terminal emulator must render the application's chosen ANSI/RGB colors
+        // verbatim. Raising this causes xterm to rewrite low-contrast colors.
+        minimumContrastRatio: 1,
+        scrollback: TERMINAL_SCROLLBACK_LINES,
+        theme: terminalTheme(host),
+      });
+      const fit = new FitAddonConstructor();
+      next.loadAddon(fit);
+      next.open(host);
+      return { terminal: next, fit };
+    }
+    const lease = screen && attachScreen(screen.owner, screen.workspace, screen.id, create);
+    const { terminal: next, fit } = lease ?? create();
+    if (lease && next.element?.parentElement !== host && next.element) {
+      host.append(next.element);
+      next.refresh(0, next.rows - 1);
+    }
     // Snapshot the replay at attach time. Live chunks after this point reach write() and are also
     // appended to the owner's output (and thus to initialContent); the gate writes them after the
     // snapshot instead of letting the first-frame replay include them a second time.
     const initialSnapshot = content === undefined ? untrack(() => initialContent) : "";
     const gate = createTerminalInitialWriteGate((data) => next.write(data));
     terminal = next;
-    initialWrite = gate;
+    initialWrite = lease ? undefined : gate;
     fitAddon = fit;
 
     // xterm's DOM renderer caches glyph widths; remeasure after the font arrives.
@@ -232,9 +245,12 @@
 
     lifetime.scheduleInitial(() => {
       fitTerminal();
-      gate.open(initialSnapshot);
-      next.scrollToBottom();
-      if (running && focusWhenRunning) next.focus();
+      if (!lease) {
+        gate.open(initialSnapshot);
+        next.scrollToBottom();
+      }
+      // Loading a restored PTY can finish after the user has focused another pane.
+      if (running && focusWhenRunning && document.activeElement === document.body && container?.getClientRects().length) next.focus();
       scheduleTerminalChromeSync();
     });
 
@@ -249,7 +265,8 @@
       scrollDisposable.dispose();
       writeDisposable.dispose();
       linkDisposable?.dispose();
-      next.dispose();
+      if (lease) lease.detach();
+      else next.dispose();
       terminal = undefined;
       initialWrite = undefined;
       fitAddon = undefined;

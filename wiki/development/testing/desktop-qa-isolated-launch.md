@@ -131,6 +131,31 @@ launcher supplies private HOME, PI_CODING_AGENT_DIR, PI_CONFIG_DIR and XDG paths
 and does not forward ambient runtime, watcher, provider-home or credential
 overrides. Normal launches and legacy QA without a profile keep their behavior.
 
+The additional opt-ins are `PI_UI_QA_MULTI_PROJECT=1` (seeds initial Recent projects only) and
+`PI_UI_QA_WINDOW_RESTORE=1` (native window-membership restore, see
+`wiki/desktop/workbench/desktop-window-state.md`) in the `qa:desktop launch`
+environment. In unified runner flows they must be set in
+`target.application.launch.env`, so the launcher's inherited environment contains
+them. The launcher forwards each only when the inherited value is exactly `1`;
+any other value is dropped. The native shell applies it only inside a validated QA
+profile.
+
+For a temporary profile, the native shell injects `window.__PIX_QA_MULTI_PROJECT__`
+as an array of the preexisting real directories `qa-project-02` through
+`qa-project-15` found directly under the temporary profile directory
+(`desktop/src-tauri/src/qa_profile.rs`). Missing entries and symlinks are skipped;
+the shell does not create these directories. The frontend
+(`desktop/src/main.ts`) writes those paths to the `pix.desktop.recentProjects`
+localStorage key only when that key is absent and the array is non-empty. They
+are initial Recent projects only: no project is opened or switched, and no switch
+is simulated.
+
+Permanent profiles receive an empty array, so the persistent QA profile's recent
+list is never seeded. The flag only seeds Recent projects; it does not select a project mode, because
+the project rail is always available. Ordinary Desktop launches and profile-less
+QA ignore the flag. This documents the opt-in
+and fixtures only; it is not evidence that the U1 multi-project scenario passes.
+
 The native application uses a UUID-derived runtime application identifier.
 Temporary profiles use nonpersistent/incognito WebViews for every created window.
 Permanent profiles require explicit `PI_UI_QA_PERSISTENT_WEBVIEW=1` matching the

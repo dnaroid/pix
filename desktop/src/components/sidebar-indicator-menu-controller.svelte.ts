@@ -2,12 +2,14 @@ import { tick } from "svelte";
 import { isTypeaheadKey, menuFocusIndex, menuTypeaheadFocusIndex, type MenuNavigationItem } from "../lib/keyboard-navigation";
 import type { SidebarIndicatorTab } from "../lib/sidebar-indicator-types";
 
-export function createSidebarIndicatorMenuController(options: {
+export const createSidebarIndicatorMenuController = createSidebarMenuController<SidebarIndicatorTab>;
+
+export function createSidebarMenuController<T extends string>(options: {
   bounds?: () => { top: number; bottom: number } | undefined;
-  items: (tab: SidebarIndicatorTab, query: string) => readonly MenuNavigationItem[];
+  items: (tab: T, query: string) => readonly MenuNavigationItem[];
 }) {
   const state = $state({
-    tab: null as SidebarIndicatorTab | null,
+    tab: null as T | null,
     position: null as { left: number; top: number } | null,
     element: null as HTMLDivElement | null,
     filter: "",
@@ -40,7 +42,7 @@ export function createSidebarIndicatorMenuController(options: {
     return [...(state.element?.querySelectorAll<HTMLButtonElement>("[role='menuitem']") ?? [])];
   }
 
-  function open(event: MouseEvent, tab: SidebarIndicatorTab): void {
+  function open(event: MouseEvent, tab: T): void {
     event.preventDefault();
     event.stopPropagation();
     close();

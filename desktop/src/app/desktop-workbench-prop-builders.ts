@@ -4,8 +4,9 @@ import { createWikiFindingTask } from "./wiki-finding-task";
 import type { WikiFileDates, WikiFileDatesRequest } from "../lib/wiki-file-dates";
 import type { ComponentProps } from "svelte";
 import type { AcpClient } from "../lib/acp-client";
-import DesktopWorkbenchSurface from "../components/DesktopWorkbenchSurface.svelte";
+import type DesktopWorkbenchSurface from "../components/DesktopWorkbenchSurface.svelte";
 import { isWorkspaceProjectFilePath } from "../lib/project-files";
+import type { createProjectPreviewEditor } from "./project-preview-editor";
 import { composerActivity } from "../lib/composer-activity";
 import type { SubagentSessionLink } from "../lib/session-subagent-link";
 import { sessionSubagentRunName } from "../lib/session-subagents";
@@ -119,6 +120,7 @@ export type WorkbenchEditorBuilderOptions = {
   terminalOpen: () => boolean;
   externalEditorLabel: () => string;
   preview: ReturnType<typeof createPreviewStore>;
+  previewEditor: ReturnType<typeof createProjectPreviewEditor>;
   projectDocuments: ReturnType<typeof createProjectDocumentsStore>;
   projectWorkspace: ReturnType<typeof createProjectWorkspaceStore>;
   git: ReturnType<typeof createGitWorkspaceStore>;
@@ -371,9 +373,6 @@ export function buildWorkbenchEditorProps(
   const documentGeneration = options.projectDocuments.generation;
   const userConfigKind = activePreview?.kind === "file" ? activePreview.userConfigKind : undefined;
   const virtualContents = activePreview?.kind === "file" && Boolean(activePreview.file.virtualWikiDirectory);
-  const saveProjectFile = userConfigKind
-    ? (path: string, content: string) => options.preview.saveUserConfig(userConfigKind, path, content)
-    : options.projectDocuments.save;
   const gitDiffPreview = options.git.diffPreview;
   const lspInstaller = options.lspOnboarding.installer;
 
@@ -394,9 +393,7 @@ export function buildWorkbenchEditorProps(
       onAutoplayConsumed: () => options.preview.consumeAutoplay(activePreview.id),
       canGoBack: options.preview.canGoBack,
       canGoForward: options.preview.canGoForward,
-      editable: activePreview.kind === "file"
-        && !virtualContents
-        && (userConfigKind !== undefined || isWorkspaceProjectFilePath(activePreview.file.path)),
+      editorController: options.previewEditor,
       externalEditorLabel: activePreview.kind === "file" && !virtualContents && isWorkspaceProjectFilePath(activePreview.file.path)
         ? options.externalEditorLabel()
         : undefined,
@@ -410,8 +407,6 @@ export function buildWorkbenchEditorProps(
       onResolveProjectMedia: options.preview.resolveProjectMedia,
       onOpenLocalFile: (path) => options.preview.openLocalFile(path, "push"),
       onResolveLocalMedia: options.preview.resolveLocalMedia,
-      onSaveProjectFile: virtualContents ? undefined : saveProjectFile,
-      onCheckKnowledge: userConfigKind || virtualContents ? undefined : options.projectDocuments.checkKnowledge,
       onOpenKnowledgeCitation: (citation, language) => options.preview.openKnowledgeCitation(citation, "push", language),
       onResolveKnowledge: !userConfigKind && !virtualContents && options.knowledgeResolution
         && options.statusReady() && options.clientAvailable() && !options.operationRunning()
@@ -422,9 +417,6 @@ export function buildWorkbenchEditorProps(
         }
         : undefined,
       knowledgeResolving: options.knowledgeResolution?.starting ?? false,
-      knowledgeJobs: userConfigKind || virtualContents ? [] : options.projectDocuments.knowledgeJobs,
-      onEnqueueKnowledgeCheck: userConfigKind || virtualContents ? undefined : options.projectDocuments.enqueueKnowledgeCheck,
-      onCancelKnowledgeCheck: userConfigKind || virtualContents ? undefined : options.projectDocuments.cancelKnowledgeCheck,
       knowledgeCheckEnabled: activePreview.kind === "file" && !userConfigKind && !virtualContents
         && Boolean(options.projectDocuments.wikiPath && activePreview.file.path.startsWith(`${options.projectDocuments.wikiPath}/`)),
       onOpenExternalEditor: activePreview.kind === "file" && !virtualContents && isWorkspaceProjectFilePath(activePreview.file.path)
@@ -445,7 +437,6 @@ export function buildWorkbenchEditorProps(
         }
         : undefined,
       onScrollPositionChange: options.preview.rememberScroll,
-      onDirtyChange: options.preview.setDirty,
       onClose: options.preview.close,
     } : null,
     previewVisible: options.activeWorkbenchTabId() === "preview",

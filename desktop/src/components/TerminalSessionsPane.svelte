@@ -17,6 +17,7 @@
 
   let {
     workspace,
+    screenOwner,
     terminals,
     activeTerminalId,
     activeTerminal,
@@ -39,6 +40,7 @@
     collapseWhenEmpty = false,
   }: {
     workspace: string;
+    screenOwner?: object;
     terminals: readonly PackageTerminalView[];
     activeTerminalId: string | null;
     activeTerminal: PackageTerminalView | undefined;
@@ -163,6 +165,7 @@
         {@const terminalId = activeTerminal.id}
         <TerminalView
           bind:this={terminalView}
+          screen={screenOwner ? { owner: screenOwner, workspace, id: terminalId } : undefined}
           initialContent={activeTerminal.output}
           running={activeTerminal.status === "running"}
           ariaLabel={`${terminalLabel(activeTerminal)} terminal`}

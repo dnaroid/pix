@@ -1,4 +1,5 @@
 import { tick } from "svelte";
+import type { TranscriptPositions } from "./project-view-memory";
 
 const BOTTOM_THRESHOLD_PX = 24;
 
@@ -39,7 +40,7 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
   let activatedSessionId: string | null | undefined;
   let scrollRevision = 0;
   let latestPendingRevision: number | undefined;
-  const sessionPositions = new Map<string | null, { followsLatest: boolean; scrollTop: number }>();
+  let sessionPositions: TranscriptPositions = new Map();
   let lastScroll = snapshotScroll();
 
   function snapshotScroll() {
@@ -88,6 +89,8 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
     if (!nextVisible) {
       const pane = options.pane();
       if (!restorePending && pane?.clientHeight) savedScrollTop = pane.scrollTop;
+      lastScroll = undefined;
+      clearHighlight();
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
     }
@@ -98,8 +101,8 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
 
   // Session tabs share one pane. Save the outgoing reader state before DOM
   // replacement, never overwriting it with hidden or not-yet-restored geometry.
-  function activateSession(sessionId: string | null): void {
-    if (activatedSessionId === sessionId) return;
+  function activateSession(sessionId: string | null, positions = sessionPositions): void {
+    if (activatedSessionId === sessionId && positions === sessionPositions) return;
     if (activatedSessionId !== undefined) {
       const pane = options.pane();
       sessionPositions.set(activatedSessionId, {
@@ -107,6 +110,9 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
         scrollTop: visible && !restorePending && pane?.clientHeight ? pane.scrollTop : savedScrollTop,
       });
     }
+    clearHighlight();
+    lastScroll = undefined;
+    sessionPositions = positions;
     activatedSessionId = sessionId;
     pruneClosedSessionPositions(sessionId);
     scrollRevision += 1;
@@ -222,6 +228,7 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
    * Resolves false when the pane, session or group changed or is missing.
    */
   async function revealActivityEntry(groupId: string, entryId: string): Promise<boolean> {
+    const revision = scrollRevision;
     const pane = options.pane();
     const sessionId = options.activeSessionId();
     const group = pane?.querySelector<HTMLElement>(`[data-transcript-entry-id="${CSS.escape(groupId)}"]`);
@@ -236,7 +243,7 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
       });
       await tick();
     }
-    if (pane !== options.pane() || sessionId !== options.activeSessionId() || !group.isConnected) return false;
+    if (revision !== scrollRevision || pane !== options.pane() || sessionId !== options.activeSessionId() || !group.isConnected) return false;
     const entry = group.querySelector<HTMLElement>(`[data-activity-entry-id="${CSS.escape(entryId)}"]`);
     const target = entry ?? group;
     scrollElementIntoView(target);

@@ -19,7 +19,7 @@ function setup() {
     activeSessionId: () => null,
     activeSessionRuntimeReady: () => false,
     refreshRuntimeStatus: vi.fn(),
-    disposeGitCi: vi.fn(),
+    disposeProject: vi.fn(),
     restoreProjects: vi.fn(),
     refreshProjectColors: vi.fn(),
     workspace: () => "",
@@ -33,9 +33,6 @@ function setup() {
     connect: () => connect.promise,
     disposeConnection: vi.fn(() => { events.push("dispose"); return disposed.promise; }),
     resetAfterDisconnect: vi.fn(() => { events.push("reset"); }),
-    disposeSessionUpdates: vi.fn(),
-    disposeTranscriptScroll: vi.fn(),
-    cancelAllPendingElicitations: vi.fn(),
     reportError: vi.fn(),
   };
   return { lifecycle: createDesktopLifecycle(options), options, connect, disposed, events };
@@ -68,10 +65,10 @@ describe("desktop lifecycle teardown", () => {
 
   it("still disposes the connection when an earlier disposer throws", () => {
     const { lifecycle, options } = setup();
-    options.disposeSessionUpdates.mockImplementation(() => { throw new Error("updates failed"); });
+    options.disposeProject.mockImplementation(() => { throw new Error("updates failed"); });
     const stop = lifecycle.start();
     expect(() => stop()).not.toThrow();
-    expect(options.disposeGitCi).toHaveBeenCalledTimes(1);
+    expect(options.disposeProject).toHaveBeenCalledTimes(1);
     expect(options.disposeConnection).toHaveBeenCalledTimes(1);
     expect(options.reportError).toHaveBeenCalledWith(expect.objectContaining({ message: "updates failed" }));
   });

@@ -9,12 +9,10 @@ import { launchCommandsFromWorkspaceConfig, workspaceConfigWithLaunchCommands, t
 import { commandHistoryFromWorkspaceConfig, mergeCommandHistory, persistCommandRun } from "../lib/project-command-history";
 import {
   appendTerminalOutput,
-  decodeBase64Bytes,
   PACKAGE_TERMINAL_EXIT_EVENT,
   PACKAGE_TERMINAL_OUTPUT_EVENT,
   pickRuntimeTerminal,
   terminalRunState,
-  terminalSnapshotView,
   type LaunchRuntime,
   type PackageScript,
   type PackageScriptsSnapshot,
@@ -25,6 +23,10 @@ import {
   type PackageTerminalView,
 } from "../lib/package-scripts";
 
+import { TerminalReplay, TerminalSnapshotInbox } from "../lib/terminal-replay";
+import type { TerminalMemory } from "../app/project-view-memory";
+import { forgetScreen } from "./terminal-screen";
+
 interface PackageTerminalSurface {
   write: (data: string) => void;
   focus: () => void;
@@ -32,6 +34,7 @@ interface PackageTerminalSurface {
 }
 
 interface PackageScriptsControllerOptions {
+  readonly selection?: () => TerminalMemory | undefined;
   readonly workspace: () => string;
   readonly terminalView: () => PackageTerminalSurface | null;
   readonly afterWorkspaceSave?: (workspace: string) => void;
@@ -55,10 +58,35 @@ export function createPackageScriptsController(options: PackageScriptsController
   // Compare the path before the owning effect, not the whole upstream props object.
   const workspace = $derived(options.workspace());
   const windowLabel = getCurrentWindow().label;
-  const terminalDecoders = new Map<string, TextDecoder>();
+  let streams = new Map<string, TerminalReplay>();
+  const inboxes = new Set<TerminalSnapshotInbox>();
+  let subscriber = "";
+  let listening: Promise<unknown> | undefined;
+
+  function unsubscribe(id: string) {
+    if (!id) return;
+    void invoke("package_terminal_unsubscribe", { subscriber: id })
+      .catch((cause) => console.warn("Could not release terminal subscription", cause));
+  }
+
+  function beginSnapshot() {
+    const id = subscriber;
+    const inbox = new TerminalSnapshotInbox();
+    inboxes.add(inbox);
+    return {
+      subscriber: id,
+      restore: (item: PackageTerminalSnapshot, target = streams) => inbox.restore(item, target),
+      end() {
+        inboxes.delete(inbox);
+        // Detach may have overtaken the native command while it waited for the PTY lock.
+        if (disposed || id !== subscriber) unsubscribe(id);
+      },
+    };
+  }
   let snapshot = $state<PackageScriptsSnapshot | undefined>();
   let terminals = $state<PackageTerminalView[]>([]);
   let activeTerminalId = $state<string | null>(null);
+  let loadedWorkspace = "";
   let loading = $state(false);
   let error = $state<string | null>(null);
   let startingScript = $state<string | null>(null);
@@ -97,9 +125,14 @@ export function createPackageScriptsController(options: PackageScriptsController
   $effect(() => {
     const requestWorkspace = workspace;
     if (requestWorkspace !== launchWorkspace) {
+      unsubscribe(subscriber);
+      subscriber = requestWorkspace ? crypto.randomUUID() : "";
       launchWorkspace = requestWorkspace;
+      snapshot = undefined;
+      terminals = [];
+      activeTerminalId = null;
       launchCommands = [];
-      terminalDecoders.clear();
+      streams.clear();
       terminalBusy = {};
       busyGraceUntil.clear();
       activitySeq += 1;
@@ -137,6 +170,7 @@ export function createPackageScriptsController(options: PackageScriptsController
     try {
       await invoke("package_terminal_stop", { windowLabel, terminalId });
       await invoke("package_terminal_forget", { windowLabel, terminalId });
+      forgetScreen(terminalId);
     } catch (caught) {
       console.error("Failed to discard an obsolete terminal", terminalId, caught);
     }
@@ -149,28 +183,59 @@ export function createPackageScriptsController(options: PackageScriptsController
       activeTerminalId = null;
       error = null;
       loading = false;
-      terminalDecoders.clear();
+      streams.clear();
       return;
     }
     const savedGeneration = launchGeneration;
     loading = true;
     error = null;
     try {
-      const [nextSnapshot, nextTerminals] = await Promise.all([
-        invoke<PackageScriptsSnapshot>("package_scripts", { workspace: requestWorkspace }),
-        invoke<PackageTerminalSnapshot[]>("package_terminal_list", {
-          windowLabel,
-          workspace: requestWorkspace,
-        }),
-      ]);
+      if (listening) await listening;
       if (disposed || generation !== loadGeneration || options.workspace() !== requestWorkspace) return;
-      snapshot = nextSnapshot;
-      terminals = nextTerminals.map(terminalSnapshotView);
-      terminalDecoders.clear();
+      // Slow package discovery must not hold the PTY replay inbox open.
+      const scripts = Promise.allSettled([invoke<PackageScriptsSnapshot>("package_scripts", { workspace: requestWorkspace })]);
+      const before = new Set(terminals.map(({ id }) => id));
+      const batch = beginSnapshot();
+      try {
+        const listing = await invoke<PackageTerminalSnapshot[]>("package_terminal_list", {
+          windowLabel, workspace: requestWorkspace, subscriber: batch.subscriber,
+        });
+        if (disposed || generation !== loadGeneration || options.workspace() !== requestWorkspace) return;
+        // A start or forget can finish while the list crosses IPC. Its newer
+        // membership and decoder win. Publish only after every replay succeeds.
+        const current = new Map(terminals.map(item => [item.id, item]));
+        const next = new Map<string, TerminalReplay>();
+        const restored = listing.flatMap(item => {
+          if (before.has(item.id) !== current.has(item.id)) return [];
+          return [batch.restore(item, next)];
+        });
+        for (const [id, item] of current) {
+          if (before.has(id)) continue;
+          restored.push(item);
+          const decoder = streams.get(id);
+          if (decoder) next.set(id, decoder);
+        }
+        streams = next;
+        terminals = restored;
+      } finally {
+        batch.end();
+      }
+      if (loadedWorkspace !== requestWorkspace) {
+        loadedWorkspace = requestWorkspace;
+        const selected = options.selection?.()?.selected;
+        activeTerminalId = selected?.workspace === requestWorkspace ? selected.id : null;
+      }
       if (!terminals.some((terminal) => terminal.id === activeTerminalId)) {
         activeTerminalId = lastRunningTerminalId(terminals) ?? terminals.at(-1)?.id ?? null;
       }
       void pollActivity();
+      const [info] = await scripts;
+      if (disposed || generation !== loadGeneration || options.workspace() !== requestWorkspace) return;
+      if (info.status === "rejected") {
+        console.warn("Could not load package scripts", info.reason);
+        error = errorMessage(info.reason);
+      }
+      snapshot = info.status === "fulfilled" ? info.value : undefined;
       try {
         const exists = await invoke<boolean>("project_file_exists", { workspace: requestWorkspace, path: WORKSPACE_CONFIG_PATH });
         const settings = exists ? await invoke<ProjectFilePreview>("read_project_file", { workspace: requestWorkspace, path: WORKSPACE_CONFIG_PATH }) : undefined;
@@ -185,10 +250,8 @@ export function createPackageScriptsController(options: PackageScriptsController
       }
     } catch (caught) {
       if (disposed || generation !== loadGeneration || options.workspace() !== requestWorkspace) return;
+      console.warn("Could not attach project terminals", caught);
       error = errorMessage(caught);
-      snapshot = undefined;
-      terminals = [];
-      activeTerminalId = null;
     } finally {
       if (generation === loadGeneration) loading = false;
     }
@@ -363,6 +426,7 @@ export function createPackageScriptsController(options: PackageScriptsController
     for (const terminal of finished) {
       try {
         await invoke("package_terminal_forget", { windowLabel, terminalId: terminal.id });
+        forgetScreen(terminal.id);
       } catch (caught) {
         console.warn("Failed to forget a finished terminal", terminal.id, caught);
         continue;
@@ -376,7 +440,7 @@ export function createPackageScriptsController(options: PackageScriptsController
     const index = terminals.findIndex((candidate) => candidate.id === terminalId);
     if (index < 0) return;
     terminals = terminals.filter((candidate) => candidate.id !== terminalId);
-    terminalDecoders.delete(terminalId);
+    streams.delete(terminalId);
     busyGraceUntil.delete(terminalId);
     if (activeTerminalId === terminalId) {
       activeTerminalId = terminals[Math.min(index, terminals.length - 1)]?.id ?? terminals.at(-1)?.id ?? null;
@@ -452,22 +516,42 @@ export function createPackageScriptsController(options: PackageScriptsController
     }
   }
 
-  async function startScriptTerminal(workspace: string, script: PackageScript, isCurrent: () => boolean): Promise<void> {
+  async function startTerminal(workspace: string, isCurrent: () => boolean, args: { script: string } | { launchCommandId: string | null }) {
     const size = options.terminalView()?.dimensions() ?? { cols: 80, rows: 24 };
-    const started = await invoke<PackageTerminalSnapshot>("package_terminal_start", {
-      windowLabel,
-      workspace,
-      script: script.name,
-      cols: size.cols,
-      rows: size.rows,
-    });
-    if (!isCurrent()) {
-      await discardStartedTerminal(started.id);
-      return;
+    const memory = options.selection?.();
+    const generation = memory?.generation;
+    const batch = beginSnapshot();
+    if (memory) memory.starting = (memory.starting ?? 0) + 1;
+    try {
+      const command = "script" in args ? "package_terminal_start" : "package_terminal_start_shell";
+      const started = await invoke<PackageTerminalSnapshot>(command, {
+        windowLabel, workspace, ...args, ...size, subscriber: batch.subscriber,
+      });
+      if (!isCurrent()) {
+        // The pane can disappear without retiring this opening. Never send new input
+        // from the detached view; the next view discovers the PTY by listing it.
+        if (disposed && memory && memory.generation === generation && options.workspace() === workspace) {
+          memory.refresh?.();
+        } else {
+          await discardStartedTerminal(started.id);
+        }
+        return;
+      }
+      const associated = "launchCommandId" in args && args.launchCommandId && !started.launchCommandId
+        ? { ...started, launchCommandId: args.launchCommandId }
+        : started;
+      terminals = [...terminals.filter((item) => item.id !== started.id), batch.restore(associated)];
+      return started;
+    } finally {
+      if (memory) memory.starting!--;
+      batch.end();
     }
-    terminals = [...terminals, terminalSnapshotView(started)];
+  }
+
+  async function startScriptTerminal(workspace: string, script: PackageScript, isCurrent: () => boolean): Promise<void> {
+    const started = await startTerminal(workspace, isCurrent, { script: script.name });
+    if (!started || !isCurrent()) return;
     const savingHistory = recordRun(workspace, `package:${script.name}`);
-    terminalDecoders.set(started.id, new TextDecoder());
     activeTerminalId = started.id;
     await tick();
     if (isCurrent() && activeTerminalId === started.id) options.terminalView()?.focus();
@@ -495,23 +579,8 @@ export function createPackageScriptsController(options: PackageScriptsController
 
   /** Unguarded shell start; callers own the startingScript reservation. */
   async function startShell(workspace: string, isCurrent: () => boolean, initialCommand?: string, launchCommandId?: string): Promise<void> {
-    const size = options.terminalView()?.dimensions() ?? { cols: 80, rows: 24 };
-    const started = await invoke<PackageTerminalSnapshot>("package_terminal_start_shell", {
-      windowLabel,
-      workspace,
-      launchCommandId: launchCommandId ?? null,
-      cols: size.cols,
-      rows: size.rows,
-    });
-    if (!isCurrent()) {
-      await discardStartedTerminal(started.id);
-      return;
-    }
-    const associated = launchCommandId && !started.launchCommandId
-      ? { ...started, launchCommandId }
-      : started;
-    terminals = [...terminals, terminalSnapshotView(associated)];
-    terminalDecoders.set(started.id, new TextDecoder());
+    const started = await startTerminal(workspace, isCurrent, { launchCommandId: launchCommandId ?? null });
+    if (!started || !isCurrent()) return;
     activeTerminalId = started.id;
     await tick();
     if (!isCurrent()) return;
@@ -637,9 +706,10 @@ export function createPackageScriptsController(options: PackageScriptsController
         await invoke("package_terminal_stop", { windowLabel, terminalId: terminal.id });
       }
       await invoke("package_terminal_forget", { windowLabel, terminalId: terminal.id });
+      forgetScreen(terminal.id);
       if (!isCurrent()) return;
       terminals = terminals.filter((candidate) => candidate.id !== terminal.id);
-      terminalDecoders.delete(terminal.id);
+      streams.delete(terminal.id);
       busyGraceUntil.delete(terminal.id);
       activeTerminalId = terminals.at(-1)?.id ?? null;
       terminalActionId = null;
@@ -662,6 +732,7 @@ export function createPackageScriptsController(options: PackageScriptsController
         await invoke("package_terminal_stop", { windowLabel, terminalId: terminal.id });
       }
       await invoke("package_terminal_forget", { windowLabel, terminalId: terminal.id });
+      forgetScreen(terminal.id);
       if (!isCurrent()) return;
       removeTerminal(terminal.id);
     } catch (caught) {
@@ -691,13 +762,25 @@ export function createPackageScriptsController(options: PackageScriptsController
   function start(): () => void {
     started = true;
     const unlisteners: Array<() => void> = [];
-    void listen<PackageTerminalOutputEvent>(PACKAGE_TERMINAL_OUTPUT_EVENT, ({ payload }) => {
+    const memory = options.selection?.();
+    const reload = () => { void Promise.resolve(workspaceLoad).then(refresh); };
+    if (memory) memory.refresh = reload;
+    const outputListener = listen<PackageTerminalOutputEvent>(PACKAGE_TERMINAL_OUTPUT_EVENT, ({ payload }) => {
       if (disposed) return;
+      for (const inbox of inboxes) inbox.accept(payload);
       const terminal = terminals.find((candidate) => candidate.id === payload.terminalId);
-      if (!terminal) return;
-      const decoder = terminalDecoders.get(payload.terminalId) ?? new TextDecoder();
-      terminalDecoders.set(payload.terminalId, decoder);
-      const chunk = decoder.decode(decodeBase64Bytes(payload.dataBase64), { stream: true });
+      const decoder = streams.get(payload.terminalId);
+      if (!terminal || !decoder) return;
+      let chunk: string;
+      try {
+        chunk = decoder.append(payload);
+      } catch (cause) {
+        console.warn("Could not reconcile terminal stream", cause);
+        streams.delete(payload.terminalId);
+        error = errorMessage(cause);
+        return;
+      }
+      if (!chunk) return;
       terminals = terminals.map((candidate) => candidate.id === payload.terminalId
         ? { ...candidate, output: appendTerminalOutput(candidate.output, chunk) }
         : candidate);
@@ -707,13 +790,14 @@ export function createPackageScriptsController(options: PackageScriptsController
     }).then((unlisten) => {
       if (disposed) unlisten();
       else unlisteners.push(unlisten);
-    }).catch((caught) => { if (!disposed) error = errorMessage(caught); });
+    });
 
-    void listen<PackageTerminalExitEvent>(PACKAGE_TERMINAL_EXIT_EVENT, ({ payload }) => {
+    const exitListener = listen<PackageTerminalExitEvent>(PACKAGE_TERMINAL_EXIT_EVENT, ({ payload }) => {
       if (disposed) return;
-      const decoder = terminalDecoders.get(payload.terminalId);
-      const trailing = decoder?.decode() ?? "";
-      terminalDecoders.delete(payload.terminalId);
+      const decoder = streams.get(payload.terminalId);
+      for (const inbox of inboxes) inbox.accept(payload);
+      const trailing = decoder?.finish() ?? "";
+      streams.delete(payload.terminalId);
       busyGraceUntil.delete(payload.terminalId);
       if (trailing && payload.terminalId === activeTerminalId) options.terminalView()?.write(trailing);
       terminals = terminals.map((candidate) => candidate.id === payload.terminalId
@@ -728,11 +812,21 @@ export function createPackageScriptsController(options: PackageScriptsController
     }).then((unlisten) => {
       if (disposed) unlisten();
       else unlisteners.push(unlisten);
-    }).catch((caught) => { if (!disposed) error = errorMessage(caught); });
+    });
 
+    listening = Promise.all([outputListener, exitListener]);
+    void listening.catch((cause) => {
+      console.warn("Could not subscribe to terminal events", cause);
+      if (!disposed) error = errorMessage(cause);
+    });
     const activityTimer = setInterval(() => { void pollActivity(); }, ACTIVITY_POLL_MS);
 
     return () => {
+      if (memory?.refresh === reload) delete memory.refresh;
+      unsubscribe(subscriber);
+      if (memory && loadedWorkspace && loadedWorkspace === options.workspace() && activeTerminalId) {
+        memory.selected = { workspace: loadedWorkspace, id: activeTerminalId };
+      }
       disposed = true;
       workspaceGeneration += 1;
       loadGeneration += 1;
@@ -745,6 +839,7 @@ export function createPackageScriptsController(options: PackageScriptsController
   }
 
   return {
+    get screenOwner() { return options.selection?.(); },
     get snapshot() { return snapshot; },
     get terminals() { return terminals; },
     get activeTerminalId() { return activeTerminalId; },

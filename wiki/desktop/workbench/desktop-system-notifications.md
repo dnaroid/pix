@@ -40,7 +40,7 @@ Notify the user when a Pix Desktop agent needs attention. The default is native 
    ACP 1.4 also reports provider failures under its generic `refusal` stop reason: the background notification is therefore neutral about whether the model refused, while the system error row in the conversation carries the original provider detail.
 10. Notification bodies are whitespace-normalized and bounded. The feature does not mirror the transcript, thinking, tool calls/results, or full conversation history into OS notifications.
 11. Clicking a Desktop notification reactivates the exact Pix window that created it, including showing/unminimizing/focusing that window, then selects the owning conversation session and its unified workbench tab. Notification activation is best effort and must not affect agent execution if native focus or navigation fails.
-12. Each notification retains its own owning window and session. Clicking an older notification after a newer one was delivered must still select the older notification's conversation. Dismissal must not navigate. Activation listeners are window-scoped, installed before delivery, and released when the frontend unmounts; a subscription completing after teardown must not send or activate anything.
+12. Each notification retains its own owning window, source project (empty for window-level notifications) and session. Clicking an older notification after a newer one was delivered must still select the older notification's conversation. Dismissal must not navigate. Activation listeners are window-scoped, installed before delivery, and released when the frontend unmounts; a subscription completing after teardown must not send or activate anything.
 
 ## Native integration
 

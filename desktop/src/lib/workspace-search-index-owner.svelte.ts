@@ -5,7 +5,11 @@ import { createWorkspaceSearchIndexController } from "./workspace-search-index-c
 import { startSearchIndexSync } from "./search-index-sync";
 import { SETTINGS_SEARCH_CATALOG } from "./settings-search-catalog";
 
+export const PROJECT_SEARCH_OWNER = Symbol("project-search-owner");
+
 export function createWorkspaceSearchIndexOwner(options: {
+  visible?(): boolean;
+  selected?(): boolean;
   workspace(): string;
   client(): AcpClient | null | undefined;
 }) {
@@ -22,11 +26,23 @@ export function createWorkspaceSearchIndexOwner(options: {
       view = emptySearchIndexView();
       controller = null;
       if (!selected) return;
-      const owner = createWorkspaceSearchIndexController(selected, connection, state => { view = state; });
+      const publish = (state: typeof view) => { view = state; };
+      const owner = options.visible
+        ? createWorkspaceSearchIndexController(selected, connection, publish, options)
+        : createWorkspaceSearchIndexController(selected, connection, publish);
       controller = owner;
-      const stopSync = connection ? startSearchIndexSync(connection, selected, SETTINGS_SEARCH_CATALOG, window) : undefined;
-      return () => { stopSync?.(); owner.dispose(); };
+      return owner.dispose;
     });
+  });
+  $effect(() => {
+    if (!options.visible) return;
+    const shown = options.visible();
+    const current = controller;
+    untrack(() => current?.setVisible(shown));
+  });
+  $effect(() => {
+    if (options.visible?.() === false || !workspace || !client) return;
+    return startSearchIndexSync(client, workspace, SETTINGS_SEARCH_CATALOG, window);
   });
   return { get view() { return view; }, get controller() { return controller; } };
 }

@@ -192,6 +192,7 @@ installAnthropicUsageCapture();
 const originalGetSessionStats = AgentSession.prototype.getSessionStats;
 AgentSession.prototype.getSessionStats = function pixGetSessionStats() {
 	const stats = { ...originalGetSessionStats.call(this),
+		...(typeof idleRelease !== "undefined" && idleRelease ? { pixIdleRelease: true } : {}),
 		pixSearchLeafId: this.sessionManager.getLeafId(),
 		pixSearchSessionPath: this.sessionManager.getSessionFile(),
 	};
@@ -640,5 +641,10 @@ AgentSession.prototype.prompt = async function pixPrompt(text, options) {
 	bindPause(this);
 	return originalPrompt.call(this, text, options);
 };
+
+const { installIdleRelease } = await import("./idle-release.js");
+const { btwBusy } = await import("./btw-host.js");
+const idleRelease = installIdleRelease(AgentSession, session => records.get(session)?.state ?? "idle", btwBusy,
+	error => logPixEvent("warn", "rpc:idle-release", { error }, { project: process.cwd(), module: "rpc-process" }));
 
 await main(["--mode", "rpc", ...process.argv.slice(2)]);

@@ -51,14 +51,15 @@ type SessionCoordinatorOptions = {
 };
 
 export function createSessionCoordinator(options: SessionCoordinatorOptions) {
-  function resetAfterDisconnect(): void {
+  function resetAfterDisconnect(keepSelection = false): void {
     options.updates.reset();
     options.history.reset();
     options.closeProjectSelector();
     options.closeSessionSelector();
     options.clearCommandPicker();
     options.cancelAllPendingElicitations();
-    options.state.setSessionId(null);
+    if (!keepSelection) options.state.setSessionId(null);
+    else options.state.setRuntimeReady(false);
     options.runtime.reset();
     options.state.clearSessionTranscripts();
     options.activity.resetAfterDisconnect();
@@ -72,7 +73,7 @@ export function createSessionCoordinator(options: SessionCoordinatorOptions) {
     options.headsUp?.reset();
     options.btw?.reset();
     options.backgroundJobs?.reset();
-    options.state.resetContent();
+    if (!keepSelection) options.state.resetContent();
     options.setOperationRunning(false);
   }
 

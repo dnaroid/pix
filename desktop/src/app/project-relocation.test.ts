@@ -52,6 +52,30 @@ describe("project relocation planning", () => {
     expect(deps.pickFolder).toHaveBeenCalledWith("/old");
   });
 
+  it("does not ask about a missing folder or open a picker after a newer selection", async () => {
+    const { relocation, deps } = setup({ directories: [] });
+    let active = true;
+    const checking = relocation.plan("/old", () => active);
+    active = false;
+    await expect(checking).resolves.toBeNull();
+    expect(deps.confirm).not.toHaveBeenCalled();
+
+    active = true;
+    deps.confirm.mockImplementationOnce(async () => { active = false; return true; });
+    await expect(relocation.plan("/old", () => active)).resolves.toBeNull();
+    expect(deps.pickFolder).not.toHaveBeenCalled();
+  });
+
+  it("does not remember a superseded response as a declined move", async () => {
+    const { relocation, deps } = setup({
+      directories: ["/new"], ids: { "/new": "id" }, recorded: { id: "/old" }, confirm: [true],
+    });
+    let active = true;
+    deps.confirm.mockImplementationOnce(async () => { active = false; return false; });
+    await expect(relocation.plan("/new", () => active)).resolves.toBeNull();
+    await expect(relocation.plan("/new")).resolves.toEqual({ target: "/new", relocateFrom: "/old" });
+  });
+
   it("cancels when locating is declined or the picked project differs and is not confirmed", async () => {
     expect(await setup({ directories: [], confirm: [false] }).relocation.plan("/old")).toBeNull();
     const mismatch = setup({

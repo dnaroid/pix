@@ -17,16 +17,17 @@ type NotificationPreferences = {
 type NativeNotificationApi = {
   isPermissionGranted: () => Promise<boolean>;
   requestPermission: () => Promise<NotificationPermission>;
-  sendNotification: (options: { title: string; body?: string; sessionId: string | null }) => Promise<void>;
-  listenActivation: (handler: (sessionId: string | null) => void) => Promise<() => void>;
+  sendNotification: (options: { title: string; body?: string; sessionId: string | null; workspace: string }) => Promise<void>;
+  listenActivation: (handler: (sessionId: string | null, workspace: string) => void) => Promise<() => void>;
   focusWindow: () => Promise<void>;
 };
 
 type DesktopNotificationServiceOptions = {
   isForeground?: () => boolean;
   enabled?: () => boolean | Promise<boolean>;
-  preferences?: () => NotificationPreferences | Promise<NotificationPreferences>;
-  isActiveSession?: (sessionId: string | null) => boolean;
+  /** Preferences of the project that produced the notification ("" outside a project). */
+  preferences?: (workspace: string) => NotificationPreferences | Promise<NotificationPreferences>;
+  isActiveSession?: (sessionId: string | null, workspace: string) => boolean;
   playPixSound?: () => void | Promise<void>;
   api?: NativeNotificationApi;
   /** Handled native failures; repeats are suppressed until the next success. */
@@ -41,6 +42,14 @@ type DesktopNotificationServiceOptions = {
 export const NOTIFICATION_PERMISSION_RECHECK_MS = 30_000;
 
 export type DesktopNotificationService = ReturnType<typeof createDesktopNotificationService>;
+/** Notifications already addressed to one project of the window. */
+export type ProjectNotifications = {
+  completed: (sessionId: string, sessionTitle: string) => Promise<void>;
+  question: (sessionId: string | null, sessionTitle: string, message: string) => Promise<void>;
+  paused: (sessionId: string, sessionTitle: string) => Promise<void>;
+  error: (sessionId: string, sessionTitle: string, message: string) => Promise<void>;
+};
+type ActivationHandler = (sessionId: string | null, workspace: string) => void | Promise<void>;
 
 const NATIVE_NOTIFICATION_API: NativeNotificationApi = {
   isPermissionGranted,
@@ -51,9 +60,9 @@ const NATIVE_NOTIFICATION_API: NativeNotificationApi = {
   },
   listenActivation(handler) {
     // Match the native bridge's EventTarget::webview_window, not Window.
-    return getCurrentWebviewWindow().listen<{ sessionId: string | null }>(
+    return getCurrentWebviewWindow().listen<{ sessionId: string | null; workspace?: string }>(
       "desktop-notification-activated",
-      ({ payload }) => handler(payload.sessionId),
+      ({ payload }) => handler(payload.sessionId, payload.workspace ?? ""),
     );
   },
   async focusWindow() {
@@ -94,7 +103,7 @@ export function createDesktopNotificationService(options: DesktopNotificationSer
   let permissionPrompted = false;
   let permissionDeniedAt: number | undefined;
   let permissionRequest: Promise<boolean> | null = null;
-  let activationHandler: ((sessionId: string) => void | Promise<void>) | null = null;
+  let activationHandler: ActivationHandler | null = null;
   let activationSubscription: Promise<void> | null = null;
   let unlistenActivation: (() => void) | null = null;
   let disposed = false;
@@ -102,8 +111,8 @@ export function createDesktopNotificationService(options: DesktopNotificationSer
   function ensureActivationListener(): Promise<void> {
     if (disposed) return Promise.resolve();
     if (activationSubscription) return activationSubscription;
-    activationSubscription = api.listenActivation((sessionId) => {
-      if (!disposed) void activate(sessionId);
+    activationSubscription = api.listenActivation((sessionId, workspace) => {
+      if (!disposed) void activate(sessionId, workspace);
     }).then((unlisten) => {
       if (disposed) unlisten();
       else unlistenActivation = unlisten;
@@ -147,33 +156,35 @@ export function createDesktopNotificationService(options: DesktopNotificationSer
     return permissionRequest;
   }
 
-  async function activate(sessionId: string | null): Promise<void> {
+  async function activate(sessionId: string | null, workspace: string): Promise<void> {
     try {
       await api.focusWindow();
     } catch {
       // Native window activation is best effort.
     }
-    if (disposed || !sessionId || !activationHandler) return;
+    // A project-level notification still selects its source project.
+    if (disposed || (!sessionId && !workspace) || !activationHandler) return;
     try {
-      await activationHandler(sessionId);
+      await activationHandler(sessionId, workspace);
     } catch {
       // Notification activation must not surface as an unhandled UI failure.
     }
   }
 
-  async function notify(title: string, body: string, sessionId: string | null): Promise<void> {
-    if (disposed || (isForeground() && (options.isActiveSession?.(sessionId) ?? true))) return;
+  async function notify(title: string, body: string, sessionId: string | null, workspace: string): Promise<void> {
+    const active = () => options.isActiveSession?.(sessionId, workspace) ?? true;
+    if (disposed || (isForeground() && active())) return;
     let preferences: NotificationPreferences;
     try {
       preferences = options.preferences
-        ? await options.preferences()
+        ? await options.preferences(workspace)
         : { notificationsEnabled: await enabled(), soundOnlyEnabled: false };
     } catch {
       return;
     }
     if (disposed || !preferences.notificationsEnabled) return;
     if (preferences.soundOnlyEnabled) {
-      if (isForeground() && (options.isActiveSession?.(sessionId) ?? true)) return;
+      if (isForeground() && active()) return;
       try {
         await options.playPixSound?.();
       } catch {
@@ -188,10 +199,10 @@ export function createDesktopNotificationService(options: DesktopNotificationSer
       if (disposed || isForeground()) return;
       // The user may switch to sound-only mode while permissions are pending.
       if (options.preferences) {
-        const latest = await options.preferences();
+        const latest = await options.preferences(workspace);
         if (disposed || !latest.notificationsEnabled || latest.soundOnlyEnabled || isForeground()) return;
       }
-      await api.sendNotification({ title, body: compactBody(body), sessionId });
+      await api.sendNotification({ title, body: compactBody(body), sessionId, workspace });
       deliveryFailures.success();
     } catch (error) {
       // Native notifications are best effort and must never fail the agent flow.
@@ -199,7 +210,23 @@ export function createDesktopNotificationService(options: DesktopNotificationSer
     }
   }
 
+  function addressed(workspace: () => string): ProjectNotifications {
+    return {
+      completed: (sessionId: string, sessionTitle: string) =>
+        notify("Pix — Completed", sessionTitle, sessionId, workspace()),
+      question: (sessionId: string | null, sessionTitle: string, message: string) =>
+        notify("Pix — Question", `${sessionTitle}: ${message}`, sessionId, workspace()),
+      paused: (sessionId: string, sessionTitle: string) =>
+        notify("Pix — Paused", sessionTitle, sessionId, workspace()),
+      error: (sessionId: string, sessionTitle: string, message: string) =>
+        notify("Pix — Error", `${sessionTitle}: ${message}`, sessionId, workspace()),
+    };
+  }
+  const windowLevel = addressed(() => "");
+
   return {
+    /** Notifications whose click returns to this project and conversation. */
+    project: addressed,
     start(): () => void {
       void ensureActivationListener().catch(() => {
         // A later notification retries subscription if host setup failed.
@@ -207,26 +234,15 @@ export function createDesktopNotificationService(options: DesktopNotificationSer
       return dispose;
     },
     dispose,
-    setActivationHandler(handler: (sessionId: string) => void | Promise<void>): void {
+    setActivationHandler(handler: ActivationHandler): void {
       activationHandler = handler;
     },
-    completed(sessionId: string, sessionTitle: string): Promise<void> {
-      return notify("Pix — Completed", sessionTitle, sessionId);
-    },
-    question(sessionId: string | null, sessionTitle: string, message: string): Promise<void> {
-      return notify("Pix — Question", `${sessionTitle}: ${message}`, sessionId);
-    },
-    paused(sessionId: string, sessionTitle: string): Promise<void> {
-      return notify("Pix — Paused", sessionTitle, sessionId);
-    },
-    error(sessionId: string, sessionTitle: string, message: string): Promise<void> {
-      return notify("Pix — Error", `${sessionTitle}: ${message}`, sessionId);
-    },
+    ...windowLevel,
   };
 }
 
 type DesktopAgentNotificationCoordinatorOptions = {
-  notifications: DesktopNotificationService;
+  notifications: ProjectNotifications;
   sessionTitle: (sessionId: string) => string | undefined;
   agentState: (sessionId: string) => AgentControlState;
   isPromptRunning: (sessionId: string) => boolean;

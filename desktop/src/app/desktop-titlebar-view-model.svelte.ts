@@ -1,5 +1,5 @@
 import type { ComponentProps } from "svelte";
-import DesktopTitlebar from "../components/DesktopTitlebar.svelte";
+import type DesktopTitlebar from "../components/DesktopTitlebar.svelte";
 
 type TitlebarProps = ComponentProps<typeof DesktopTitlebar>;
 type WorkbenchProps = TitlebarProps["workbench"];

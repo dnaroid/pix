@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import app from "../App.svelte?raw";
+import app from "../app/project-runtime.svelte.ts?raw";
 import search from "./UniversalSearch.svelte?raw";
 import sidebar from "./WorkspaceSidebar.svelte?raw";
 import diffPane from "./GitDiffPane.svelte?raw";

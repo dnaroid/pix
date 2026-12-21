@@ -24,6 +24,8 @@ import { parseDesktopBtwRequest } from "../btw/request.js";
 import { SEARCH_QUERY_METHOD, SEARCH_CONFIG_METHOD, SEARCH_SYNC_METHOD, SEARCH_INDEX_METHOD, SEARCH_COMMITS_METHOD, SEARCH_INTENT_METHOD, SEARCH_TASKS_METHOD, type SearchIndexResponse } from "../search/contract.js";
 import { parseSearchQueryRequest, parseSearchConfigRequest, parseSearchSyncRequest, parseSearchIndexRequest, parseSemanticTasksRequest } from "../search/request.js";
 import { DesktopSearchService, SearchUnavailableError, type SearchServiceOptions } from "../search/service.js";
+import { WindowSearch } from "../search/window-search.js";
+import { RELEASE_WORKSPACE, WorkspaceAdmission, parseWorkspaceRelease, type ReleaseResult } from "./workspace-release.js";
 import { BackgroundSessionDiscovery, hydrateBackgroundTitle, type SessionCandidateSource } from "../search/background-session-discovery.js";
 import { SessionCandidateCatalog } from "../search/session-discovery.js";
 import { SessionSearchActivity } from "../search/session-activity.js";
@@ -427,17 +429,25 @@ interface ActiveRun {
  * Every notify/request issued through a session first flushes its coalesced
  * streamed updates, so merging never reorders them behind later messages.
  */
-function orderedSessionClient(client: ClientCaller, updates: SessionUpdateCoalescer): ClientCaller {
+function orderedSessionClient(client: ClientCaller, updates: SessionUpdateCoalescer, owner: () => string | undefined): ClientCaller {
 	return {
 		notify: ((method: string, params: unknown) => {
 			updates.flush();
-			return (client.notify as (method: string, params: unknown) => Promise<void>)(method, params);
+			return (client.notify as (method: string, params: unknown) => Promise<void>)(method, ownedSessionEvent(method, params, owner()));
 		}) as ClientCaller["notify"],
-		request: ((method: string, params: unknown) => {
+		request: (method, params) => {
 			updates.flush();
-			return (client.request as (method: string, params: unknown) => Promise<unknown>)(method, params);
-		}) as ClientCaller["request"],
+			return client.request(method, ownedSessionEvent(method, params, owner()));
+		},
 	};
+}
+
+/** A startup dialog or update can precede the new/fork response. State already has an owner field. */
+function ownedSessionEvent<T>(method: string, params: T, owner: string | undefined): T {
+	if (!owner || !isRecord(params)) return params;
+	if (method === PIX_SESSION_STATE_METHOD) return { ...params, activityOwner: owner };
+	const meta = isRecord(params._meta) ? params._meta : {};
+	return { ...params, _meta: { ...meta, "pix.activityOwner": owner } };
 }
 
 interface AgentSessionState {
@@ -494,6 +504,7 @@ interface AgentSessionState {
 }
 
 interface PendingDesktopNewSession {
+	readonly cwd: string;
 	readonly promise: Promise<{ session: AgentSessionState; configOptions?: SessionConfigOption[] }>;
 }
 
@@ -548,7 +559,7 @@ export interface PixAcpAgentOptions {
 	readonly searchService?: DesktopSearchService;
 	/** Hermetic embedding preferences/auth/embedder for the default search backend (tests only). */
 	readonly searchOverrides?: Pick<SearchServiceOptions, "preferences" | "auth" | "embed">;
-	readonly commitSearchService?: Pick<DesktopCommitSearchService, "query" | "index" | "dispose"> & Partial<Pick<DesktopCommitSearchService, "watch">>;
+	readonly commitSearchService?: Pick<DesktopCommitSearchService, "query" | "index" | "dispose"> & Partial<Pick<DesktopCommitSearchService, "watch" | "unwatch">>;
 	/** Stateless search-intent classifier; no session or project-source access. */
 	readonly searchIntentService?: Pick<DesktopSearchIntentService, "classify">;
 	/** Stateless Quick Add type classifier; never reads the task document. */
@@ -628,7 +639,8 @@ export class PixAcpAgent {
 	private readonly desktopDeferredToolResults = new Map<string, Map<string, DesktopDeferredToolResult>>();
 	private readonly desktopDeferredImages = new Map<string, Map<string, DesktopDeferredImage>>();
 	/** Starts already accepted by ACP but not yet registered in `sessions`. */
-	private readonly pendingSpawns = new Set<Promise<AgentSessionState>>();
+	private readonly admission = new WorkspaceAdmission();
+	private readonly pendingSpawns = new Map<Promise<AgentSessionState>, string>();
 	/** Serializes load/resume/fork/delete/close operations for the same id. */
 	private readonly sessionLifecycle = new Map<string, Promise<void>>();
 	/** Deduplicates concurrent account-quota I/O for one Desktop session/model/thinking route. */
@@ -646,14 +658,14 @@ export class PixAcpAgent {
 	private readonly options: PixAcpAgentOptions;
 	private readonly sessionMap: SessionMapStore;
 	private readonly nativeSessionCatalog: NativeSessionCatalog;
-	private readonly searchService: DesktopSearchService;
+	private readonly searchService: DesktopSearchService | WindowSearch;
 	private readonly backgroundSearchSessions: BackgroundSessionDiscovery;
 	private readonly nativeSessionMetadata: NativeSessionMetadataCache;
 	private readonly searchActivity = new SessionSearchActivity(
 		id => this.sessionMap.get(id),
 		(cwd, id, running) => this.searchService.sessionActivity(cwd, id, running),
 	);
-	private readonly commitSearchService: Pick<DesktopCommitSearchService, "query" | "index" | "dispose"> & Partial<Pick<DesktopCommitSearchService, "watch">>;
+	private readonly commitSearchService: Pick<DesktopCommitSearchService, "query" | "index" | "dispose"> & Partial<Pick<DesktopCommitSearchService, "watch" | "unwatch">>;
 	private readonly searchIntentService: Pick<DesktopSearchIntentService, "classify">;
 	private readonly taskTypeClassifier: Pick<DesktopTaskTypeClassifier, "classify">;
 	private readonly ragService: Pick<DesktopRagService, "generate">;
@@ -743,7 +755,7 @@ export class PixAcpAgent {
 		const backgroundSessions = new BackgroundSessionDiscovery(searchableSessionRecords,
 			options.agentDir ?? getAgentDir(), options.sessionCandidates ?? new SessionCandidateCatalog());
 		this.backgroundSearchSessions = backgroundSessions;
-		this.searchService = options.searchService ?? new DesktopSearchService({
+		this.searchService = options.searchService ?? new WindowSearch({
 			...options.searchOverrides,
 			onIndexDiagnostic: ({ cwd, source, complete, indexed, total, durationMs, phase, reason }) => {
 				void acpFileLogger.log(complete ? "info" : "warn", complete ? "search:index-completed" : "search:index-incomplete",
@@ -762,7 +774,7 @@ export class PixAcpAgent {
 				}
 				return records;
 			},
-		});
+		}, error => options.logger.warn(`Search workspace cleanup failed: ${stringifyUnknown(error)}`), this.commitSearchService);
 		this.usageStatsHost = new UsageStatsHost({ logger: this.options.logger, agentDir: options.agentDir ?? getAgentDir() });
 		this.providerUsageCache = new ProviderUsageCacheHost({ logger: this.options.logger, ...(options.agentDir ? { agentDir: options.agentDir } : {}) });
 		this.listPiSessions = options.listPiSessions
@@ -831,6 +843,8 @@ export class PixAcpAgent {
 				};
 			}))
 			.onRequest("authenticate", () => ({}))
+			.onRequest(RELEASE_WORKSPACE, parseWorkspaceRelease, (ctx) => this.admission.release(ctx.params.cwd,
+				() => this.releaseWorkspace(ctx.params.cwd, ctx.signal)))
 			.onRequest(SEARCH_COMMITS_METHOD, parseCommitSearchRequest, async (ctx) => this.withRequestLogging(SEARCH_COMMITS_METHOD, ctx.params, ctx.signal, async () => {
 				if (this.clientName !== "pix-desktop") throw new RequestError(ERROR_SERVER, "Desktop search unavailable");
 				try { return await this.commitSearchService.query(ctx.params, ctx.signal); }
@@ -906,8 +920,7 @@ export class PixAcpAgent {
 				if (this.clientName !== "pix-desktop") throw new RequestError(ERROR_SERVER, "Desktop search unavailable");
 				try {
 					const result = await this.searchService.sync(ctx.params, ctx.signal);
-					// Change-driven background commit indexing for the synced workspace.
-					this.commitSearchService.watch?.(ctx.params.cwd);
+					if (!(this.searchService instanceof WindowSearch)) this.commitSearchService.watch?.(ctx.params.cwd);
 					return result;
 				}
 				catch (error) {
@@ -1020,7 +1033,7 @@ export class PixAcpAgent {
 			)
 			.onRequest(PIX_QUEUE_ACTION_METHOD, parseDesktopQueueActionRequest, (ctx) => this.withRequestLogging(PIX_QUEUE_ACTION_METHOD, ctx.params, ctx.signal, () => this.desktopQueueAction(ctx.params)),
 			)
-			.onRequest(PIX_REGISTRY_ACTION_METHOD, parseDesktopRegistryActionRequest, (ctx) => this.withRequestLogging(PIX_REGISTRY_ACTION_METHOD, ctx.params, ctx.signal, () => this.desktopRegistryAction(ctx.params, ctx.client, ctx.signal)),
+			.onRequest(PIX_REGISTRY_ACTION_METHOD, parseDesktopRegistryActionRequest, (ctx) => this.withRequestLogging(PIX_REGISTRY_ACTION_METHOD, ctx.params, ctx.signal, () => this.desktopRegistryAction(ctx.params, ctx.client, ctx.signal, ctx.requestId)),
 			)
 			.onRequest(PIX_REGISTRY_DIFF_METHOD, parseDesktopRegistryDiffRequest, (ctx) => this.withRequestLogging(PIX_REGISTRY_DIFF_METHOD, ctx.params, ctx.signal, () => this.desktopRegistryDiff(ctx.params, ctx.signal)),
 			)
@@ -1086,7 +1099,7 @@ export class PixAcpAgent {
 		this.claudeCodeQuotaCache.clear();
 		this.claudeQuotaRefreshes.clear();
 		this.viewerModelUsage.clear();
-		await Promise.allSettled([...this.pendingSpawns]);
+		await Promise.allSettled([...this.pendingSpawns.keys()]);
 		await Promise.allSettled([...this.sessionLifecycle.values()]);
 		await Promise.all([...this.sessions.values()].map((session) => this.teardownSession(session)));
 		await Promise.all([...this.retiringForkQueues]);
@@ -1215,14 +1228,18 @@ export class PixAcpAgent {
 	 * Bridge direct workspace Registry dialogs to Desktop elicitation without
 	 * creating or borrowing a conversation/Pi runtime.
 	 */
-	private registryContext(cwd: string, client: ClientCaller): RegistryContext {
+	private registryContext(cwd: string, client: ClientCaller, parentRequestId: string | number | null): RegistryContext {
 		const ask = async (request: RpcExtensionUIRequest, signal?: AbortSignal): Promise<{ value?: string; confirmed?: boolean }> => {
 			const elicitationId = randomUUID();
 			const elicitation = toElicitationRequest(request, { elicitationId });
 			if (!elicitation || this.clientCapabilities?.elicitation?.form == null) return {};
 			try {
 				signal?.throwIfAborted();
-				const answer = await client.request("elicitation/create", elicitation);
+				// The dialog's own id cannot identify which concurrent action owns it.
+				const answer = await client.request("elicitation/create", {
+					...elicitation,
+					_meta: { ...elicitation._meta, "pix.parentRequestId": parentRequestId },
+				});
 				signal?.throwIfAborted();
 				const response = fromElicitationResponse(answer, request);
 				return "value" in response ? { value: response.value } : "confirmed" in response ? { confirmed: response.confirmed } : {};
@@ -1248,9 +1265,10 @@ export class PixAcpAgent {
 		params: DesktopRegistryActionRequest,
 		client: ClientCaller,
 		signal: AbortSignal,
+		parentRequestId: string | number | null,
 	): Promise<DesktopRegistryActionResponse> {
 		// $/cancel_request (e.g. a Desktop RPC timeout) aborts lock waits and Git.
-		const snapshot = await this.registryService.action(params, this.registryContext(params.cwd, client), signal);
+		const snapshot = await this.registryService.action(params, this.registryContext(params.cwd, client, parentRequestId), signal);
 		return { snapshot };
 	}
 
@@ -1911,6 +1929,7 @@ export class PixAcpAgent {
 		return {
 			updates: history.updates,
 			deferredToolCallIds: [...history.toolResults.keys()],
+			...(persisted?.endCursor ? { endCursor: persisted.endCursor } : {}),
 			...(persisted?.cursor ? { cursor: persisted.cursor } : {}),
 		};
 	}
@@ -2090,7 +2109,7 @@ export class PixAcpAgent {
 			? Promise.resolve().then(() => this.startNewSession(acpSessionId, params.cwd, client, draftDefaultModel, activityOwner))
 			: this.startNewSession(acpSessionId, params.cwd, client, draftDefaultModel, activityOwner);
 		if (lazyRuntime) {
-			this.pendingDesktopNewSessions.set(acpSessionId, { promise: pending });
+			this.pendingDesktopNewSessions.set(acpSessionId, { cwd: params.cwd, promise: pending });
 			void pending.catch((error: unknown) => {
 				if (this.pendingDesktopNewSessions.get(acpSessionId)?.promise === pending) {
 					this.pendingDesktopNewSessions.delete(acpSessionId);
@@ -2142,9 +2161,11 @@ export class PixAcpAgent {
 	private async loadSession(params: LoadSessionRequest, client: ClientCaller): Promise<LoadSessionResponse> {
 		const lazyHistory = (params as { _meta?: Record<string, unknown> })._meta?.["pix.lazyHistory"] === true;
 		const owner = activityOwnerFromMeta(params._meta);
-		const viewer = await this.loadSubagentViewer(params.sessionId);
+		const viewer = await this.loadSubagentViewer(params);
 		if (viewer) return viewer;
 		if (lazyHistory) {
+			// Reject before awaiting or consuming another project's pending startup.
+			this.assertDesktopWorkspace(params.sessionId, params.cwd);
 			const pendingNew = this.pendingDesktopNewSessions.get(params.sessionId);
 			if (pendingNew) {
 				try {
@@ -2157,6 +2178,7 @@ export class PixAcpAgent {
 			}
 			const existing = this.sessions.get(params.sessionId);
 			if (existing) {
+				if (existing.pi.retirement) throw new RequestError(ERROR_SERVER, "Session retirement is unresolved");
 				await this.attachActivity(existing, owner);
 				const configOptions = await this.safeConfigOptions(existing.pi);
 				return configOptions ? { configOptions } : {};
@@ -2169,6 +2191,7 @@ export class PixAcpAgent {
 	 * its two latest activity snapshots, with their original checkedAt values. */
 	private async attachActivity(session: AgentSessionState, owner: string | undefined): Promise<void> {
 		if (!owner || this.sessions.get(session.acpSessionId) !== session || session.activityOwner === owner) return;
+		session.updates.flush(); // Never relabel buffered chunks from the previous attachment.
 		session.activityOwner = owner;
 		for (const snapshot of session.activitySnapshots.values()) {
 			await session.client.notify(PIX_SESSION_STATE_METHOD, { ...snapshot, activityOwner: owner });
@@ -2176,16 +2199,26 @@ export class PixAcpAgent {
 	}
 
 	private async resumeSession(params: ResumeSessionRequest, client: ClientCaller): Promise<ResumeSessionResponse> {
-		const viewer = await this.loadSubagentViewer(params.sessionId);
+		const viewer = await this.loadSubagentViewer(params);
 		if (viewer) return viewer;
 		return this.loadOrResumeSession(params, client, { replay: false });
 	}
 
+	/** Desktop binds a session to its project. Other ACP clients may explicitly change cwd. */
+	private assertDesktopWorkspace(sessionId: string, cwd: string, record?: SessionMapRecord): void {
+		if (this.clientName !== "pix-desktop") return;
+		const owners = [this.pendingDesktopNewSessions.get(sessionId), this.sessions.get(sessionId), record];
+		if (owners.some(owner => owner && resolve(owner.cwd) !== resolve(cwd))) {
+			throw new RequestError(ERROR_SERVER, "session belongs to a different workspace");
+		}
+	}
+
 	/** Viewers never spawn Pi: return the link/state so Desktop renders persisted history read-only. */
-	private async loadSubagentViewer(sessionId: string): Promise<LoadSessionResponse | undefined> {
+	private async loadSubagentViewer({ sessionId, cwd }: { sessionId: string; cwd: string }): Promise<LoadSessionResponse | undefined> {
 		if (this.sessions.has(sessionId)) return undefined;
 		const record = await this.sessionMap.get(sessionId);
 		if (!record?.subagent) return undefined;
+		this.assertDesktopWorkspace(sessionId, cwd, record);
 		const state = await this.readSubagentRecordState(record);
 		return { _meta: { [PIX_SUBAGENT_META_KEY]: { ...record.subagent, ...state } } };
 	}
@@ -2339,7 +2372,11 @@ export class PixAcpAgent {
 		if (!record?.piSessionPath) {
 			throw new RequestError(ERROR_SERVER, `unknown session ${params.sessionId}`);
 		}
+		this.assertDesktopWorkspace(params.sessionId, params.cwd, record);
 		await this.assertSessionPathAvailable(record.piSessionPath);
+		if (this.sessions.get(params.sessionId)?.pi.retirement) {
+			throw new RequestError(ERROR_SERVER, "Session retirement is unresolved");
+		}
 		// Reloading a live session reloads it fresh (the client forgot history).
 		if (this.sessions.has(params.sessionId)) await this.closeSession(params.sessionId);
 
@@ -2520,9 +2557,10 @@ export class PixAcpAgent {
 		if (!record?.piSessionPath) {
 			throw new RequestError(ERROR_SERVER, `unknown session ${params.sessionId}`);
 		}
+		const cwd = params.cwd || record.cwd;
+		this.assertDesktopWorkspace(params.sessionId, cwd, record);
 		await this.assertSessionPathAvailable(record.piSessionPath);
 		const acpSessionId = randomUUID();
-		const cwd = params.cwd || record.cwd;
 		const session = await this.spawnSession(acpSessionId, cwd, client, undefined, activityOwnerFromMeta(params._meta));
 		let selectedText: string | undefined;
 		this.options.logger.info(`session/fork: ${params.sessionId} → ${acpSessionId}`);
@@ -2605,7 +2643,7 @@ export class PixAcpAgent {
 		startupOverride?: PiRpcClientOptions,
 	): Promise<AgentSessionState> {
 		const pending = this.startSession(acpSessionId, cwd, client, defaultModel, activityOwner, startupOverride);
-		this.pendingSpawns.add(pending);
+		this.pendingSpawns.set(pending, resolve(cwd));
 		void pending.finally(() => this.pendingSpawns.delete(pending)).catch(() => {});
 		return pending;
 	}
@@ -2653,8 +2691,9 @@ export class PixAcpAgent {
 			},
 		});
 		const translator = new EventTranslator({ sessionId: acpSessionId, cwd });
+		const eventOwner = (): string | undefined => this.clientName === "pix-desktop" ? session.activityOwner : undefined;
 		const updates = new SessionUpdateCoalescer((notification) => {
-			void client.notify("session/update", notification).catch((error: unknown) => {
+			void client.notify("session/update", ownedSessionEvent("session/update", notification, eventOwner())).catch((error: unknown) => {
 				this.options.logger.warn(`session/update failed: ${stringifyUnknown(error)}`);
 			});
 		});
@@ -2664,7 +2703,7 @@ export class PixAcpAgent {
 			activitySnapshots: new Map(),
 			cwd,
 			pi,
-			client: orderedSessionClient(client, updates),
+			client: orderedSessionClient(client, updates, eventOwner),
 			translator,
 			updates,
 			unsubscribeEvents: undefined,
@@ -4491,6 +4530,68 @@ export class PixAcpAgent {
 		await this.teardownSession(session);
 	}
 
+	private async detachReleasedSession(session: AgentSessionState): Promise<void> {
+		const id = session.acpSessionId;
+		const current = this.sessions.get(id);
+		if (current && current !== session) return;
+		if (current) {
+			this.sessions.delete(id);
+			this.sessionRefreshes.forget(session);
+			this.resetBtw(session);
+			this.retireForkQueue(session);
+			this.unsubscribeSessionEvents(session);
+		}
+		await this.searchActivity.update(id, false, true);
+	}
+
+	private async releaseWorkspace(cwd: string, signal: AbortSignal): Promise<ReleaseResult> {
+		signal = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
+		const releasedSessionIds: string[] = [];
+		const busy = (): ReleaseResult => ({ released: false, releasedSessionIds, reason: "busy" });
+		if (this.clientName !== "pix-desktop" || !(this.searchService instanceof WindowSearch)) {
+			return { released: false, releasedSessionIds, reason: "unavailable" };
+		}
+		const blocked = () => this.disposed || signal.aborted || [...this.pendingSpawns.values()].includes(cwd)
+			|| [...this.pendingDesktopNewSessions.values()].some(p => resolve(p.cwd) === cwd);
+		const sessions = () => [...this.sessions.values()].filter(s => resolve(s.cwd) === cwd);
+		const active = (s: AgentSessionState) => !s.pi.releaseIdle || s.pi.retirement || this.sessions.get(s.acpSessionId) !== s
+			|| this.sessionLifecycle.has(s.acpSessionId) || s.activeRun || s.agentControlState !== "idle"
+			|| s.builtinRunning || s.bashRunning || s.extensionCommandRunning || s.queueLoad || s.forks.busy
+			|| s.pendingDialogIds.size || s.pendingQuestionIds.size || s.steeringQueue.length || s.followUpQueue.length
+			|| s.autoUserMessages.length || s.deferredUserMessages.length || s.trackedSteeringMessages.length
+			|| s.sdkQueueRestoreAfterInterrupt || s.workspaceUndoResults.size;
+		const candidates = sessions();
+		if (blocked() || candidates.some(active)) return busy();
+		try {
+			for (const session of candidates) {
+				const id = session.acpSessionId;
+				const record = await this.sessionMap.get(id);
+				if (!record || resolve(record.cwd) !== cwd || blocked() || active(session)) return busy();
+				let clean = false;
+				try {
+					clean = await session.pi.releaseIdle!(record.piSessionId, record.piSessionPath, signal);
+					if (!clean) return busy();
+				} finally {
+					// An ack seals admission, but shutdown hooks can still write the
+					// session file. Keep ownership until exit, including on timeout.
+					if (clean || session.pi.retirement === "exited" || !this.sessions.has(id)) {
+						releasedSessionIds.push(id);
+						await this.detachReleasedSession(session);
+					}
+				}
+			}
+			if (blocked() || sessions().length || !await this.searchService.release(cwd)) return busy();
+			await Promise.all([this.backgroundSearchSessions.release(cwd), this.nativeSessionCatalog.release(cwd),
+				this.fileMentionIndex.release(cwd)]);
+			this.nativeSessionMetadata.release(cwd);
+			if (blocked() || sessions().length) return busy();
+			return { released: true, releasedSessionIds };
+		} catch (error) {
+			this.options.logger.warn(`workspace release failed: ${stringifyUnknown(error)}`);
+			return { released: false, releasedSessionIds, reason: "failed" };
+		}
+	}
+
 	private async teardownSession(session: AgentSessionState): Promise<void> {
 		// Retirement is not a run outcome: emit no settled/cancelled for it.
 		this.sessionRefreshes.forget(session);
@@ -4563,13 +4664,20 @@ export class PixAcpAgent {
 	}
 
 	/** Resolve attribution per operation, never from the adapter's own cwd. */
-	private withRequestLogging<T>(method: string, params: unknown, signal: AbortSignal, operation: () => T | Promise<T>): Promise<T> {
+	private async withRequestLogging<T>(method: string, params: unknown, signal: AbortSignal, operation: () => T | Promise<T>): Promise<T> {
 		const value = params as { sessionId?: unknown; cwd?: unknown; workspace?: unknown };
 		const sessionId = typeof value?.sessionId === "string" ? value.sessionId : undefined;
-		const project = (sessionId ? this.sessions.get(sessionId)?.cwd : undefined)
+		let project = (sessionId ? this.sessions.get(sessionId)?.cwd : undefined)
 			?? (typeof value?.cwd === "string" ? value.cwd : typeof value?.workspace === "string" ? value.workspace : null);
-		return withLoggedRequest(this.options.logger, method,
-			{ project, ...(sessionId ? { sessionId } : {}), module: "requests" }, signal, operation);
+		// An unloaded session has no live owner, and an ownerless request is refused while
+		// any workspace is released. Resolve its project from the map so releasing one
+		// project does not refuse another project's history. Admission stays synchronous
+		// on the common path; a release that starts during the lookup still refuses it.
+		if (!project && sessionId && this.admission.releasingAny) {
+			project = (await this.sessionMap.get(sessionId).catch(() => undefined))?.cwd ?? null;
+		}
+		return this.admission.run(project, sessionId, () => withLoggedRequest(this.options.logger, method,
+			{ project, ...(sessionId ? { sessionId } : {}), module: "requests" }, signal, operation));
 	}
 
 	/**

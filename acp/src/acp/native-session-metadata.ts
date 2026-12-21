@@ -20,6 +20,7 @@ export class NativeSessionMetadataCache {
     private readonly readFile = readNativeSessionMetadata,
   ) {}
 
+  release(cwd: string): void { this.projects.delete(nativeSessionDirectory(cwd, this.agentDir)); }
   clear(): void { this.projects.clear(); }
 
   async list(cwd: string, signal: AbortSignal): Promise<NativeSessionMetadata[]> {

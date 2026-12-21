@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { getContext } from "svelte";
+  import WorkspaceProjectRail from "./WorkspaceProjectRail.svelte";
+  import { PROJECT_RAIL, PROJECT_RAIL_WIDTH, projectRailLayout, navigateToolbar, toolbarOrder, type ProjectRail } from "../app/project-rail";
   import Blocks from "@lucide/svelte/icons/blocks";
   import BookOpen from "@lucide/svelte/icons/book-open";
   import ChartColumn from "@lucide/svelte/icons/chart-column";
@@ -10,7 +13,6 @@
   import Settings from "@lucide/svelte/icons/settings";
   import Play from "@lucide/svelte/icons/play";
   import ScrollText from "@lucide/svelte/icons/scroll-text";
-  import { linearFocusIndex } from "../lib/keyboard-navigation";
   import type {
     SidebarIndicatorMap,
     SidebarIndicatorTab,
@@ -54,6 +56,26 @@
   let activityBar = $state<HTMLElement | null>(null);
   const visibleTabs = $derived(SIDEBAR_TABS.filter(tab => tab !== "logs" || logsEnabled));
 
+  const rail = getContext<ProjectRail | undefined>(PROJECT_RAIL);
+  let height = $state(0);
+  let focused = $state("");
+  const layout = $derived(rail ? projectRailLayout(rail.items, height) : undefined);
+  const order = $derived(toolbarOrder(layout?.visible, visibleTabs));
+  const entry = $derived(order.includes(focused) ? focused : visibleTabs.includes(activeTab) ? activeTab : "project");
+
+  function buttons() {
+    return Array.from(activityBar?.querySelectorAll<HTMLButtonElement>("[data-project-item], [data-sidebar-tab]") ?? []);
+  }
+
+  function remember(event: FocusEvent) {
+    const index = buttons().indexOf(event.target as HTMLButtonElement);
+    if (index >= 0) focused = order[index]!;
+  }
+
+  function navigate(event: KeyboardEvent) {
+    navigateToolbar(buttons(), event);
+  }
+
   function selected(tab: SidebarTab): boolean {
     return activeTab === tab && !collapsed;
   }
@@ -75,26 +97,29 @@
       onIndicatorContext(new MouseEvent("contextmenu", { cancelable: true }), tab);
       return;
     }
-    const currentIndex = visibleTabs.indexOf(tab);
-    const nextIndex = linearFocusIndex(currentIndex, event.key, visibleTabs.length, "vertical", true);
-    if (nextIndex === null) return;
-    event.preventDefault();
-    activityBar?.querySelectorAll<HTMLButtonElement>("[data-sidebar-tab]")[nextIndex]?.focus();
+    navigate(event);
   }
 </script>
 
 <div
   bind:this={activityBar}
+  bind:clientHeight={height}
+  onfocusin={remember}
+  style:width={rail ? `${PROJECT_RAIL_WIDTH}px` : undefined}
   class="flex h-full w-[30px] shrink-0 flex-col items-center border-r border-sidebar-border bg-[var(--workspace-chrome-background)] pt-1 pb-2"
   role="toolbar"
   aria-label="Workspace views"
   aria-orientation="vertical"
 >
+  {#if rail && layout}
+    <WorkspaceProjectRail {rail} {layout} {entry} onNavigate={navigate} />
+  {/if}
+  <div class="min-h-0 w-full flex-1 overflow-y-auto [scrollbar-width:none]">
   <button
     class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("project") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
     type="button"
     data-sidebar-tab
-    tabindex={activeTab === "project" ? 0 : -1}
+    tabindex={entry === "project" ? 0 : -1}
     title={activityTitle("project", activeTab === "project" && !collapsed ? "Hide Project" : "Project")}
     aria-label={activityLabel("project", "Project files")}
     aria-controls="workspace-project-panel"
@@ -110,7 +135,7 @@
     class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground", selected("wiki") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
     type="button"
     data-sidebar-tab
-    tabindex={activeTab === "wiki" ? 0 : -1}
+    tabindex={entry === "wiki" ? 0 : -1}
     title={selected("wiki") ? "Hide Wiki" : "Wiki"}
     aria-label="Project wiki"
     aria-controls="workspace-wiki-panel"
@@ -122,7 +147,7 @@
     class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("tasks") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
     type="button"
     data-sidebar-tab
-    tabindex={activeTab === "tasks" ? 0 : -1}
+    tabindex={entry === "tasks" ? 0 : -1}
     title={activityTitle("tasks", activeTab === "tasks" && !collapsed ? "Hide Work" : "Work")}
     aria-label={activityLabel("tasks", "Work")}
     aria-controls="workspace-tasks-panel"
@@ -138,7 +163,7 @@
     class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("git") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
     type="button"
     data-sidebar-tab
-    tabindex={activeTab === "git" ? 0 : -1}
+    tabindex={entry === "git" ? 0 : -1}
     title={activityTitle("git", activeTab === "git" && !collapsed ? "Hide Source Control" : "Source Control")}
     aria-label={activityLabel("git", "Source Control")}
     aria-controls="workspace-git-panel"
@@ -154,7 +179,7 @@
     class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("registry") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
     type="button"
     data-sidebar-tab
-    tabindex={activeTab === "registry" ? 0 : -1}
+    tabindex={entry === "registry" ? 0 : -1}
     title={activityTitle("registry", activeTab === "registry" && !collapsed ? "Hide Registry" : "Registry")}
     aria-label={activityLabel("registry", "Resource registry")}
     aria-controls="workspace-registry-panel"
@@ -170,7 +195,7 @@
     class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("scripts") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
     type="button"
     data-sidebar-tab
-    tabindex={activeTab === "scripts" ? 0 : -1}
+    tabindex={entry === "scripts" ? 0 : -1}
     title={activityTitle("scripts", activeTab === "scripts" && !collapsed ? "Hide Launch Commands" : "Launch Commands")}
     aria-label={activityLabel("scripts", "Launch commands and terminals")}
     aria-controls="workspace-scripts-panel"
@@ -184,7 +209,7 @@
     class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("search") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
     type="button"
     data-sidebar-tab
-    tabindex={activeTab === "search" ? 0 : -1}
+    tabindex={entry === "search" ? 0 : -1}
     title={activityTitle("search", activeTab === "search" && !collapsed ? "Hide search indexes" : "Search indexes")}
     aria-label={activityLabel("search", "Search index status")}
     aria-controls="workspace-search-index-panel"
@@ -198,7 +223,7 @@
   </button>
   <button
     class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("usage") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
-    type="button" data-sidebar-tab tabindex={activeTab === "usage" ? 0 : -1}
+    type="button" data-sidebar-tab tabindex={entry === "usage" ? 0 : -1}
     title={activityTitle("usage", activeTab === "usage" && !collapsed ? "Hide Usage" : "Usage")}
     aria-label={activityLabel("usage", "Usage statistics")} aria-controls="workspace-usage-panel"
     aria-pressed={activeTab === "usage" && !collapsed}
@@ -208,7 +233,7 @@
   ><ChartColumn class={["h-5 w-5", sidebarIconTone(indicators.usage)]} aria-hidden="true" /></button>
   <button
     class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("lsp") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
-    type="button" data-sidebar-tab tabindex={activeTab === "lsp" ? 0 : -1}
+    type="button" data-sidebar-tab tabindex={entry === "lsp" ? 0 : -1}
     title={activityTitle("lsp", activeTab === "lsp" && !collapsed ? "Hide Language Servers" : "Language Servers")}
     aria-label={activityLabel("lsp", "Language Servers")} aria-controls="workspace-lsp-panel"
     aria-pressed={activeTab === "lsp" && !collapsed}
@@ -219,16 +244,17 @@
   {#if logsEnabled}
     <button
       class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("logs") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
-      type="button" data-sidebar-tab tabindex={activeTab === "logs" ? 0 : -1}
+      type="button" data-sidebar-tab tabindex={entry === "logs" ? 0 : -1}
       title={selected("logs") ? "Hide Logs" : "Logs"} aria-label="Logs" aria-controls="workspace-logs-panel" aria-pressed={selected("logs")}
       onkeydown={(event) => handleKeydown(event, "logs")} onclick={() => onSelect("logs")}
     ><ScrollText class="h-5 w-5" aria-hidden="true" /></button>
   {/if}
+  </div>
   <button
-    class={["relative mt-auto grid h-10 w-full -translate-y-px place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("settings") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
+    class={["relative mt-auto grid h-10 w-full -translate-y-px shrink-0 place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("settings") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
     type="button"
     data-sidebar-tab
-    tabindex={activeTab === "settings" ? 0 : -1}
+    tabindex={entry === "settings" ? 0 : -1}
     title={activityTitle("settings", activeTab === "settings" && !collapsed ? "Hide Settings" : "Settings")}
     aria-label={activityLabel("settings", "Settings")}
     aria-controls="workspace-settings-panel"
@@ -239,3 +265,7 @@
     onclick={() => onSelect("settings")}
   ><Settings class={["h-5 w-5", sidebarIconTone(indicators.settings)]} aria-hidden="true" /></button>
 </div>
+
+<style>
+  [data-sidebar-tab]:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+</style>

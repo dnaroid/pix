@@ -26,6 +26,7 @@ import type { RegistryPropagateRequest, RegistryPropagationReport } from "../../
 import type { AgentControlAction } from "./agent-control";
 import { isRecord, parseQueueState, parseQueuedUserMessage } from "./acp-response-parsers";
 import { AcpIncomingRequestError, AcpJsonRpcConnection } from "./acp-json-rpc";
+import { AcpProjectRoutes, type RequestRoute } from "./acp-project-routes";
 import { AcpPixExtensions, type ModelSetupRoles, type ModelSetupSearch, type SelectionAssistRequest, type SelectionAssistDelta, type DocumentTranslateRequest, type DocumentTranslation, type FileAnnotateRequest, type FileAnnotations, type FileAnnotationProgress, SELECTION_ASSIST_DELTA_METHOD, FILE_ANNOTATE_PROGRESS_METHOD } from "./acp-pix-extensions";
 import { SEARCH_CONFIG_METHOD, SEARCH_QUERY_METHOD, SEARCH_SYNC_METHOD, SEARCH_COMMITS_METHOD, SEARCH_INTENT_METHOD, SEARCH_TASKS_METHOD, type SearchIntentRequest, type SearchIntentResponse, type SearchConfigRequest, type SearchSyncRequest, type SearchStatus, type SearchQueryRequest, type SearchQueryResponse, type SemanticTasksRequest, type SemanticTasksResponse } from "../../../acp/src/search/contract";
 import { SEARCH_RAG_METHOD, SEARCH_RAG_DELTA_METHOD, type RagRequest, type RagResponse, type RagProgress } from "../../../acp/src/search/rag-contract";
@@ -35,6 +36,7 @@ import type { CommitSearchRequest, CommitSearchResponse } from "../../../acp/src
 import { SEARCH_INDEX_METHOD, type SearchIndexRequest, type SearchIndexResponse } from "../../../acp/src/search/contract";
 import type {
   AcpClientHandlers,
+  AcpProjectHandlers,
   AcpTransport,
   AgentControlStatus,
   AutocompleteSettings,
@@ -98,7 +100,8 @@ export type {
 } from "./acp-client-types";
 
 export class AcpClient {
-  private readonly rpc: AcpJsonRpcConnection;
+  private readonly rpc: AcpJsonRpcConnection<RequestRoute>;
+  private readonly routes: AcpProjectRoutes;
   private readonly pix: AcpPixExtensions;
   private readonly ragUpdates = new Map<string, (update: RagProgress) => void>();
   private readonly annotateUpdates = new Map<string, (progress: FileAnnotationProgress) => void>();
@@ -109,10 +112,15 @@ export class AcpClient {
     transport: AcpTransport,
     private readonly handlers: AcpClientHandlers,
   ) {
-    this.rpc = new AcpJsonRpcConnection(transport, {
+    this.routes = new AcpProjectRoutes(handlers, (id) => this.promptUpdates.delete(id));
+    this.rpc = new AcpJsonRpcConnection<RequestRoute>(transport, {
       onNotification: (method, params) => this.handleNotification(method, params),
       onRequest: (method, params) => this.handleIncomingRequest(method, params),
       onDiagnostic: (message) => this.handlers.onDiagnostic?.(message),
+      onExit: (exit) => {
+        this.routes.dispose();
+        this.handlers.onExit?.(exit);
+      },
     });
     this.pix = new AcpPixExtensions((method, params, timeoutMs, signal) => (
       this.request(method, params, timeoutMs, signal)
@@ -139,9 +147,7 @@ export class AcpClient {
   }
 
   async newSession(cwd: string, draftConfig?: DraftSessionConfig): Promise<NewSessionResponse> {
-    const owner = this.beginActivityRequest();
-    try {
-      const response = await this.request<NewSessionResponse>("session/new", {
+    return this.routes.create(cwd, (owner) => this.request<NewSessionResponse>("session/new", {
         cwd,
         mcpServers: [],
         _meta: {
@@ -152,19 +158,7 @@ export class AcpClient {
             ...(draftConfig.thinkingLevel ? { "pix.draftThinking": draftConfig.thinkingLevel } : {}),
           } : {}),
         },
-      });
-      if (owner) this.handlers.onCompleteActivityRequest?.(owner, response.sessionId);
-      return response;
-    } finally {
-      if (owner) this.handlers.onCancelActivityRequest?.(owner);
-    }
-  }
-
-  private beginActivityRequest(): string | undefined {
-    if (!this.handlers.onBeginActivityRequest) return undefined;
-    const owner = crypto.randomUUID();
-    this.handlers.onBeginActivityRequest(owner);
-    return owner;
+      }), (id) => this.closeSession(id));
   }
 
   draftConfig(cwd: string, selection?: DraftSessionConfig, refreshModelUsage = false, includeUsageCache = false, includeSkills = false) {
@@ -180,18 +174,18 @@ export class AcpClient {
   }
 
   loadSession(sessionId: string, cwd: string): Promise<LoadSessionResponse> {
-    return this.request("session/load", {
+    return this.routes.load(sessionId, cwd, (owner) => this.request<LoadSessionResponse>("session/load", {
       sessionId,
       cwd,
       mcpServers: [],
       _meta: {
         "pix.lazyHistory": true,
-        ...(this.handlers.onOpenActivity ? { "pix.activityOwner": this.handlers.onOpenActivity(sessionId) } : {}),
+        ...(owner ? { "pix.activityOwner": owner } : {}),
       },
     // The backend owns bounded RPC readiness and fallback cleanup. A competing
     // 30s timer here hides its actionable startup error behind session/load.
     // Keep a longer backstop for hung local lifecycle/file-I/O waits.
-    }, 120_000);
+    }, 120_000));
   }
 
   sessionHistory(sessionId: string, full = false, cursor?: string): Promise<LazySessionHistory> {
@@ -251,8 +245,7 @@ export class AcpClient {
   }
 
   async forkSession(sessionId: string, cwd: string, entryId: string): Promise<ForkSessionResult> {
-    const owner = this.beginActivityRequest();
-    try {
+    return this.routes.create(cwd, async (owner) => {
       const response = await this.request<unknown>("session/fork", {
         sessionId,
         cwd,
@@ -262,7 +255,6 @@ export class AcpClient {
       if (!isRecord(response) || typeof response.sessionId !== "string") {
         throw new Error("session/fork returned an invalid response");
       }
-      if (owner) this.handlers.onCompleteActivityRequest?.(owner, response.sessionId);
       const configOptions = Array.isArray(response.configOptions)
         ? response.configOptions as SessionConfigOption[]
         : [];
@@ -271,9 +263,7 @@ export class AcpClient {
         ? meta["pix.selectedText"]
         : undefined;
       return { sessionId: response.sessionId, configOptions, ...(selectedText === undefined ? {} : { selectedText }) };
-    } finally {
-      if (owner) this.handlers.onCancelActivityRequest?.(owner);
-    }
+    }, (id) => this.closeSession(id));
   }
 
   reloadSession(sessionId: string): Promise<{ configOptions: SessionConfigOption[] }> {
@@ -393,11 +383,38 @@ export class AcpClient {
   }
 
   deleteSession(sessionId: string): Promise<Record<string, never>> {
-    return this.request("session/delete", { sessionId });
+    return this.retireSession("session/delete", sessionId);
   }
 
   closeSession(sessionId: string): Promise<Record<string, never>> {
-    return this.request("session/close", { sessionId });
+    return this.retireSession("session/close", sessionId);
+  }
+
+  private retireSession(method: string, sessionId: string): Promise<Record<string, never>> {
+    return this.routes.close(sessionId, () => this.request<Record<string, never>>(method, { sessionId }));
+  }
+
+  async releaseWorkspace(cwd: string, project: AcpProjectHandlers) {
+    if (!this.handlers.projectForWorkspace || this.routes.project(cwd) !== project) throw new Error("Project closed");
+    const result = await this.request<unknown>("pix/releaseWorkspace", { cwd }, 120_000);
+    if (!isRecord(result) || typeof result.released !== "boolean" || !Array.isArray(result.releasedSessionIds)
+      || !result.releasedSessionIds.every((id): id is string => typeof id === "string" && !!id)) {
+      throw new Error("Invalid workspace release response");
+    }
+    const ids: string[] = result.releasedSessionIds;
+    this.routes.retireReleased(project, ids);
+    return { released: result.released, releasedSessionIds: ids, reason: result.reason };
+  }
+
+  /** Retire every ACP session of one opening. The caller has consent to stop its runs. */
+  async closeProject(cwd: string, project: AcpProjectHandlers): Promise<unknown[]> {
+    if (!this.handlers.projectForWorkspace || this.routes.project(cwd) !== project) throw new Error("Project closed");
+    const results = await Promise.allSettled(this.routes.closeProject(project).map((id) => this.closeSession(id)));
+    return results.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
+  }
+
+  releaseProject(project: AcpProjectHandlers): void {
+    this.routes.release(project);
   }
 
   async prompt(
@@ -558,7 +575,10 @@ export class AcpClient {
   }
 
   async dispose(): Promise<void> {
+    this.routes.dispose();
     this.ragUpdates.clear();
+    this.annotateUpdates.clear();
+    this.selectionUpdates.clear();
     this.promptUpdates.clear();
     await this.rpc.dispose();
   }
@@ -569,6 +589,11 @@ export class AcpClient {
     timeoutMs: number | null = 30_000,
     signal?: AbortSignal,
   ): Promise<Response> {
+    if (method === "pix/registry/action" && this.handlers.projectForWorkspace && isRecord(params) && typeof params.cwd === "string") {
+      const owner = this.routes.registryRequest(params.cwd);
+      const lifetime = signal ? AbortSignal.any([signal, owner.signal]) : owner.signal;
+      return this.rpc.request<Response>(method, params, timeoutMs, lifetime, owner).finally(owner.abort);
+    }
     return this.rpc.request(method, params, timeoutMs, signal);
   }
 
@@ -597,7 +622,9 @@ export class AcpClient {
       else if (Array.isArray(params.sourceIds) && params.sourceIds.length <= 12
         && params.sourceIds.every(id => typeof id === "string" && id.length <= 512)) listener({ sourceIds: params.sourceIds as string[] });
     } else if (method === "session/update" && isRecord(params)) {
-      this.handlers.onSessionUpdate(params as SessionNotification);
+      const project = this.routes.event(params);
+      if (!project) return;
+      project.onSessionUpdate(params as SessionNotification);
       if (typeof params.sessionId === "string") {
         for (const listener of this.promptUpdates.get(params.sessionId) ?? []) listener();
       }
@@ -606,29 +633,29 @@ export class AcpClient {
         this.handlers.onRegistryChanged?.(params.generation, params.skills);
     } else if (method === PIX_SESSION_CATALOG_CHANGED_METHOD && isRecord(params)) {
       if (typeof params.cwd === "string" && params.cwd.length > 0) {
-        this.handlers.onSessionCatalogChanged?.(params.cwd);
+        this.routes.project(params.cwd)?.onSessionCatalogChanged?.(params.cwd);
       }
     } else if (method === PIX_USAGE_STATS_CHANGED_METHOD) {
       const notification = parseUsageStatsChangedNotification(params);
       if (notification) this.handlers.onUsageStatsChanged?.(notification);
     } else if (method === PIX_SESSION_STATE_METHOD) {
       const notification = parseSessionStateNotification(params);
-      if (notification) this.handlers.onSessionState?.(notification);
+      if (notification) this.routes.event(params)?.onSessionState?.(notification);
     } else if (method === "pix/session/queue_state") {
       try {
-        this.handlers.onQueueState?.(parseQueueState(params));
+        this.routes.event(params)?.onQueueState?.(parseQueueState(params));
       } catch (error) {
         this.handlers.onDiagnostic?.(`ignored invalid queue state: ${toError(error).message}`);
       }
     } else if (method === "pix/session/fork_ready" && isRecord(params)) {
       if (typeof params.sourceSessionId === "string" && typeof params.sessionId === "string"
         && typeof params.cwd === "string" && params.sessionId !== params.sourceSessionId) {
-        this.handlers.onForkReady?.({ sourceSessionId: params.sourceSessionId, sessionId: params.sessionId, cwd: params.cwd });
+        this.routes.event(params, true)?.onForkReady?.({ sourceSessionId: params.sourceSessionId, sessionId: params.sessionId, cwd: params.cwd });
       }
     } else if (method === "pix/session/queue_consumed" && isRecord(params)) {
       const queued = parseQueuedUserMessage(params.message);
       if (typeof params.sessionId === "string" && queued) {
-        this.handlers.onQueueConsumed?.(params.sessionId, queued);
+        this.routes.event(params)?.onQueueConsumed?.(params.sessionId, queued);
       }
     }
   }
@@ -637,7 +664,8 @@ export class AcpClient {
     if (method !== "elicitation/create" || !isRecord(params)) {
       throw new AcpIncomingRequestError(-32601, `unsupported client method: ${method}`);
     }
-    return this.handlers.onElicitation(params as CreateElicitationRequest);
+    const parent = isRecord(params._meta) ? this.rpc.pendingOwner(params._meta["pix.parentRequestId"]) : undefined;
+    return this.routes.ask(params as CreateElicitationRequest, parent);
   }
 
 

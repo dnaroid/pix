@@ -3,6 +3,7 @@ import panel from "./ProjectWikiPanel.svelte?raw";
 import search from "./ProjectWikiSearch.svelte?raw";
 import tree from "./ProjectWikiTree.svelte?raw";
 import preview from "./PreviewPane.svelte?raw";
+import previewEditor from "../app/project-preview-editor.ts?raw";
 
 describe("Wiki search integration", () => {
   it("replaces the redundant home row and configuration footer with scoped search", () => {
@@ -19,7 +20,7 @@ describe("Wiki search integration", () => {
   it("opens folders without indexes in Preview and prevents fake file actions", () => {
     expect(tree).toContain("onMissingIndex: (path) => onOpenFile(projectPath(path))");
     expect(tree).toContain('if (activePath === config.path) path = ""');
-    expect(preview).toContain("editable: () => editable && !file?.virtualWikiDirectory");
+    expect(previewEditor).toContain("!!file && !file.virtualWikiDirectory");
     expect(preview).toContain("file && !file.virtualWikiDirectory");
   });
 

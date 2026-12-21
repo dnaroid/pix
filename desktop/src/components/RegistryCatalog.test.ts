@@ -17,11 +17,9 @@ function catalog(snapshot?: RegistrySnapshot, loading = false, commands = contex
 }
 
 describe("RegistryCatalog session skills", () => {
-  it("shows a read-only migration report beside the live catalog", () => {
-    const html = catalog({ version: 1, configured: true, branch: "main", checkedAt: "now",
-      items: [], migration: "2/3 projects · 1 skipped" });
-    expect(html).toContain("Preview migration");
-    expect(html).toContain("2/3 projects · 1 skipped");
+  it("shows session skills beside the live catalog", () => {
+    const html = catalog({ version: 1, configured: true, branch: "main", checkedAt: "now", items: [] });
+    expect(html).not.toContain("Preview migration");
     expect(html).toContain("In context");
   });
 

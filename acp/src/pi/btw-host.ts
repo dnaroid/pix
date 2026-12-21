@@ -5,6 +5,10 @@ import { BtwService } from "../btw/service.js";
 const hosts = new WeakMap<AgentSession, BtwService>();
 const installed = new WeakSet<object>();
 
+export function btwBusy(session: AgentSession): boolean {
+	return hosts.get(session)?.isBusy ?? false;
+}
+
 /** The existing RPC adapter already owns this narrow private event-emission boundary. */
 function emit(session: AgentSession, event: unknown): void {
 	(session as unknown as { _emit: (event: unknown) => void })._emit(event);

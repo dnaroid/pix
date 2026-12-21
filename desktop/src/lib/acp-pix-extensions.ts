@@ -283,6 +283,7 @@ export class AcpPixExtensions {
       updates,
       deferredToolCallIds,
       ...(typeof response.cursor === "string" ? { cursor: response.cursor } : {}),
+      ...(typeof response.endCursor === "string" && /^\d+$/.test(response.endCursor) ? { endCursor: response.endCursor } : {}),
     };
   }
 

@@ -42,6 +42,7 @@
     lspInstall,
     lspInstallVisible,
     terminal,
+    terminalSelection,
     terminalVisible,
     wikiConflicts = null,
     wikiConflictsVisible = false,
@@ -67,6 +68,7 @@
     lspInstall: ComponentProps<typeof LspInstallPane> | null;
     lspInstallVisible: boolean;
     terminal: ComponentProps<typeof WorkbenchTerminalPane> | null;
+    terminalSelection?: ComponentProps<typeof WorkbenchTerminalPane>["selection"];
     terminalVisible: boolean;
     wikiConflicts?: (ComponentProps<typeof WikiConflictsTab> & { workspace: string }) | null;
     wikiConflictsVisible?: boolean;
@@ -172,7 +174,7 @@
         role="tabpanel"
         aria-labelledby="workbench-tab-terminal"
       >
-        <WorkbenchTerminalPane bind:this={terminalPane} {...terminal} />
+        <WorkbenchTerminalPane bind:this={terminalPane} {...terminal} selection={terminalSelection} />
       </div>
     {/if}
 

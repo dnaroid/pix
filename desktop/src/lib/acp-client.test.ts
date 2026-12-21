@@ -920,9 +920,9 @@ describe("ACP JSON-RPC client", () => {
     transport.message({
       jsonrpc: "2.0",
       id: requestAt(transport, 1).id,
-      result: { updates: [], deferredToolCallIds: [], cursor: "2048" },
+      result: { updates: [], deferredToolCallIds: [], cursor: "2048", endCursor: "4096" },
     });
-    await expect(history).resolves.toEqual({ updates: [], deferredToolCallIds: [], cursor: "2048" });
+    await expect(history).resolves.toEqual({ updates: [], deferredToolCallIds: [], cursor: "2048", endCursor: "4096" });
     await client.dispose();
   });
 

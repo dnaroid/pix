@@ -1,4 +1,3 @@
-import { migrationPreview } from "./migration-preview.js";
 import { registryBatch } from "./batch.js";
 import { openRegistryLibrary } from "./library/open.js";
 import { join } from "node:path";
@@ -163,10 +162,6 @@ export class DesktopRegistryService {
 	}
 
 	action(request: DesktopRegistryActionRequest, ctx: RegistryContext, signal?: AbortSignal): Promise<RegistryUiSnapshot> {
-		if (request.action === "migration-preview") {
-			return this.track(signal, (op, executor) => withRegistryLibrary(
-				() => migrationPreview(executor, ctx.cwd, request.projects, op), op));
-		}
 		const result = this.track(signal, (operationSignal, executor) => this.runAction(request, ctx, operationSignal, executor));
 		// The first action creates/opens the library; the sync then follows direct edits.
 		const sync = this.librarySync;

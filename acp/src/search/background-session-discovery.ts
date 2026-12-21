@@ -5,12 +5,14 @@ import { SessionCandidateCatalog, readSessionTitle } from "./session-discovery.j
 
 export interface BackgroundSessionRecord extends SessionMapRecord { nativeOnly?: boolean; createdAt?: number }
 /** Metadata supply is deliberately separate from interactive/manual SDK discovery. */
-export type SessionCandidateSource = Pick<SessionCandidateCatalog, "list" | "snapshot" | "dispose">;
+export type SessionCandidateSource = Pick<SessionCandidateCatalog, "list" | "snapshot" | "dispose">
+  & Partial<Pick<SessionCandidateCatalog, "release">>;
 export class BackgroundSessionDiscovery {
   constructor(private readonly records: (cwd: string) => Promise<readonly SessionMapRecord[]>,
     private readonly agentDir = getAgentDir(),
     private readonly catalog: SessionCandidateSource = new SessionCandidateCatalog()) {}
   dispose(): void { this.catalog.dispose(); }
+  async release(cwd: string) { await this.catalog.release?.(cwd, this.agentDir); }
   async snapshot(cwd: string, signal: AbortSignal): Promise<string> {
     const records = await this.records(cwd);
     return this.catalog.snapshot(cwd, this.agentDir, signal, records.map(r => r.piSessionPath), records);

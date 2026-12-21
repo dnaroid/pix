@@ -3,11 +3,14 @@
   import { createPackageScriptsController } from "./package-scripts-controller.svelte";
   import TerminalSessionsPane, { type TerminalSurfaceHandle } from "./TerminalSessionsPane.svelte";
 
-  let { workspace }: { workspace: string } = $props();
+  import type { TerminalMemory } from "../app/project-view-memory";
+
+  let { workspace, selection }: { workspace: string; selection?: TerminalMemory } = $props();
 
   let terminalView = $state<TerminalSurfaceHandle | null>(null);
   const controller = createPackageScriptsController({
     workspace: () => workspace,
+    selection: () => selection,
     terminalView: () => terminalView,
   });
   const terminals = $derived(controller.terminals);
@@ -29,6 +32,7 @@
 
 <section class="relative h-full min-h-0 min-w-0 w-full overflow-hidden bg-code" aria-label="Terminal">
   <TerminalSessionsPane
+    screenOwner={controller.screenOwner}
     {workspace}
     {terminals}
     {activeTerminalId}

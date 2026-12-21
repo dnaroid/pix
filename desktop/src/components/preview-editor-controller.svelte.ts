@@ -74,6 +74,7 @@ interface PreviewEditorControllerOptions {
 export function createPreviewEditorController(options: PreviewEditorControllerOptions) {
   const state = $state({
     editing: false,
+    mode: "visual" as "visual" | "source",
     draft: "",
     saving: false,
     checking: false,
@@ -289,21 +290,21 @@ export function createPreviewEditorController(options: PreviewEditorControllerOp
     });
   }
 
-  $effect(synchronizeSource);
-  $effect(() => () => { dispose(); });
-
-  // Guard direct bindings as well as updateDraft(); completion checks also
-  // compare the text synchronously, before any write can start.
-  $effect(() => {
-    const draft = state.draft;
-    untrack(() => {
-      if ((pendingCheck?.snapshot.editing && pendingCheck.snapshot.content !== draft)
-        || (reviewedDraft?.editing && reviewedDraft.content !== draft)) clearKnowledge();
+  // The project, not the currently mounted Preview pane, owns these effects.
+  const stopEffects = $effect.root(() => {
+    $effect(synchronizeSource);
+    // Guard direct bindings as well as updateDraft(); completion checks also
+    // compare the text synchronously, before any write can start.
+    $effect(() => {
+      const draft = state.draft;
+      untrack(() => {
+        if ((pendingCheck?.snapshot.editing && pendingCheck.snapshot.content !== draft)
+          || (reviewedDraft?.editing && reviewedDraft.content !== draft)) clearKnowledge();
+      });
     });
-  });
-
-  $effect(() => {
-    options.onDirtyChange()?.(dirty());
+    $effect(() => {
+      options.onDirtyChange()?.(dirty());
+    });
   });
 
   function begin(): void {
@@ -500,6 +501,7 @@ export function createPreviewEditorController(options: PreviewEditorControllerOp
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    stopEffects();
     editGeneration += 1;
     clearKnowledge();
     stampSource = verifiedStampSource = invalidatedStampSource = undefined;
@@ -508,6 +510,8 @@ export function createPreviewEditorController(options: PreviewEditorControllerOp
     state.savedKnowledgeStamp = undefined;
     state.savedKnowledgeReport = undefined;
     state.saving = false;
+    state.editing = false;
+    state.draft = "";
   }
 
   function handleKeydown(event: KeyboardEvent): void {
@@ -545,6 +549,7 @@ export function createPreviewEditorController(options: PreviewEditorControllerOp
       return job?.state === "completed" ? job.error : undefined;
     },
     get canEdit() { return canEdit(); },
+    get canCheckKnowledge() { return Boolean(options.onEnqueueKnowledgeCheck?.() || options.onCheckKnowledge?.()); },
     get dirty() { return dirty(); },
     get savedKnowledgeStamp() {
       // Read reactive state before the ownership gates: initial verification and

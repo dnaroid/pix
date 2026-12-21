@@ -82,6 +82,57 @@ describe("Desktop connection ownership", () => {
     await store.dispose();
   });
 
+  it("resolves background owners only from the current client generation", async () => {
+    const { options } = fixture();
+    const project = { ...options, onSessionCatalogChanged: vi.fn() };
+    const store = createConnectionStore({ ...options, projectForWorkspace: (cwd) => cwd === "/background" ? project : undefined });
+    await store.connect();
+    const old = rpc.clients[0]!.handlers.projectForWorkspace!;
+    expect(old("/background")).toBe(project);
+    expect(old("/workspace")).toBeUndefined();
+    const reconnecting = store.reconnect();
+    expect(old("/background")).toBeUndefined();
+    await reconnecting;
+    const current = rpc.clients[1]!.handlers.projectForWorkspace!;
+    expect(old("/background")).toBeUndefined();
+    expect(current("/background")).toBe(project);
+    await store.dispose();
+    expect(current("/background")).toBeUndefined();
+  });
+
+  it("automatically retries a shared crash only once, without saving shared stderr under the selected folder", async () => {
+    const { options } = fixture();
+    const store = createConnectionStore({ ...options, projectForWorkspace: () => options });
+    const crash = { generation: 1, code: 1, success: false, requested: false, error: null };
+    await store.connect();
+    rpc.clients[0]!.handlers.onExit?.(crash);
+    expect(store.client).toBeNull();
+    await vi.waitFor(() => expect(store.status).toBe("ready"));
+    expect(options.openWorkspaceSession).toHaveBeenCalledTimes(2);
+    expect(native.invoke).not.toHaveBeenCalled();
+    rpc.clients[0]!.handlers.onExit?.(crash);
+    rpc.clients[1]!.handlers.onExit?.({ ...crash, generation: 2 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.status).toBe("error");
+    expect(options.onDisconnect).toHaveBeenCalledTimes(2);
+    expect(rpc.clients).toHaveLength(2);
+    await store.dispose();
+  });
+
+  it("cancels the queued automatic retry if the window closes during shutdown", async () => {
+    const { options } = fixture();
+    const store = createConnectionStore({ ...options, projectForWorkspace: () => options });
+    await store.connect();
+    const release = deferred<void>();
+    rpc.clients[0]!.dispose.mockReturnValue(release.promise);
+    rpc.clients[0]!.handlers.onExit?.({ generation: 1, code: 1, success: false, requested: false, error: null });
+    const close = store.dispose();
+    release.resolve();
+    await close;
+    expect(store.status).toBe("stopped");
+    expect(rpc.clients).toHaveLength(1);
+  });
+
   it("does not resurrect a client when disposed during reconnect teardown", async () => {
     const { store } = fixture();
     await store.connect();

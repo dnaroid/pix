@@ -11,6 +11,7 @@ import {
 } from "../lib/workbench-tabs";
 
 type DesktopRootEffectsOptions = {
+  visible: () => boolean;
   statusReady: () => boolean;
   registryStartupState: () => RegistryStartupState;
   refreshRegistry: () => void;
@@ -51,6 +52,10 @@ export function createDesktopRootEffects(options: DesktopRootEffectsOptions) {
   let previousConversationWorkbenchTabId: WorkbenchTabId | null = null;
 
   $effect(() => {
+    if (!options.visible()) {
+      runtimeStatusActivationKey = "";
+      return;
+    }
     const sessionId = options.activeSessionId();
     const modelThinking = modelThinkingConfigState(options.configOptions());
     const currentModel = modelThinking.currentModel?.ref ?? "";
@@ -62,7 +67,13 @@ export function createDesktopRootEffects(options: DesktopRootEffectsOptions) {
     const key = `${sessionId}\0${currentModel}\0${currentThinking}`;
     if (runtimeStatusActivationKey === key) return;
     runtimeStatusActivationKey = key;
-    queueMicrotask(() => void options.refreshRuntimeStatus(sessionId, true));
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled && options.visible() && options.activeSessionId() === sessionId) {
+        void options.refreshRuntimeStatus(sessionId, true);
+      }
+    });
+    return () => { cancelled = true; };
   });
 
   $effect(() => {
@@ -102,6 +113,7 @@ export function createDesktopRootEffects(options: DesktopRootEffectsOptions) {
   });
 
   $effect(() => {
+    if (!options.visible()) return;
     const sessionId = workbenchSessionId(options.activeWorkbenchTabId());
     if (sessionId) options.markSessionTabViewed(sessionId);
   });

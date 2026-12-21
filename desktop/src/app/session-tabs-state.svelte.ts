@@ -11,19 +11,13 @@ import { createSessionTabModelState } from "./session-tab-model-state.svelte";
 
 export type SessionSelectorMode = "open" | "delete";
 
-export function createSessionTabsState() {
+/** The three persisted maps are window-wide. Each project owns only its live selection. */
+export function createWindowTabStorage() {
   const activeStorageKey = windowLayoutKey("activeSessions");
   const tabsStorageKey = windowLayoutKey("sessionTabs");
   const models = createSessionTabModelState();
-  let restoredIds = $state<string[] | null>(null);
-  let locallyOpenedIds = $state<string[]>([]);
-  let closedIds = $state<string[]>([]);
-  let selectorOpen = $state(false);
-  let selectorQuery = $state("");
-  let selectorMode = $state<SessionSelectorMode>("open");
   let activeSessionIds = $state.raw(new SvelteMap<string, string>());
   let persistedSessionTabIds = $state.raw(new SvelteMap<string, string[]>());
-  let restoredWorkspace: string | null = null;
 
   function setActiveSessionIds(value: ReadonlyMap<string, string>): void {
     activeSessionIds = new SvelteMap(value);
@@ -87,6 +81,27 @@ export function createSessionTabsState() {
     }
   }
 
+  return {
+    models, setActiveSessionIds, setSessionTabIds, activeForProject, sessionTabsForProject,
+    rememberActive, forgetActive, relocateWorkspace,
+    saveTabs(workspace: string, ids: string[]) {
+      persistedSessionTabIds.set(workspace, ids);
+      models.retain(workspace, ids);
+      persistSessionTabIds();
+    },
+  };
+}
+
+export function createSessionTabsState(storage = createWindowTabStorage()) {
+  const { saveTabs, ...shared } = storage;
+  let restoredWorkspace: string | null = null;
+  let restoredIds = $state<string[] | null>(null);
+  let locallyOpenedIds = $state<string[]>([]);
+  let closedIds = $state<string[]>([]);
+  let selectorOpen = $state(false);
+  let selectorQuery = $state("");
+  let selectorMode = $state<SessionSelectorMode>("open");
+
   function currentVisibleIds(): string[] | null {
     if (restoredIds === null) return null;
     const closed = new Set(closedIds);
@@ -104,9 +119,7 @@ export function createSessionTabsState() {
     if (!restoredWorkspace) return;
     const current = currentVisibleIds();
     if (current === null) return;
-    persistedSessionTabIds.set(restoredWorkspace, current);
-    models.retain(restoredWorkspace, current);
-    persistSessionTabIds();
+    saveTabs(restoredWorkspace, current);
   }
 
   function mergeRestored(
@@ -117,7 +130,7 @@ export function createSessionTabsState() {
     if (restoredWorkspace !== projectPath) {
       restoredWorkspace = projectPath;
       const initial = restoreDesktopSessionTabs(
-        sessionTabsForProject(projectPath),
+        shared.sessionTabsForProject(projectPath),
         incomingIds,
         availableIds,
       );
@@ -214,20 +227,13 @@ export function createSessionTabsState() {
   }
 
   return {
-    models,
+    ...shared,
     get restoredIds() { return restoredIds; },
     get locallyOpenedIds() { return locallyOpenedIds; },
     get closedIds() { return closedIds; },
     get selectorOpen() { return selectorOpen; },
     get selectorQuery() { return selectorQuery; },
     get selectorMode() { return selectorMode; },
-    setActiveSessionIds,
-    setSessionTabIds,
-    activeForProject,
-    sessionTabsForProject,
-    rememberActive,
-    forgetActive,
-    relocateWorkspace,
     mergeRestored,
     replace,
     show,

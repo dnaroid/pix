@@ -508,6 +508,28 @@ describe("transcript scroll scheduling", () => {
     expect(pane.scrollTop).toBe(1500);
   });
 
+  it("restores separate reading positions even when a rapid project switch reuses the same session key", () => {
+    const { controller, pane, runFrame } = setup();
+    const a = new Map();
+    const b = new Map();
+    controller.activateSession("session-1", a);
+    runFrame();
+    pane.scrollTop = 90;
+    controller.handleScroll();
+    controller.activateSession("session-1", b);
+    runFrame();
+    expect(controller.followsLatest).toBe(true);
+    pane.scrollTop = 170;
+    controller.handleScroll();
+    controller.activateSession("session-1", a);
+    controller.activateSession("session-1", b);
+    controller.activateSession("session-1", a);
+    runFrame();
+    expect(pane.scrollTop).toBe(90);
+    expect(b.get("session-1")).toEqual({ followsLatest: false, scrollTop: 170 });
+    controller.dispose();
+  });
+
   it("preserves conversation positions when switching sessions through a hidden pane", () => {
     const { controller, pane, runFrame, activateSession } = setup();
     activateSession("session-1");

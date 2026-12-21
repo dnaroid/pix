@@ -2,7 +2,8 @@ import type { AcpExit, AcpTransport } from "./acp-client-types";
 
 type JsonRpcId = string | number;
 
-interface PendingRequest {
+interface PendingRequest<Owner> {
+  readonly owner?: Owner;
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: Error) => void;
   readonly timer?: ReturnType<typeof setTimeout>;
@@ -22,6 +23,11 @@ export interface AcpJsonRpcHandlers {
   readonly onExit?: (exit: AcpExit) => void;
 }
 
+/** Resolve ownership in the same turn as serialization, after all async handlers. */
+export class AcpGuardedResponse {
+  constructor(readonly resolve: () => unknown) {}
+}
+
 export class AcpRequestError extends Error {
   constructor(message: string, readonly code: number, readonly data?: unknown) {
     super(message);
@@ -36,9 +42,9 @@ export class AcpIncomingRequestError extends Error {
   }
 }
 
-export class AcpJsonRpcConnection {
+export class AcpJsonRpcConnection<Owner extends { abort(): void } = never> {
   private nextId = 1;
-  private readonly pending = new Map<JsonRpcId, PendingRequest>();
+  private readonly pending = new Map<JsonRpcId, PendingRequest<Owner>>();
   private disposed = false;
   private disposal: Promise<void> | null = null;
 
@@ -60,11 +66,16 @@ export class AcpJsonRpcConnection {
     });
   }
 
+  pendingOwner(id: unknown): Owner | undefined {
+    return isJsonRpcId(id) ? this.pending.get(id)?.owner : undefined;
+  }
+
   request<Response>(
     method: string,
     params: unknown,
     timeoutMs: number | null = 30_000,
     signal?: AbortSignal,
+    owner?: Owner,
   ): Promise<Response> {
     if (this.disposed) return Promise.reject(new Error("ACP client is disposed"));
     if (signal?.aborted) return Promise.reject(abortError(signal));
@@ -78,6 +89,7 @@ export class AcpJsonRpcConnection {
         this.cancelRemoteRequest(id, sent);
       }, timeoutMs);
       this.pending.set(id, {
+        owner,
         resolve: (value) => resolve(value as Response),
         reject,
         ...(timer ? { timer } : {}),
@@ -169,7 +181,8 @@ export class AcpJsonRpcConnection {
   private async handleIncomingRequest(message: Record<string, unknown>): Promise<void> {
     if (!isJsonRpcId(message.id) || typeof message.method !== "string") return;
     try {
-      const result = await this.handlers.onRequest(message.method, message.params);
+      const response = await this.handlers.onRequest(message.method, message.params);
+      const result = response instanceof AcpGuardedResponse ? response.resolve() : response;
       await this.send({ jsonrpc: "2.0", id: message.id, result });
     } catch (error) {
       const requestError = error instanceof AcpIncomingRequestError ? error : undefined;
@@ -181,12 +194,13 @@ export class AcpJsonRpcConnection {
     return this.send({ jsonrpc: "2.0", id, error: { code, message } });
   }
 
-  private takePending(id: JsonRpcId): PendingRequest | undefined {
+  private takePending(id: JsonRpcId): PendingRequest<Owner> | undefined {
     const pending = this.pending.get(id);
     if (!pending) return undefined;
     this.pending.delete(id);
     if (pending.timer) clearTimeout(pending.timer);
     pending.removeAbortListener?.();
+    pending.owner?.abort();
     return pending;
   }
 

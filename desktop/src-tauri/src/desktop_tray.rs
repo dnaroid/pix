@@ -13,6 +13,17 @@ fn tray_enabled(source: &str) -> Result<bool, String> {
         == Some(true))
 }
 
+/// Menu-bar tooltip of one project's attention icon: its folder name.
+#[cfg(any(target_os = "macos", test))]
+fn project_tooltip(workspace: &str) -> String {
+    std::path::Path::new(workspace)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .map(|name| format!("Pix — {name}"))
+        .unwrap_or_else(|| "Pix".into())
+}
+
 /// Native workspace title without the leading application name.
 #[cfg(any(target_os = "macos", test))]
 fn display_title(title: &str) -> String {
@@ -109,7 +120,14 @@ mod native {
         Ok(())
     }
 
-    fn activate_project(app: &AppHandle, label: &str) {
+    #[derive(Clone, serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Activation {
+        workspace: String,
+        session_id: Option<String>,
+    }
+
+    fn activate_project(app: &AppHandle, label: &str, workspace: &str) {
         let Some(window) = app.get_webview_window(label) else {
             return;
         };
@@ -119,14 +137,18 @@ mod native {
                 .0
                 .lock()
                 .ok()
-                .and_then(|state| state.project_session(label, view as usize))
+                .and_then(|state| state.project_session(label, view as usize, workspace))
         });
         crate::desktop_notification::foreground_window(&window);
         if let Some(session_id) = session_id {
+            let payload = Activation {
+                workspace: workspace.to_owned(),
+                session_id,
+            };
             if let Err(error) = app.emit_to(
                 EventTarget::webview_window(label),
                 "desktop-tray-activated",
-                session_id,
+                payload,
             ) {
                 crate::logging::error(module_path!(), format!("tray activation: {error}"));
             }
@@ -152,28 +174,30 @@ mod native {
         } else {
             Vec::new()
         };
-        let next = icons.iter().map(|(label, _)| label.clone()).collect();
+        let next = icons.iter().map(|entry| entry.key.clone()).collect();
         let previous = state.replace_shown(next);
         drop(state);
         let mut result = Ok(());
-        for label in previous
+        for key in previous
             .iter()
-            .filter(|label| !icons.iter().any(|(l, _)| l == *label))
+            .filter(|key| !icons.iter().any(|entry| &entry.key == *key))
         {
-            app.remove_tray_by_id(&format!("{PROJECT_ID_PREFIX}{label}"));
+            app.remove_tray_by_id(&format!("{PROJECT_ID_PREFIX}{key}"));
         }
-        for (label, icon) in icons {
-            let id = format!("{PROJECT_ID_PREFIX}{label}");
-            let tooltip = app
-                .get_webview_window(&label)
-                .and_then(|window| window.title().ok())
-                .map(|title| super::display_title(&title))
-                .unwrap_or_else(|| "Pix".into());
+        for crate::desktop_tray_attention::ProjectIconEntry {
+            key,
+            label,
+            workspace,
+            icon,
+        } in icons
+        {
+            let id = format!("{PROJECT_ID_PREFIX}{key}");
+            let tooltip = super::project_tooltip(&workspace);
             let outcome = if let Some(tray) = app.tray_by_id(&id) {
                 tray.set_icon(Some(icon))
                     .and_then(|_| tray.set_tooltip(Some(tooltip)))
             } else {
-                let target = label.clone();
+                let (target, project) = (label.clone(), workspace.clone());
                 TrayIconBuilder::with_id(id)
                     .icon(icon)
                     .icon_as_template(false)
@@ -184,7 +208,7 @@ mod native {
                         if exiting(app) || !is_show_all_click(&event) {
                             return;
                         }
-                        activate_project(app, &target);
+                        activate_project(app, &target, &project);
                     })
                     .build(app)
                     .map(|_| ())
@@ -384,26 +408,22 @@ mod native {
             .lock()
             .map(|mut state| state.shutdown())
             .unwrap_or_default();
-        for label in shown {
-            app.remove_tray_by_id(&format!("{PROJECT_ID_PREFIX}{label}"));
+        for key in shown {
+            app.remove_tray_by_id(&format!("{PROJECT_ID_PREFIX}{key}"));
         }
         app.remove_tray_by_id(TRAY_ID);
     }
 
     pub(super) async fn set_attention(
         window: tauri::WebviewWindow,
-        value: bool,
-        icon: Option<String>,
-        session_id: Option<String>,
+        entries: Vec<crate::desktop_tray_attention::Input>,
     ) -> Result<(), String> {
-        // Decode off the main thread; a bad badge never blocks attention itself.
-        let icon = match icon.filter(|_| value) {
-            Some(data) => {
-                match crate::run_blocking(move || {
-                    crate::desktop_tray_attention::decode_project_icon(&data)
-                })
-                .await
-                {
+        use crate::desktop_tray_attention::{decode_project_icon, Entry, MAX_ENTRIES};
+        let mut decoded = Vec::with_capacity(entries.len().min(MAX_ENTRIES));
+        for input in entries.into_iter().take(MAX_ENTRIES) {
+            // Decode off the main thread; a bad badge never blocks attention itself.
+            let icon = match input.icon {
+                Some(data) => match crate::run_blocking(move || decode_project_icon(&data)).await {
                     Ok(icon) => Some(icon),
                     Err(error) => {
                         crate::logging::error(
@@ -412,10 +432,15 @@ mod native {
                         );
                         None
                     }
-                }
-            }
-            None => None,
-        };
+                },
+                None => None,
+            };
+            decoded.push(Entry {
+                workspace: input.workspace,
+                session_id: input.session_id,
+                icon,
+            });
+        }
         let app = window.app_handle().clone();
         let (tx, rx) = tokio::sync::oneshot::channel();
         app.run_on_main_thread(move || {
@@ -433,14 +458,7 @@ mod native {
                     .0
                     .lock()
                     .map_err(|error| error.to_string())?
-                    .set(
-                        window.label(),
-                        invoking_id,
-                        current_id,
-                        value,
-                        icon,
-                        session_id,
-                    );
+                    .set(window.label(), invoking_id, current_id, decoded);
                 let menu_result = update_menu(app);
                 let icon_result = update_icon(app);
                 let project_result = update_project_icons(app);
@@ -525,15 +543,16 @@ pub(crate) fn destroyed(app: &tauri::AppHandle, label: &str) {
 #[tauri::command]
 pub(crate) async fn desktop_set_tray_attention(
     window: tauri::WebviewWindow,
-    attention: bool,
-    icon: Option<String>,
-    session_id: Option<String>,
+    entries: Vec<crate::desktop_tray_attention::Input>,
 ) -> Result<(), String> {
+    if entries.len() > crate::desktop_tray_attention::MAX_ENTRIES {
+        return Err("too many tray attention entries".into());
+    }
     #[cfg(target_os = "macos")]
-    return native::set_attention(window, attention, icon, session_id).await;
+    return native::set_attention(window, entries).await;
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (window, attention, icon, session_id);
+        let _ = (window, entries);
         Ok(())
     }
 }
@@ -604,6 +623,12 @@ mod tests {
                 ("pix.tray.window.b".into(), "repo (b)".into()),
             ]
         );
+    }
+
+    #[test]
+    fn project_tooltip_names_the_project_folder() {
+        assert_eq!(project_tooltip("/Users/me/repo"), "Pix — repo");
+        assert_eq!(project_tooltip("/"), "Pix");
     }
 
     #[test]

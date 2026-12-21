@@ -22,10 +22,8 @@ type WorkbenchControllerRef = {
 type DesktopCommandServicesOptions = {
   platform: DesktopShortcutPlatform;
   activeFormElicitation: () => boolean;
-  anyPromptRunning: () => boolean;
+  canChooseWorkspace: () => boolean;
   sessionMutationRunning: () => boolean;
-  tasksSaving: () => boolean;
-  taskActionId: () => string | null;
   activeConversationWorkbenchTabId: () => WorkbenchTabId | null;
   activeWorkbenchTabId: () => WorkbenchTabId | null;
   activeWorkbenchTabKind: () => WorkbenchTabKind | undefined;
@@ -54,10 +52,8 @@ export function createDesktopCommandServices(options: DesktopCommandServicesOpti
   const controller = createDesktopCommandController({
     platform: options.platform,
     activeFormElicitation: options.activeFormElicitation,
-    anyPromptRunning: options.anyPromptRunning,
+    canChooseWorkspace: options.canChooseWorkspace,
     sessionMutationRunning: options.sessionMutationRunning,
-    tasksSaving: options.tasksSaving,
-    taskActionId: options.taskActionId,
     activeConversationWorkbenchTabId: options.activeConversationWorkbenchTabId,
     activeWorkbenchTabId: options.activeWorkbenchTabId,
     activeWorkbenchTabKind: options.activeWorkbenchTabKind,

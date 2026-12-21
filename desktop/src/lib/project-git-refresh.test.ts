@@ -4,7 +4,23 @@ import { createProjectGitRefresh } from "./project-git-refresh";
 afterEach(() => vi.useRealTimers());
 
 describe("Project Explorer local Git refresh", () => {
-  it("slows unfocused/hidden windows and refreshes immediately on refocus", async () => {
+  it("does not rearm on a hidden completion or queue duplicate work on return", async () => {
+    vi.useFakeTimers();
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    const controller = createProjectGitRefresh(refresh, 5000, () => true);
+    const first = controller.request();
+    controller.setVisible(false);
+    await first;
+    await controller.request();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    controller.setVisible(true);
+    controller.setVisible(true);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    controller.dispose();
+  });
+
+  it("slows unfocused windows and refreshes immediately on refocus", async () => {
     vi.useFakeTimers();
     let foreground = false;
     const refresh = vi.fn().mockResolvedValue(undefined);

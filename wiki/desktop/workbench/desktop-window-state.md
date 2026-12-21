@@ -94,7 +94,7 @@ save or process stop.
 - Version 1 `open-windows.json` snapshots may include optional `closedWindows`
   history (oldest first, at most 32 entries); snapshots without it remain valid.
   History persists across clean Quit but is optional and evicted oldest-first
-  before live membership if needed to satisfy the existing 64 KiB snapshot
+  before live membership if needed to satisfy the 256 KiB snapshot
   bound. Historical closed identities from before this history was introduced
   cannot be reconstructed. Reused geometry follows the same monitor validation
   as restored live windows.
@@ -121,6 +121,25 @@ save or process stop.
 - Geometry is keyed by stable window label. Membership/workspaces/logical geometry use a versioned,
   bounded `open-windows.json` in the same application configuration directory,
   atomically replaced during clean exit on the existing shutdown worker.
+- Each saved window stores an ordered `projects` list and the selected
+  `workspace`. Snapshots without `projects` read as `[workspace]`; older builds
+  read only `workspace`. Every open project, not only the selected one, counts for
+  the workspace-open-elsewhere check, relocation, the duplicate guard and
+  closed-window reuse. A window holds at most 32 projects; the snapshot is
+  limited to 256 KiB.
+- Before the primary file is replaced, its previous readable content is kept as
+  `open-windows.json.prev`, which is loaded if the primary is unreadable. An
+  unreadable snapshot is never overwritten by an empty layout. When a non-empty
+  layout replaces an unreadable primary, its bytes are first kept as
+  `open-windows.json.unreadable`; an existing preserved copy is not overwritten.
+- Restore route: `index.html?restoreWindow=1&workspace=<selected>&project=<path>…`.
+  The selected project starts first. Other listed projects are dormant icons with
+  no pi session and no sleep/wake RPC until first shown, including when revealed
+  by closing the selected project. A URL without the restore marker opens only
+  its own project; a reload URL keeps the window's membership.
+- A restored project whose folder is missing shows a toast with **Locate…** and
+  **Remove**. Locate closes the old opening first, then relocates the saved
+  state; if closing is declined, nothing changes.
 - Frontend pane layout uses localStorage keys under
   `pix.desktop.windowLayout.<encoded-window-label>.<preference>`. Windows sharing
   a project or webview origin cannot overwrite each other's layout. Reload and

@@ -179,6 +179,11 @@ Port order follows the mapping layers proven by upstream `pi-acp`
    it, dialogs are cancelled immediately so runs never stall. `session/close`
    cancels dialogs still pending an answer. Verified live against a real pi
    0.84.4 with a project-local extension.
+   Sessionless Registry dialogs have
+   no Pi session: their `elicitation/create` keeps the legacy dialog
+   `requestId` and carries the actual parent JSON-RPC request id in
+   `_meta["pix.parentRequestId"]` so a later response can be routed to the
+   right concurrent action.
 4. **Sessions** — done. A persistent session map
    (`~/.pi/agent/pix-acp/sessions.json`) ties ACP session ids to pi session
    files: `session/list` (cwd filter, newest first), `session/load`
@@ -193,6 +198,35 @@ Port order follows the mapping layers proven by upstream `pi-acp`
    `/follow-up`, `/model [provider/id]`, `/thinking`); other `/…` text
    (extension commands, prompt templates, `/skill:*`) is passed through to
    pi's native expansion. Verified live against pi 0.84.4.
+   For the `pix-desktop` client, `session/load`, `session/resume` and
+   `session/fork` check the requested `cwd` against the session's workspace
+   (pending new session, live session, or persisted record) before attaching
+   or replacing anything and reject a mismatch; other ACP clients may change
+   `cwd` explicitly. Subagent viewers apply the same check.
+   Desktop's project rail (several projects per window) keys each session route
+   by its `activityOwner`
+   token (`_meta["pix.activityOwner"]`, or `activityOwner` on session-state
+   notifications). Events whose token does not match the live route for that
+   session are dropped. One ACP connection serves all openings in a window.
+   An unexpected exit after initialization retires the old routes and permits
+   one automatic reconnect. Desktop re-reads catalogs, selection, history and
+   queue state without resending prompts. Automatic queue consumption stays
+   blocked per chat until an explicit prompt starts there.
+   Idle workspace release uses the private `pix/releaseWorkspace` request
+   (`acp/src/acp/workspace-release.ts`). Pi SDK 1.10 private idle admission
+   (`acp/src/pi/idle-release.js`) retires a session only when every hook it
+   checks is present and idle, including shell, quota, observer and subagent
+   state. A missing or busy hook refuses the release. Retired sessions are
+   reported as `releasedSessionIds`; a partial or uncertain result invalidates
+   cached readiness before any lazy wake. If shutdown is requested or acknowledged but the
+   pi process has not exited within the deadline, the session keeps its
+   ownership (no second writer). Until the exit is observed, `session/load`
+   and `session/resume` for that session are refused with
+   "Session retirement is unresolved" (`pix-acp-agent.ts`).
+   While a workspace is being released, requests for it are refused with
+   "Workspace is being released". A request that names only an unloaded
+   session resolves its project from the session map first, so releasing one
+   project does not refuse history reads of another project's sessions.
 5. **pix extras** — client image attach is forwarded through `session/prompt`,
    and `export_html` is exposed via `/export` (see step 4). Desktop's private
    runtime-status request retrieves model quotas through Pix's shared usage

@@ -60,6 +60,7 @@ export function createBackgroundJobsStore(options: BackgroundJobsStoreOptions) {
   }
 
   return {
+    get running() { return [...snapshots.values()].some((snapshot) => snapshot.running > 0); },
     state: (sessionId: string | null) => (sessionId ? snapshots.get(sessionId) : undefined),
     isPending: (sessionId: string | null, command: string) => !!sessionId && pending.has(`${sessionId}\u0000${command}`),
     handleSessionState,

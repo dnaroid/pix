@@ -96,6 +96,11 @@ export default function headsUp(pi: ExtensionAPI, settingsLoader = loadHeadsUpSe
 	}
 	pi.on("session_start", (_event, ctx) => {
 		const run = initialize(ctx); initializing = run;
+		if (ctx.mode === "rpc") {
+			const generation = epoch;
+			(ctx.sessionManager as unknown as Record<symbol, unknown>)[Symbol.for("pix.observer.busy")] =
+				() => generation !== epoch || !!initializing || !!controller?.isBusy;
+		}
 		return run.finally(() => { if (initializing === run) initializing = undefined; });
 	});
 	pi.on("session_shutdown", shutdown);

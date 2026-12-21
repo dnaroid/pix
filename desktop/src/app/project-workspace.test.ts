@@ -75,6 +75,18 @@ describe("project shortcut actions", () => {
 });
 
 describe("project workspace startup restore", () => {
+  it("restores the ordered project set only from a native route that includes the selection", () => {
+    const storage = { getItem: () => null };
+    const route = "http://localhost/?restoreWindow=1&workspace=%2Fb&project=%2Fa&project=%2Fb&project=rel&project=%2Fa";
+    expect(restoreProjectWorkspace(route, storage).projects).toEqual(["/a", "/b"]);
+    // An explicit URL without a restore marker opens only its project.
+    expect(restoreProjectWorkspace("http://localhost/?workspace=%2Fb&project=%2Fa", storage).projects).toEqual(["/b"]);
+    // A list that does not contain the selection is ignored.
+    expect(restoreProjectWorkspace("http://localhost/?restoreWindow=1&workspace=%2Fc&project=%2Fa", storage).projects)
+      .toEqual(["/c"]);
+    expect(restoreProjectWorkspace("http://localhost/?restoreWindow=1&workspace=", storage).projects).toEqual([]);
+  });
+
   it("keeps an explicitly restored empty window empty instead of opening another window's last project", () => {
     const restored = restoreProjectWorkspace("http://localhost/?restoreWindow=1&workspace=", {
       getItem: (key) => key === WORKSPACE_STORAGE_KEY ? "/another-window" : null,

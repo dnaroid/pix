@@ -39,6 +39,7 @@ export function createSessionUpdateBatcher(options: SessionUpdateBatcherOptions)
   let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
   let generation = 0;
   let disposed = false;
+  let visible = true;
 
   function enqueue(notification: SessionNotification): void {
     if (disposed) return;
@@ -49,21 +50,33 @@ export function createSessionUpdateBatcher(options: SessionUpdateBatcherOptions)
       cancellation: options.promptCancellation?.(notification.sessionId),
     });
     pendingCounts.set(notification.sessionId, (pendingCounts.get(notification.sessionId) ?? 0) + 1);
+    // A throttled WebView must not retain an unbounded queue of raw
+    // notifications. Reduce one ordinary batch at the high-water mark;
+    // never discard events that might not yet be persisted by ACP.
+    if (!visible && pending.length - pendingOffset >= MAX_UPDATES_PER_FRAME * 2) flush();
+    else schedule();
+  }
+
+  function setVisible(value: boolean): void {
+    if (disposed || visible === value) return;
+    visible = value;
+    cancelScheduled();
     schedule();
   }
 
   function schedule(): void {
-    if (frame !== null || pendingOffset === pending.length || disposed) return;
+    if (fallbackTimer !== null || pendingOffset === pending.length || disposed) return;
     const scheduledGeneration = generation;
     const run = () => {
       if (scheduledGeneration !== generation || disposed) return;
       flush();
     };
-    frame = requestAnimationFrame(run);
+    if (visible) frame = requestAnimationFrame(run);
     fallbackTimer = setTimeout(run, BACKGROUND_FLUSH_MS);
   }
 
   function cancelScheduled(): void {
+    generation++;
     if (frame !== null) cancelAnimationFrame(frame);
     if (fallbackTimer !== null) clearTimeout(fallbackTimer);
     frame = null;
@@ -78,7 +91,7 @@ export function createSessionUpdateBatcher(options: SessionUpdateBatcherOptions)
     if (pendingOffset === pending.length) {
       pending = [];
       pendingOffset = 0;
-    } else if (pendingOffset >= 1024 && pendingOffset >= pending.length / 2) {
+    } else if ((pendingOffset >= 1024 || !visible) && pendingOffset >= pending.length / 2) {
       // Compact occasionally, not once per frame (which would copy the backlog quadratically).
       pending = pending.slice(pendingOffset);
       pendingOffset = 0;
@@ -122,12 +135,11 @@ export function createSessionUpdateBatcher(options: SessionUpdateBatcherOptions)
       if (sessionId === activeId) options.state.setTranscript(next);
     }
 
-    if (activeId && updatesBySession.has(activeId) && options.followsLatest()) options.scheduleScrollToLatest();
+    if (visible && activeId && updatesBySession.has(activeId) && options.followsLatest()) options.scheduleScrollToLatest();
     schedule();
   }
 
   function reset(): void {
-    generation += 1;
     cancelScheduled();
     pending = [];
     pendingOffset = 0;
@@ -146,5 +158,5 @@ export function createSessionUpdateBatcher(options: SessionUpdateBatcherOptions)
     reset();
   }
 
-  return { enqueue, reset, discardSession, dispose };
+  return { setVisible, enqueue, reset, discardSession, dispose };
 }

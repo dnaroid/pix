@@ -9,7 +9,7 @@ import titlebarSource from "./DesktopTitlebar.svelte?raw";
 import projectSwitcherSource from "./ProjectSwitcher.svelte?raw";
 import statusIconSource from "./SessionTabStatusIcon.svelte?raw";
 import source from "./WorkbenchTabs.svelte?raw";
-import appSource from "../App.svelte?raw";
+import appSource from "../ProjectView.svelte?raw";
 import activityBarSource from "./WorkspaceSidebarActivityBar.svelte?raw";
 import sidebarSource from "./WorkspaceSidebar.svelte?raw";
 
@@ -37,7 +37,7 @@ describe("WorkbenchTabs desktop interaction", () => {
   });
 
   it("uses the shared project selector as a clickable titlebar project badge", () => {
-    expect(titlebarSource).toContain('<ProjectSwitcher {...projectSwitcher} variant="titlebar" />');
+    expect(titlebarSource).toContain('<ProjectSwitcher bind:this={switcher} {...projectSwitcher} variant="titlebar" hideTrigger={projectRail} />');
     expect(titlebarSource.indexOf("<ProjectSwitcher")).toBeLessThan(titlebarSource.indexOf("<WorkbenchTabs {...workbench} />"));
     expect(projectSwitcherSource).toContain("data-project-badge");
     expect(projectSwitcherSource).toContain("{projectAbbreviation(workspace)}");

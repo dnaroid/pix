@@ -56,6 +56,29 @@ describe("session update frame queue", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("keeps background batches bounded and in order through a mid-stream return", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { batcher, state, options } = fixture();
+      const chunks = Array.from({ length: 4096 }, (_, index) => String(index) + ",");
+      batcher.enqueue(notification(chunks[0]!));
+      const stale = frames.values().next().value!;
+      batcher.setVisible(false);
+      for (const chunk of chunks.slice(1, 4000)) batcher.enqueue(notification(chunk));
+      expect(frames.size).toBe(0);
+      expect(state.setTranscript).toHaveBeenCalledTimes(30);
+      expect(options.scheduleScrollToLatest).not.toHaveBeenCalled();
+      batcher.setVisible(true);
+      stale(0);
+      expect(state.setTranscript).toHaveBeenCalledTimes(30);
+      for (const chunk of chunks.slice(4000)) batcher.enqueue(notification(chunk));
+      while (frames.size) runFrame();
+      vi.runAllTimers();
+      expect(state.transcript.items).toMatchObject([{ text: chunks.join("") }]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("splits a backlog across frames without losing or reordering text", () => {
     const { state, batcher } = fixture();
     const chunks = Array.from({ length: 2000 }, (_, index) => `${index},`);

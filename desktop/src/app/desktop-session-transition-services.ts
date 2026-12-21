@@ -1,7 +1,7 @@
 import type { AcpClient } from "../lib/acp-client";
 import type { ActiveSessionState } from "./active-session-state.svelte";
 import type { DesktopSessionServices } from "./desktop-session-services";
-import { createComposerDraftStore } from "./composer-drafts";
+import type { createComposerDraftStore } from "./composer-drafts";
 import { createDraftSession } from "./draft-session.svelte";
 import { createSessionTabController } from "./session-tab-controller";
 import type { Attachment } from "../lib/attachments";
@@ -36,8 +36,7 @@ type DesktopSessionTransitionServicesOptions = {
   routeDraftModel: (prompt: string, attachmentCount: number, signal?: AbortSignal) => Promise<DraftModelOverride>;
   clearPrompt: () => void;
   invalidateAttachmentDraft: () => void;
-  promptText: () => string;
-  promptAttachments: () => readonly Attachment[];
+  composerDrafts: ReturnType<typeof createComposerDraftStore>;
   setPromptText: (text: string) => void;
   replacePromptAttachments: (attachments: readonly Attachment[]) => void;
   focusComposer: () => void | Promise<void>;
@@ -55,13 +54,7 @@ export function createDesktopSessionTransitionServices(
   options: DesktopSessionTransitionServicesOptions,
 ) {
   let sessionTabs!: ReturnType<typeof createSessionTabController>;
-  const composerDrafts = createComposerDraftStore({
-    workspace: options.workspace,
-    promptText: options.promptText,
-    promptAttachments: options.promptAttachments,
-    setPromptText: options.setPromptText,
-    replacePromptAttachments: options.replacePromptAttachments,
-  });
+  const { composerDrafts } = options;
 
   const draft = createDraftSession({
     client: options.client,

@@ -28,6 +28,21 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("project-level Wiki consistency owner", () => {
+  it("stops periodic and queued scans until the project wakes", async () => {
+    const item = fixture();
+    item.owner.refresh();
+    item.owner.setSuspended(true);
+    await item.tickPeriodic();
+    await vi.runAllTimersAsync();
+    expect(item.periodicDispose).toHaveBeenCalledOnce();
+    expect(item.readFile).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    item.owner.setSuspended(false);
+    await vi.runAllTimersAsync();
+    expect(item.readFile).toHaveBeenCalledOnce();
+    item.owner.dispose();
+    expect(item.periodicDispose).toHaveBeenCalledTimes(2);
+  });
   it("scans without a mounted tree and prefers the tree's observed configuration", async () => {
     const item = fixture();
     item.owner.refresh();

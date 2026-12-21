@@ -7,6 +7,7 @@ import { confirmDesktopAction } from "../lib/confirm-action";
 import { createDiagnosticLogger } from "../lib/diagnostic-logging";
 import { createProjectRelocation } from "./project-relocation";
 import { createWorkspaceController } from "./workspace-controller";
+import type { WindowProject, WindowProjects } from "./window-projects.svelte";
 
 type SessionTabController = {
   closeSessionSelector: () => void;
@@ -22,8 +23,9 @@ type WorkspaceSessionStartup = {
 };
 
 type DesktopWorkspaceServicesOptions = {
-  workspace: () => string;
-  setWorkspace: (workspace: string) => void;
+  projects: WindowProjects;
+  switchProject?: (path: string) => void;
+  detachProject?: (owner: WindowProject) => Promise<boolean>;
   blocked: () => boolean;
   state: ActiveSessionState;
   sessions: DesktopSessionServices;
@@ -38,7 +40,7 @@ type DesktopWorkspaceServicesOptions = {
 };
 
 export function createDesktopWorkspaceServices(options: DesktopWorkspaceServicesOptions) {
-  const diagnostics = createDiagnosticLogger(() => ({ workspace: options.workspace() }));
+  const diagnostics = createDiagnosticLogger(() => ({ workspace: options.projects.workspace }));
   const relocation = createProjectRelocation({
     invoke: (command, args) => invoke(command, args),
     confirm: (message, confirmOptions) => confirmDesktopAction(message, { kind: "warning", ...confirmOptions }),
@@ -61,19 +63,22 @@ export function createDesktopWorkspaceServices(options: DesktopWorkspaceServices
   });
   const controller = createWorkspaceController({
     relocation,
-    workspace: options.workspace,
+    projects: options.projects,
+    switchProject: options.switchProject,
+    detachProject: options.detachProject,
     blocked: options.blocked,
     previewDirty: () => options.project.preview.dirty,
     closeSessionSelector: () => options.sessionTabs().closeSessionSelector(),
-    rememberProject: options.project.workspace.remember,
-    loadDesktopPreferences: options.project.workspace.loadPreferences,
+    rememberProject: (path) => options.project.workspace.remember(path),
+    loadDesktopPreferences: (path) => options.project.workspace.loadPreferences(path),
     closeWorkspaceSessions: () => options.sessionTabs().closeWorkspaceSessions(),
-    resetForWorkspace: (selected) => {
+    releaseWorkspaceView: () => {
       options.sessions.catalog.invalidate();
       options.project.preview.close();
       options.project.git.closeDiff();
       options.resetWorkbench();
-      options.setWorkspace(selected);
+    },
+    resetForWorkspace: () => {
       options.sessions.catalog.reset();
       options.project.tasks.reset();
       options.project.documents.reset();

@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 import { withProviderSlot } from "./source-work.js";
 import { realpath } from "node:fs/promises";
@@ -43,35 +44,49 @@ export class DesktopCommitSearchService {
   private disposed = false;
   private readonly lifetime = new AbortController();
   private readonly indexActions = new IndexActions<SearchIndexResponse>();
-  private readonly watched = new Map<string, { timer: ReturnType<typeof setInterval>; attempted?: string; running?: Promise<void> }>();
+  private readonly retiring = new Set<Promise<void>>();
+  private readonly watched = new Map<string, { timer: ReturnType<typeof setInterval>; controller: AbortController; attempted?: string; running?: Promise<void> }>();
   constructor(options: CommitSearchOptions = {}) { this.options = options; }
   /** Change-driven background indexing: poll the cheap logical history stamp and
    * index only when it (or the embedding identity) differs from the last attempt.
    * A failed revision is not retried until it changes; transient gates retry. */
   watch(cwd: string): void {
     if (this.disposed) return;
+    cwd = resolve(cwd);
     if (!this.watched.has(cwd)) {
       while (this.watched.size >= MAX_WATCHED) {
-        const [oldest, entry] = this.watched.entries().next().value!;
-        clearInterval(entry.timer); this.watched.delete(oldest);
+        void this.unwatch(this.watched.keys().next().value!);
       }
       const timer = setInterval(() => this.poll(cwd), this.options.pollMs ?? 60_000);
       timer.unref?.();
-      this.watched.set(cwd, { timer });
+      this.watched.set(cwd, { timer, controller: new AbortController() });
     }
     this.poll(cwd);
+  }
+  /** Drop only the background waiter. IndexActions preserves any explicit waiters. */
+  unwatch(cwd: string): Promise<void> {
+    const key = resolve(cwd);
+    const entry = this.watched.get(key);
+    if (!entry) return Promise.resolve();
+    this.watched.delete(key);
+    clearInterval(entry.timer);
+    entry.controller.abort();
+    if (!entry.running) return Promise.resolve();
+    const pending = entry.running.finally(() => this.retiring.delete(pending));
+    this.retiring.add(pending);
+    return pending;
   }
   private poll(cwd: string): void {
     const entry = this.watched.get(cwd);
     if (!entry || entry.running || this.disposed) return;
-    const signal = this.lifetime.signal;
+    const signal = AbortSignal.any([this.lifetime.signal, entry.controller.signal]);
     let root = cwd;
     const running = (async () => {
       if (!await sourceEnabled(cwd, "commits")) return;
       try { root = await realpath(await commitProjectRoot(cwd, signal)); } catch { signal.throwIfAborted(); return; }
       if (await automaticWorkPaused(root, "commits", signal)) return;
       const config = await this.config(root);
-      if (!config) return;
+      if (!config || signal.aborted) return;
       const digest = coverageDigest("commits", await commitStamp(root, signal), embeddingIdentity(config));
       if (entry.attempted === digest) return;
       if ((await readCoverage(canonicalSearchIndexPath(root, "commits"), signal).catch(() => undefined))?.has(digest)) {
@@ -99,7 +114,7 @@ export class DesktopCommitSearchService {
     for (const entry of this.watched.values()) clearInterval(entry.timer);
     const polls = [...this.watched.values()].map(entry => entry.running);
     this.watched.clear();
-    await Promise.allSettled(polls);
+    await Promise.allSettled([...polls, ...this.retiring]);
     for (const controller of this.active.keys()) controller.abort();
     await Promise.allSettled([...this.jobs]);
     await this.indexActions.settled();

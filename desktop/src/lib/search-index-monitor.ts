@@ -24,13 +24,14 @@ export function monitorSearchIndexes(options: {
   readSelection?: (signal: AbortSignal) => Promise<SourcePolicy>;
   readFreshness?: (signal: AbortSignal, force?: boolean) => Promise<SnapshotFreshnessRows>;
   onChange(snapshot: SearchIndexSnapshot): void;
+  visible?: boolean;
   intervalMs?: number;
   activeIntervalMs?: number;
   readTimeoutMs?: number;
   /** Quiet polls reuse a successful selection read for this long. */
   selectionTtlMs?: number;
   isIndexing?: () => boolean;
-}): { refresh(quiet?: boolean): Promise<void>; invalidateSelection(): void; dispose(): void } {
+}): { refresh(quiet?: boolean): Promise<void>; invalidateSelection(): void; setVisible(value: boolean): void; dispose(): void } {
   const timeout = options.readTimeoutMs ?? 5000;
   const readStores = createSearchIndexReadLane(options.readStores, timeout);
   const readConsent = createSearchIndexReadLane(options.readConsent, timeout);
@@ -51,6 +52,7 @@ export function monitorSearchIndexes(options: {
   let snapshot: SearchIndexSnapshot = { stores: null, consent: null, activity: null, reading: false, error: "" };
   let generation = 0;
   let disposed = false;
+  let visible = options.visible ?? true;
   let controller: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
@@ -59,7 +61,7 @@ export function monitorSearchIndexes(options: {
     options.onChange(snapshot);
   };
   async function refresh(quiet = false): Promise<void> {
-    if (disposed) return;
+    if (disposed || !visible) return;
     clearTimeout(timer);
     controller?.abort();
     controller = new AbortController();
@@ -111,6 +113,18 @@ export function monitorSearchIndexes(options: {
   return {
     refresh,
     invalidateSelection,
+    setVisible(value) {
+      if (disposed || visible === value) return;
+      visible = value;
+      if (visible) void refresh(true);
+      else {
+        generation++;
+        clearTimeout(timer);
+        controller?.abort();
+        invalidateSelection();
+        if (snapshot.reading) publish({ reading: false });
+      }
+    },
     dispose() { disposed = true; generation++; controller?.abort(); clearTimeout(timer); },
   };
 }

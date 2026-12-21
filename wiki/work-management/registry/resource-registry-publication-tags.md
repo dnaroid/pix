@@ -275,21 +275,6 @@ status: active
 - Desktop shows library link state with friendly labels: `LINK: OK` as
   **Linked** and `LINK: BROKEN` as **Broken link**, with the project path as the
   hint. Registry does not overwrite a conflicting link.
-- Desktop catalog **Copy migration** is a disclosure with **Preview migration**.
-  It sends `pix/registry/action` `migration-preview` with `projects`: the open
-  workspace plus Desktop's recent projects. ACP rejects more than 100 entries or
-  any non-absolute path. Per-project failures (missing `.pi`, different library,
-  pending link transaction) are listed as `Skipped` and do not stop the report.
-  The request requires an open, configured library matching the project's remote
-  and branch, with no restore journal. The report (`migration` text) groups
-  copies by `scope · resource` and gives each copy's hash, project and kind with
-  a recommendation. It is read-only: it does not open or sync the library,
-  recover transactions, create project keys, refresh the catalog or apply any
-  recommendation.
-  The last preview is kept in the catalog snapshot through project sync, session
-  updates and catalog refresh while the workspace and library binding (`remote`,
-  `branch`, `projectKey`) stay the same. A binding change clears it. It is not
-  live: rerun **Preview migration** to check for changes.
 - `pix/registry/diff`
   takes `mode: compare|merge` and `type: "project"` with `artifact`; its file
   entries may carry `conflict: true`.

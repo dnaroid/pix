@@ -21,8 +21,9 @@
   import { invoke } from "@tauri-apps/api/core";
   import { windowLayoutKey } from "../lib/window-layout-storage";
   import { modelThinkingConfigState } from "../lib/model-thinking";
-  import { onMount, tick, untrack } from "svelte";
-  import { createWorkspaceSearchIndexOwner } from "../lib/workspace-search-index-owner.svelte";
+  import { getContext, onMount, tick, untrack } from "svelte";
+  import type { ProjectViewMemory } from "../app/project-view-memory";
+  import { createWorkspaceSearchIndexOwner, PROJECT_SEARCH_OWNER } from "../lib/workspace-search-index-owner.svelte";
   import {
     attachmentFromFile,
     type Attachment,
@@ -90,6 +91,7 @@
   import ProjectSwitcher from "./ProjectSwitcher.svelte";
   import SettingsPanel from "./SettingsPanel.svelte";
   import WorkspaceSidebarActivityBar from "./WorkspaceSidebarActivityBar.svelte";
+  import { PROJECT_RAIL, PROJECT_RAIL_WIDTH } from "../app/project-rail";
   import { createRegistryPlansView } from "./registry-plans-view.svelte";
   import { createWorkspaceSidebarLayoutController } from "./workspace-sidebar-layout-controller.svelte";
   import { createWorkspaceSidebarProjectSettingsController } from "./workspace-sidebar-project-settings-controller.svelte";
@@ -138,6 +140,7 @@
   };
   let {
     workspace,
+    view,
     lspClient,
     lspSessionId,
     providerStatuses = [],
@@ -264,6 +267,7 @@
     onGitReview,
   }: {
     workspace: string;
+    view?: ProjectViewMemory;
     lspClient: AcpClient | null;
     lspSessionId: string | null;
     providerStatuses?: readonly RuntimeStatus[];
@@ -401,6 +405,7 @@
   let launchTerminalView = $state<TerminalSurfaceHandle | null>(null);
   const launchController = createPackageScriptsController({
     workspace: () => workspace,
+    selection: () => view?.sidebarTerminal,
     terminalView: () => launchTerminalView,
     afterWorkspaceSave: (savedWorkspace) => onWorkspaceSettingsSave(savedWorkspace),
   });
@@ -419,10 +424,14 @@
   let projectRevealVersion = 0;
   let projectSwitcher = $state<{ close: () => void } | null>(null);
   let activeTab = $state<SidebarTab>("tasks");
-  const searchIndexOwner = createWorkspaceSearchIndexOwner({ workspace: () => workspace, client: () => lspClient });
+  const searchIndexOwner = getContext<ReturnType<typeof createWorkspaceSearchIndexOwner> | undefined>(PROJECT_SEARCH_OWNER)
+    ?? createWorkspaceSearchIndexOwner({ workspace: () => workspace, client: () => lspClient });
   const searchIndexes = $derived(searchIndexOwner.view);
   const searchIndexController = $derived(searchIndexOwner.controller);
-  const layoutController = createWorkspaceSidebarLayoutController({ activeTab: () => activeTab });
+  const layoutController = createWorkspaceSidebarLayoutController({
+    activeTab: () => activeTab,
+    activityBarWidth: getContext(PROJECT_RAIL) ? PROJECT_RAIL_WIDTH : undefined,
+  });
   const projectSettingsController = createWorkspaceSidebarProjectSettingsController({
     workspace: () => workspace,
     closeProjectSwitcher: () => projectSwitcher?.close(),
@@ -685,13 +694,14 @@
   });
 
   onMount(() => {
+    const memory = view;
     try {
-      const savedTab = localStorage.getItem(ACTIVE_TAB_KEY);
+      const savedTab = memory?.panel?.tab ?? localStorage.getItem(ACTIVE_TAB_KEY);
       if (isSidebarTab(savedTab)) activeTab = savedTab;
     } catch {
       // Keep the defaults when webview storage is unavailable.
     }
-    const cleanupLayout = layoutController.mount();
+    const cleanupLayout = layoutController.mount(memory?.panel?.collapsed);
     const cleanupLogPreference = logPreference.mount();
     indicatorService = new SidebarIndicatorService(
       getCurrentWindow().label,
@@ -703,6 +713,7 @@
     indicatorService.start(workspace);
 
     return () => {
+      if (memory) memory.panel = { tab: activeTab, collapsed: layoutController.collapsed };
       cleanupLogPreference();
       cleanupLayout();
       statusMenuController.dispose();
@@ -1240,6 +1251,7 @@
             {:else}
               <ProjectExplorer
                 bind:this={projectExplorer}
+                {view}
                 {workspace}
                 {gitSnapshot}
                 onGitStatusRefresh={onGitExplorerStatusRefresh ?? onGitStatusRefresh}

@@ -27,6 +27,7 @@ export class NativeSessionCatalog {
 
   /** Schedule/coalesce discovery; true means reconciled, false means failed or aborted. */
   refresh(cwd: string, onChanged: Listener): Promise<boolean> {
+    cwd = resolve(cwd);
     if (this.disposed) return Promise.resolve(false);
     const current = this.inFlight.get(cwd);
     if (current) {
@@ -60,6 +61,14 @@ export class NativeSessionCatalog {
     })();
     this.inFlight.set(cwd, { controller, listeners, promise });
     return promise;
+  }
+
+  async release(cwd: string): Promise<void> {
+    cwd = resolve(cwd);
+    const current = this.inFlight.get(cwd);
+    current?.controller.abort();
+    await current?.promise;
+    this.completedRevisions.delete(cwd);
   }
 
   async dispose(): Promise<void> {

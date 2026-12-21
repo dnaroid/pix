@@ -45,7 +45,7 @@ describe("Desktop notification native transport", () => {
         handler: expect.any(Number),
       });
       expect(host.invoke).toHaveBeenCalledWith("desktop_send_notification", {
-        title: "Pix — Completed", body: "Older", sessionId: "older-session",
+        title: "Pix — Completed", body: "Older", sessionId: "older-session", workspace: "",
       });
       const internals = (window as unknown as {
         __TAURI_INTERNALS__: { runCallback: (id: number, event: unknown) => void };
@@ -53,7 +53,7 @@ describe("Desktop notification native transport", () => {
       internals.runCallback(listens[0]![1]!.handler as number, {
         event: "desktop-notification-activated", id: 42, payload: { sessionId: "older-session" },
       });
-      await vi.waitFor(() => expect(activate).toHaveBeenCalledWith("older-session"));
+      await vi.waitFor(() => expect(activate).toHaveBeenCalledWith("older-session", ""));
       for (const command of ["unminimize", "show", "set_focus"]) {
         expect(host.invoke).toHaveBeenCalledWith(`plugin:window|${command}`, { label: windowLabel });
       }

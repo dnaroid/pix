@@ -245,7 +245,6 @@ export interface RegistryHistory {
 }
 
 export interface RegistryUiSnapshot {
-	readonly migration?: string;
 	readonly generation?: string;
 	readonly batch?: import("../acp/registry-batch-contract.js").BatchResult[];
 	readonly linksEnabled?: boolean;

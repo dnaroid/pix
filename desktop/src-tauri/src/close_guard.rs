@@ -11,6 +11,8 @@ pub(crate) struct CloseGuardState(Mutex<CloseGuard>);
 struct CloseGuard {
     running_windows: HashSet<String>,
     restart_blocking_windows: HashSet<String>,
+    /// Windows with unsaved edits; they lose them on close, quit and restart.
+    unsaved_windows: HashSet<String>,
     pending: bool,
     quit_approved: bool,
 }
@@ -26,7 +28,7 @@ impl CloseGuard {
     fn request_restart(&mut self) -> Action {
         let action = if self.pending {
             Action::Wait
-        } else if self.restart_blocking_windows.is_empty() {
+        } else if self.restart_blocking_windows.is_empty() && self.unsaved_windows.is_empty() {
             Action::Allow
         } else {
             self.pending = true;
@@ -51,9 +53,10 @@ impl CloseGuard {
             self.quit_approved = false;
             return Action::Allow;
         }
-        let running = window.map_or(!self.running_windows.is_empty(), |label| {
-            self.running_windows.contains(label)
-        });
+        let running = window.map_or(
+            !self.running_windows.is_empty() || !self.unsaved_windows.is_empty(),
+            |label| self.running_windows.contains(label) || self.unsaved_windows.contains(label),
+        );
         if !running {
             return Action::Allow;
         }
@@ -68,8 +71,14 @@ pub(crate) fn desktop_set_running_activity(
     state: tauri::State<'_, CloseGuardState>,
     running: bool,
     restart_blocking: Option<bool>,
+    unsaved: Option<bool>,
 ) {
     let mut guard = state.0.lock().unwrap();
+    if unsaved.unwrap_or(false) {
+        guard.unsaved_windows.insert(window.label().into());
+    } else {
+        guard.unsaved_windows.remove(window.label());
+    }
     if running {
         guard.running_windows.insert(window.label().into());
     } else {
@@ -87,6 +96,7 @@ pub(crate) fn destroyed(app: &AppHandle, label: &str) {
     let mut guard = state.0.lock().unwrap();
     guard.running_windows.remove(label);
     guard.restart_blocking_windows.remove(label);
+    guard.unsaved_windows.remove(label);
 }
 
 /// Watch restarts must obtain consent before publishing the restart marker.
@@ -180,9 +190,9 @@ fn show_confirmation(
     let window = label.and_then(|label| app.get_webview_window(label));
     let quitting = label.is_none();
     let mut dialog = app.dialog().message(if quitting {
-        "Conversations are still running. Quitting Pix will stop all active runs in all windows."
+        "Conversations are still running or changes are unsaved. Quitting Pix will stop all active runs and discard unsaved changes in all windows."
     } else {
-        "Conversations are still running in this window. Closing it will stop their active runs."
+        "Conversations are still running or changes are unsaved in this window. Closing it will stop their active runs and discard unsaved changes."
     }).title(if quitting { "Quit with active runs?" } else { "Close running window?" })
       .kind(MessageDialogKind::Warning)
       .buttons(MessageDialogButtons::OkCancelCustom(
@@ -259,6 +269,21 @@ mod tests {
         guard.quit_approved = true;
         assert_eq!(guard.request(None), Action::Allow);
         assert_eq!(guard.request(None), Action::Ask);
+    }
+
+    #[test]
+    fn unsaved_edits_guard_close_quit_and_restart_without_a_run() {
+        let mut guard = CloseGuard::default();
+        guard.unsaved_windows.insert("project-1".into());
+        assert_eq!(guard.request(Some("main")), Action::Allow);
+        assert_eq!(guard.request(Some("project-1")), Action::Ask);
+        guard.pending = false;
+        assert_eq!(guard.request(None), Action::Ask);
+        guard.pending = false;
+        assert_eq!(guard.request_restart(), Action::Ask);
+        guard.finish_restart(false);
+        guard.unsaved_windows.remove("project-1");
+        assert_eq!(guard.request(None), Action::Allow);
     }
 
     #[test]

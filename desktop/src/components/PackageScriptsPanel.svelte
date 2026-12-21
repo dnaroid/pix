@@ -150,6 +150,7 @@
   </div>
 
   <TerminalSessionsPane
+    screenOwner={controller.screenOwner}
     {workspace}
     {terminals}
     {activeTerminalId}

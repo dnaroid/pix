@@ -156,6 +156,13 @@ export default function backgroundShell(pi: ExtensionAPI): void {
 		const key = sessionKeyOf(ctx);
 		manager.openSession(key);
 		const state = remember(ctx);
+		if (ctx.mode === "rpc") {
+			// session_shutdown kills jobs. Probe the manager synchronously, not
+			// the throttled UI snapshot, and retain undelivered exit notices.
+			(ctx.sessionManager as unknown as Record<symbol, unknown>)[Symbol.for("pix.shell.busy")] = () =>
+				sessions.get(key) !== state || state.pending.size > 0 || state.deferred.size > 0
+				|| manager.list(key).some(job => isLive(job.status));
+		}
 		state.config = loadBackgroundShellConfig(ctx.cwd);
 		manager.setSessionLimit(key, state.config.maxJobsPerSession);
 		try {

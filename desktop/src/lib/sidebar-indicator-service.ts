@@ -49,6 +49,7 @@ export class SidebarIndicatorService {
   private gitRemoteRunning = false;
   private gitRemoteQueued = false;
   private gitRemoteLastAttemptMs = 0;
+  private hidden = false;
   private started = false;
   private destroyed = false;
   private unlisteners: UnlistenFn[] = [];
@@ -72,6 +73,7 @@ export class SidebarIndicatorService {
       return;
     }
     this.started = true;
+    this.hidden = document.visibilityState === "hidden";
     this.workspace = workspace;
     this.attachListeners();
     window.addEventListener("focus", this.handleForeground);
@@ -133,7 +135,22 @@ export class SidebarIndicatorService {
   }
 
   private readonly handleForeground = (): void => {
-    if (document.visibilityState !== "visible") return;
+    if (document.visibilityState !== "visible") {
+      this.hidden = true;
+      this.fastGeneration++;
+      this.gitRemoteGeneration++;
+      this.fastQueued = this.gitRemoteQueued = false;
+      if (this.gitRemoteRunning) this.gitRemoteLastAttemptMs = 0;
+      this.clearTimers();
+      return;
+    }
+    if (this.hidden) {
+      this.hidden = false;
+      // A stale native read may still own the lane. Queue one replacement.
+      this.refreshNow();
+      if (!this.gitRemoteRunning && this.gitRemoteTimer === undefined) this.scheduleGitRemote();
+      return;
+    }
     // focus and visibilitychange usually fire together; an in-flight poll
     // already reflects the foreground moment, so do not queue a second one.
     void this.refreshFast(false);
@@ -157,7 +174,7 @@ export class SidebarIndicatorService {
   }
 
   private scheduleEventRefresh(): void {
-    if (this.eventRefreshTimer !== undefined || this.destroyed) return;
+    if (this.eventRefreshTimer !== undefined || this.destroyed || this.hidden) return;
     this.eventRefreshTimer = window.setTimeout(() => {
       this.eventRefreshTimer = undefined;
       void this.refreshFast();
@@ -165,7 +182,7 @@ export class SidebarIndicatorService {
   }
 
   private async refreshFast(queueIfRunning = true): Promise<void> {
-    if (this.destroyed || !this.workspace) {
+    if (this.destroyed || this.hidden || !this.workspace) {
       this.scheduleFast();
       return;
     }
@@ -229,7 +246,7 @@ export class SidebarIndicatorService {
   }
 
   private async refreshGitRemote(): Promise<void> {
-    if (this.destroyed || !this.workspace) {
+    if (this.destroyed || this.hidden || !this.workspace) {
       this.scheduleGitRemote();
       return;
     }
@@ -309,7 +326,7 @@ export class SidebarIndicatorService {
   }
 
   private scheduleFast(): void {
-    if (this.destroyed) return;
+    if (this.destroyed || this.hidden) return;
     if (this.fastTimer !== undefined) window.clearTimeout(this.fastTimer);
     this.fastTimer = window.setTimeout(() => {
       this.fastTimer = undefined;
@@ -318,7 +335,7 @@ export class SidebarIndicatorService {
   }
 
   private scheduleGitRemote(): void {
-    if (this.destroyed) return;
+    if (this.destroyed || this.hidden) return;
     if (this.gitRemoteTimer !== undefined) window.clearTimeout(this.gitRemoteTimer);
     this.gitRemoteTimer = window.setTimeout(() => {
       this.gitRemoteTimer = undefined;

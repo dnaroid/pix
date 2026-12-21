@@ -40,6 +40,7 @@
   import Redo2 from "@lucide/svelte/icons/redo-2";
   import X from "@lucide/svelte/icons/x";
   import { onDestroy, onMount, tick, untrack } from "svelte";
+  import type { ProjectViewMemory } from "../app/project-view-memory";
   import type { MenuNavigationItem } from "../lib/keyboard-navigation";
   import { canOpenProjectEntryInBrowser, projectExplorerMenuActions, type ProjectExplorerMenuAction } from "../lib/project-explorer-native-menu";
   import type { GitSnapshot } from "../lib/git";
@@ -67,6 +68,7 @@
 
   let {
     workspace,
+    view,
     externalEditorLabel,
     refreshKey,
     gitSnapshot,
@@ -78,6 +80,7 @@
     onBeforeMutation,
   }: {
     workspace: string;
+    view?: ProjectViewMemory;
     externalEditorLabel: string;
     refreshKey: number;
     gitSnapshot?: GitSnapshot;
@@ -133,6 +136,7 @@
   });
   const treeController = createProjectExplorerTreeController({
     workspace: () => workspace,
+    view: () => view,
     refreshKey: () => refreshKey,
     root: () => treeRoot,
     onListDirectory: (path) => onListDirectory(path),
@@ -195,6 +199,12 @@
   const gitRefresh = createProjectGitRefresh(async () => {
     if (workspace && onGitStatusRefresh) await onGitStatusRefresh();
   }, undefined, undefined, (error) => diagnostics.warn("project-explorer:git-refresh", error));
+  onMount(() => {
+    const sync = () => gitRefresh.setVisible(!document.hidden);
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  });
   // A spread sidebar props object invalidates every prop getter when loading
   // changes. Derived values isolate lifecycle inputs from those unrelated writes.
   const refreshTarget = $derived(JSON.stringify([workspace, refreshKey]));
@@ -912,6 +922,7 @@
   {:else}
   <div
     bind:this={treeRoot}
+    onscroll={treeController.rememberScroll}
     class={["min-h-0 flex-1 overflow-auto py-1", nativeDropDestination === "" ? "ring-1 ring-inset ring-ring" : ""]}
     role="tree"
     aria-multiselectable="true"

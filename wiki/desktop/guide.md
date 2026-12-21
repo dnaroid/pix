@@ -182,7 +182,8 @@ in `pix.jsonc`.
 
 Project settings (name color and logo) open from **Project settings…** at the
 bottom of the project switcher menu, or by right-clicking the project badge in
-the titlebar. They can assign a logo using **Initials** or **Image**. Images may
+the titlebar. In the project rail the badge is hidden; use the rail menu's
+**Icon and color…** instead. They can assign a logo using **Initials** or **Image**. Images may
 be selected with the native file chooser (including macOS `.icns`, imported as
 PNG), pasted from the clipboard, or generated through OpenRouter; picked and
 pasted images open a square crop dialog first. All

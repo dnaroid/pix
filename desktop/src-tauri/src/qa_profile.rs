@@ -95,6 +95,7 @@ pub(crate) struct QaProfile {
     root: PathBuf,
     pub(crate) identifier: String,
     webview_store: Option<uuid::Uuid>,
+    multi_project_recents: Option<Vec<PathBuf>>,
     shutdown_requested: AtomicBool,
 }
 
@@ -209,8 +210,22 @@ impl QaProfile {
             }
             canonical_directory(&expected)?;
         }
+        // A temporary runner can supply real folders without automating the
+        // macOS Open panel. Never seed the persistent QA user's recent list.
+        let multi_project_recents = (env("PI_UI_QA_MULTI_PROJECT").as_deref()
+            == Some(std::ffi::OsStr::new("1")))
+        .then(|| {
+            if manifest.persistent_webview {
+                return Vec::new();
+            }
+            (2..=15)
+                .map(|n| root.join(format!("qa-project-{n:02}")))
+                .filter(|path| path.is_dir() && !path.is_symlink())
+                .collect()
+        });
         Ok(Some(Self {
             root,
+            multi_project_recents,
             identifier: format!("dev.pix.desktop.qa.{}", id.simple()),
             webview_store: manifest.persistent_webview.then_some(id),
             shutdown_requested: AtomicBool::new(false),
@@ -299,6 +314,13 @@ pub(crate) fn configure_webview<'a, M: tauri::Manager<tauri::Wry>>(
 ) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, M> {
     if let Some(state) = manager.try_state::<Option<QaProfile>>() {
         if let Some(profile) = state.as_ref() {
+            let builder = if let Some(paths) = &profile.multi_project_recents {
+                let recents = serde_json::json!(paths);
+                builder
+                    .initialization_script(format!("window.__PIX_QA_MULTI_PROJECT__ = {recents};"))
+            } else {
+                builder
+            };
             if let Some(id) = profile.webview_store {
                 return builder
                     .incognito(false)
@@ -447,6 +469,24 @@ mod tests {
     }
 
     #[test]
+    fn multi_project_fixtures_require_opt_in_and_skip_links() {
+        let (root, mut env) = fixture();
+        let project = root.0.join("qa-project-02");
+        fs::create_dir(&project).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&project, root.0.join("qa-project-03")).unwrap();
+        let load = |env: &BTreeMap<String, OsString>| {
+            QaProfile::from_values(|key| env.get(key).cloned())
+                .unwrap()
+                .unwrap()
+                .multi_project_recents
+        };
+        assert_eq!(load(&env), None);
+        env.insert("PI_UI_QA_MULTI_PROJECT".into(), "1".into());
+        assert_eq!(load(&env), Some(vec![project]));
+    }
+
+    #[test]
     fn ordinary_and_legacy_qa_do_not_opt_in() {
         assert!(QaProfile::from_values(|_| None).unwrap().is_none());
         assert!(
@@ -526,9 +566,12 @@ mod tests {
         fs::write(fixture.0.join("profile.json"), br#"{"version":1,"id":"12345678-1234-4234-8234-123456789abc","persistentWebview":true}"#).unwrap();
         assert!(QaProfile::from_values(|k| env.get(k).cloned()).is_err());
         env.insert("PI_UI_QA_PERSISTENT_WEBVIEW".into(), "1".into());
+        env.insert("PI_UI_QA_MULTI_PROJECT".into(), "1".into());
+        fs::create_dir(fixture.0.join("qa-project-02")).unwrap();
         let profile = QaProfile::from_values(|k| env.get(k).cloned())
             .unwrap()
             .unwrap();
+        assert_eq!(profile.multi_project_recents, Some(Vec::new()));
         let mut config = tauri::utils::config::Config::default();
         config.app.windows = vec![Default::default(), Default::default()];
         profile.configure(&mut config);

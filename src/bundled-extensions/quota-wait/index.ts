@@ -54,6 +54,11 @@ export default function quotaWait(pi: ExtensionAPI, query = checkQuota): void {
 		teardown();
 		context = ctx;
 		sessionId = ctx.sessionManager.getSessionId();
+		if (ctx.mode === "rpc") {
+			const generation = epoch;
+			(ctx.sessionManager as unknown as Record<symbol, unknown>)[Symbol.for("pix.quota.busy")] =
+				() => generation !== epoch || !!pending || !!controller?.state;
+		}
 		evidenceSince = Date.now();
 		lastPersisted = "";
 		const owner = epoch;

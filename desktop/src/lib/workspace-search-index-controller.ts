@@ -12,6 +12,7 @@ export function createWorkspaceSearchIndexController(
   workspace: string,
   client: Pick<AcpClient, "searchConfig" | "searchIndex"> | null,
   onChange: (state: SearchIndexViewState) => void,
+  visibility?: { visible?(): boolean; selected?(): boolean },
 ) {
   const settings = SETTINGS_SEARCH_CATALOG.map(({ id, section, label, description, synonyms }) =>
     ({ id, section, label, description: description ?? "", synonyms: [...synonyms] }));
@@ -35,6 +36,8 @@ export function createWorkspaceSearchIndexController(
   });
   const controller = createSearchIndexController({
     workspace,
+    visible: visibility?.visible?.() ?? true,
+    selected: visibility?.selected,
     readStores: () => invoke<SearchIndexStatus>("search_index_status", { workspace }),
     readConsent: () => invoke<SemanticConsent>("native_repository_semantic_config"),
     readActivity: client ? signal => client.searchConfig(workspace, { includeSourceStatus: true }, signal) : undefined,

@@ -25,10 +25,16 @@ import {
   type ProjectSettingsDraft,
 } from "../lib/project-icon";
 import { resolveDesktopPreferences } from "../lib/desktop-config";
+import { MAX_WINDOW_PROJECTS } from "./window-projects.svelte";
 import type { ProjectFilePreview } from "../lib/project-files";
 import type { ProjectTreeEntry } from "../lib/project-tree";
 
+export class WindowRecentProjects {
+  paths = $state<string[]>([]);
+}
+
 type ProjectWorkspaceStoreOptions = {
+  recent?: WindowRecentProjects;
   workspace: () => string;
   reportError: (error: unknown) => void;
   afterSave?: (workspace: string) => void;
@@ -36,11 +42,22 @@ type ProjectWorkspaceStoreOptions = {
 
 type WorkspaceRestore = {
   workspace: string;
+  /** Ordered window projects from a native restore route; includes `workspace`. */
+  projects: string[];
   recentProjects: string[];
   activeSessionIds: Map<string, string>;
   sessionTabIds: Map<string, string[]>;
   sessionTabModels: SessionTabModels;
 };
+
+/** Native restore routes list every open project; any other URL opens only the selection. */
+function restoredProjects(query: URLSearchParams, selected: string | undefined): string[] {
+  if (!selected) return [];
+  const listed = query.get("restoreWindow") === "1"
+    ? [...new Set(query.getAll("project").filter(isAbsoluteProjectPath))].slice(0, MAX_WINDOW_PROJECTS)
+    : [];
+  return listed.includes(selected) ? listed : [selected];
+}
 
 export function restoreProjectWorkspace(
   locationUrl: string,
@@ -55,6 +72,7 @@ export function restoreProjectWorkspace(
     const initialWorkspace = restoredEmptyWindow ? "" : windowWorkspace ?? validSaved;
     return {
       workspace: initialWorkspace ?? "",
+      projects: restoredProjects(query, initialWorkspace),
       recentProjects: parseRecentProjects(
         storage.getItem(RECENT_PROJECTS_STORAGE_KEY),
         initialWorkspace,
@@ -67,6 +85,7 @@ export function restoreProjectWorkspace(
     // The URL is independent of localStorage and must retain its startup precedence.
     return {
       workspace: windowWorkspace ?? "",
+      projects: windowWorkspace ? [windowWorkspace] : [],
       recentProjects: buildRecentProjects([], windowWorkspace),
       activeSessionIds: new Map(),
       sessionTabIds: new Map(),
@@ -76,7 +95,7 @@ export function restoreProjectWorkspace(
 }
 
 export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOptions) {
-  let recentProjects = $state<string[]>([]);
+  const recent = options.recent ?? new WindowRecentProjects();
   let projectColors = $state<Map<string, string>>(new Map());
   /** Project path -> data URL of its canonical `.pi/project-icon.*` logo. */
   let projectIcons = $state<Map<string, string>>(new Map());
@@ -87,9 +106,9 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
   let colorSaveGeneration = 0;
 
   function remember(path: string): void {
-    recentProjects = buildRecentProjects(recentProjects, path);
+    recent.paths = buildRecentProjects(recent.paths, path);
     try {
-      localStorage.setItem(RECENT_PROJECTS_STORAGE_KEY, JSON.stringify(recentProjects));
+      localStorage.setItem(RECENT_PROJECTS_STORAGE_KEY, JSON.stringify(recent.paths));
     } catch {
       // Keep the in-memory recent list usable when storage is unavailable.
     }
@@ -98,9 +117,9 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
   }
 
   function forget(path: string): void {
-    recentProjects = recentProjects.filter((project) => project !== path);
+    recent.paths = recent.paths.filter((project) => project !== path);
     try {
-      localStorage.setItem(RECENT_PROJECTS_STORAGE_KEY, JSON.stringify(recentProjects));
+      localStorage.setItem(RECENT_PROJECTS_STORAGE_KEY, JSON.stringify(recent.paths));
     } catch (error) {
       options.reportError(error);
     }
@@ -110,10 +129,10 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
 
   /** Replaces a renamed project's recent entry in place. */
   function relocate(from: string, to: string): void {
-    if (!recentProjects.includes(from)) return;
-    recentProjects = buildRecentProjects(recentProjects.map((path) => (path === from ? to : path)));
+    if (!recent.paths.includes(from)) return;
+    recent.paths = buildRecentProjects(recent.paths.map((path) => (path === from ? to : path)));
     try {
-      localStorage.setItem(RECENT_PROJECTS_STORAGE_KEY, JSON.stringify(recentProjects));
+      localStorage.setItem(RECENT_PROJECTS_STORAGE_KEY, JSON.stringify(recent.paths));
     } catch (error) {
       options.reportError(error);
     }
@@ -130,18 +149,19 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
 
   function restore(): {
     workspace: string;
+    projects: string[];
     activeSessionIds: Map<string, string>;
     sessionTabIds: Map<string, string[]>;
     sessionTabModels: SessionTabModels;
   } {
     const restored = restoreProjectWorkspace(window.location.href, localStorage);
     void invoke("desktop_window_workspace", { workspace: restored.workspace }).catch(options.reportError);
-    recentProjects = restored.recentProjects;
+    recent.paths = restored.recentProjects;
     return restored;
   }
 
   function pruneProjectColors(): Set<string> {
-    const activePaths = new Set(recentProjects);
+    const activePaths = new Set(recent.paths);
     if (options.workspace()) activePaths.add(options.workspace());
     projectColors = new Map([...projectColors].filter(([path]) => activePaths.has(path)));
     projectIcons = new Map([...projectIcons].filter(([path]) => activePaths.has(path)));
@@ -161,7 +181,7 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
       workspace: projectPath,
       path: WORKSPACE_CONFIG_PATH,
     }).catch(() => undefined);
-    if (generation !== colorLoadGeneration || (!recentProjects.includes(projectPath) && options.workspace() !== projectPath)) return;
+    if (generation !== colorLoadGeneration || (!recent.paths.includes(projectPath) && options.workspace() !== projectPath)) return;
     const color = projectColorFromWorkspaceConfig(preview?.content);
     const next = new Map(projectColors);
     if (color) next.set(projectPath, color);
@@ -179,7 +199,7 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
       ? await invoke<ProjectIconImage>("read_project_icon", { workspace: projectPath, path: iconPath })
         .catch(() => undefined)
       : undefined;
-    if (generation !== colorLoadGeneration || (!recentProjects.includes(projectPath) && options.workspace() !== projectPath)) return;
+    if (generation !== colorLoadGeneration || (!recent.paths.includes(projectPath) && options.workspace() !== projectPath)) return;
     setProjectIcon(projectPath, image ? projectIconDataUrl(image) : undefined);
   }
 
@@ -331,7 +351,7 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
   }
 
   return {
-    get recentProjects() { return recentProjects; },
+    get recentProjects() { return recent.paths; },
     readRecentProjects() {
       try {
         const saved = localStorage.getItem(RECENT_PROJECTS_STORAGE_KEY);
@@ -339,7 +359,7 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
       } catch {
         // History remains usable in memory if shared storage is unavailable.
       }
-      return recentProjects;
+      return recent.paths;
     },
     get projectColors() { return projectColors; },
     get projectIcons() { return projectIcons; },

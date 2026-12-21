@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { previewEditActions } from "./project-preview-editor";
 import {
   buildWorkbenchConversationProps,
   buildWorkbenchEditorProps,
@@ -243,6 +244,7 @@ describe("workbench Git diff props", () => {
       terminalOpen: () => false,
       externalEditorLabel: () => "Editor",
       preview: { active: null } as any,
+      previewEditor: {} as any,
       projectDocuments: {} as any,
       projectWorkspace: {} as any,
       git: {
@@ -290,30 +292,32 @@ describe("workbench Git diff props", () => {
         setDirty: vi.fn(),
         close: vi.fn(),
       },
+      previewEditor: {},
       projectDocuments: { save: vi.fn(), knowledgeJobs: [], enqueueKnowledgeCheck: vi.fn(), cancelKnowledgeCheck: vi.fn() },
       projectWorkspace: { openInEditor: vi.fn() },
       git: { diffPreview: null },
       gitAssist: {},
       lspOnboarding: { installer: null },
     } as any;
-
-    expect(buildWorkbenchEditorProps(options).preview?.editable).toBe(true);
+    const actions = () => previewEditActions(options.preview, options.projectDocuments);
+    expect(buildWorkbenchEditorProps(options).preview?.editorController).toBe(options.previewEditor);
+    expect(actions().editable).toBe(true);
     expect(buildWorkbenchEditorProps(options).preview?.workspace).toBe("/workspace");
-    expect(buildWorkbenchEditorProps(options).preview?.onEnqueueKnowledgeCheck).toBe(options.projectDocuments.enqueueKnowledgeCheck);
-    expect(buildWorkbenchEditorProps(options).preview?.onCancelKnowledgeCheck).toBe(options.projectDocuments.cancelKnowledgeCheck);
-    expect(buildWorkbenchEditorProps(options).preview?.knowledgeJobs).toBe(options.projectDocuments.knowledgeJobs);
+    expect(actions().onEnqueueKnowledgeCheck).toBe(options.projectDocuments.enqueueKnowledgeCheck);
+    expect(actions().onCancelKnowledgeCheck).toBe(options.projectDocuments.cancelKnowledgeCheck);
+    expect(actions().knowledgeJobs).toBe(options.projectDocuments.knowledgeJobs);
     const searchRange = { startLine: 12, endLine: 18 };
     options.preview.active.searchRange = searchRange;
     expect(buildWorkbenchEditorProps(options).preview?.searchRange).toEqual(searchRange);
     delete options.preview.active.searchRange;
     options.preview.active = { ...options.preview.active, file: { path: "~/.config/pi/pix.jsonc", content: "{}" } };
-    expect(buildWorkbenchEditorProps(options).preview?.editable).toBe(false);
+    expect(actions().editable).toBe(false);
     options.preview.active = {
       ...options.preview.active,
       userConfigKind: "pi-tools-suite",
       file: { path: "~/.config/pi/pi-tools-suite.jsonc", content: "{}" },
     };
-    const settings = buildWorkbenchEditorProps(options).preview;
+    const settings = actions();
     expect(settings?.editable).toBe(true);
     expect(settings?.onEnqueueKnowledgeCheck).toBeUndefined();
     expect(settings?.knowledgeJobs).toEqual([]);
@@ -326,18 +330,18 @@ describe("workbench Git diff props", () => {
     options.preview.active = { ...options.preview.active, file: { path: "/private/tmp/stdout.txt", content: "output" } };
     delete options.preview.active.userConfigKind;
     const local = buildWorkbenchEditorProps(options).preview;
-    expect(local?.editable).toBe(false);
+    expect(actions().editable).toBe(false);
     expect(local?.externalEditorLabel).toBeUndefined();
     options.preview.active = { ...options.preview.active, file: {
       path: "wiki/index.md", content: "# Contents", virtualWikiDirectory: "wiki",
     } };
     const contents = buildWorkbenchEditorProps(options).preview;
-    expect(contents?.editable).toBe(false);
+    expect(actions().editable).toBe(false);
     expect(contents?.externalEditorLabel).toBeUndefined();
     expect(contents?.onOpenExternalEditor).toBeUndefined();
-    expect(contents?.onSaveProjectFile).toBeUndefined();
-    expect(contents?.onEnqueueKnowledgeCheck).toBeUndefined();
-    expect(contents?.onCancelKnowledgeCheck).toBeUndefined();
+    expect(actions().onSaveProjectFile).toBeUndefined();
+    expect(actions().onEnqueueKnowledgeCheck).toBeUndefined();
+    expect(actions().onCancelKnowledgeCheck).toBeUndefined();
   });
 
   it("opens exact citations and launches resolution only from the captured project owner", async () => {
@@ -380,6 +384,7 @@ describe("workbench Git diff props", () => {
       terminalOpen: () => true,
       externalEditorLabel: () => "Editor",
       preview: { active: null } as any,
+      previewEditor: {} as any,
       projectDocuments: {} as any,
       projectWorkspace: {} as any,
       git: { diffPreview: null } as any,

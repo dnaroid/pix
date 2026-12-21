@@ -73,6 +73,7 @@ export class HeadsUpController {
 		this.config = normalizeHeadsUpConfig(options.config);
 		this.lastCheckAt = this.now();
 	}
+	get isBusy(): boolean { return !!this.active; }
 	get isEnabled(): boolean { return this.enabled; }
 	get model(): string { return this.modelRef; }
 	get currentNotice(): HeadsUpNotice | null { this.expire(); return this.noticesFresh ? this.notices.current : null; }

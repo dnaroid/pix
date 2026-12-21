@@ -241,14 +241,6 @@ test("desktop Git assistant accepts bounded review and commit-message diffs", ()
 	assert.throws(() => parseDesktopGitAssistantRequest({ cwd: "/tmp/project", kind: "review", diff: "x".repeat(200_001) }));
 });
 
-test("migration preview accepts only bounded lists of absolute paths", () => {
-	const request = { cwd: "/p", action: "migration-preview", projects: ["/p"] };
-	assert.deepEqual(parseDesktopRegistryActionRequest(request), request);
-	for (const projects of [[".."], [null], Array(101).fill("/p")]) {
-		assert.throws(() => parseDesktopRegistryActionRequest({ ...request, projects }));
-	}
-});
-
 test("Registry batch requires one action, safe unique names and reviewed revisions", () => {
 	const item = { action: "link", type: "skill", name: "demo", scope: "global" };
 	const request = { cwd: "/p", action: "batch", generation: "a".repeat(64), items: [item] };

@@ -81,46 +81,52 @@ export function createProjectRelocation(options: ProjectRelocationOptions) {
     return candidates.length === 1 ? candidates[0] : undefined;
   }
 
-  async function offerMove(previous: string, selected: string, reason: string): Promise<ProjectSelectionPlan> {
+  async function offerMove(previous: string, selected: string, reason: string, current: () => boolean): Promise<ProjectSelectionPlan> {
+    if (!current()) return null;
     const move = await options.confirm(
       `${reason} Move its sessions and Desktop state to this folder?`,
       { title: "Project folder moved", okLabel: "Move Sessions" },
     );
+    if (!current()) return null;
     if (move) return { target: selected, relocateFrom: previous };
     rememberDeclined(previous, selected);
     return { target: selected };
   }
 
   /** Detects a renamed/moved project before a switch. Never mutates project state. */
-  async function plan(selected: string): Promise<ProjectSelectionPlan> {
+  async function plan(selected: string, current = () => true): Promise<ProjectSelectionPlan> {
     if (!await isDirectory(selected)) {
+      if (!current()) return null;
       const locate = await options.confirm(
         `The folder for “${projectName(selected)}” was not found at ${selected}. `
           + "If it was renamed or moved, choose its new location to keep its sessions.",
         { title: "Project folder not found", okLabel: "Locate Folder…" },
       );
-      if (!locate) return null;
+      if (!locate || !current()) return null;
       const picked = await options.pickFolder(selected);
-      if (!picked || picked === selected) return null;
+      if (!picked || picked === selected || !current()) return null;
       const expected = projectIdentityForPath(identities(), selected);
       const actual = await identity(picked).catch(() => null);
+      if (!current()) return null;
       if (expected && actual && expected !== actual && !await options.confirm(
         `${picked} is a different Pix project than ${selected}. Move the sessions there anyway?`,
         { title: "Different project", okLabel: "Move Anyway" },
       )) return null;
       return { target: picked, relocateFrom: selected };
     }
+    if (!current()) return null;
     const id = await identity(selected).catch(() => null);
+    if (!current()) return null;
     const previous = id ? identities().get(id) : undefined;
     if (previous && previous !== selected) {
       if (await isDirectory(previous) || declined().includes(`${previous}\u0000${selected}`)) return { target: selected };
-      return offerMove(previous, selected, `This project was previously opened at ${previous}, which no longer exists.`);
+      return offerMove(previous, selected, `This project was previously opened at ${previous}, which no longer exists.`, current);
     }
     if (previous === selected) return { target: selected };
     const candidate = await sameNameCandidate(selected, id);
     if (!candidate) return { target: selected };
     return offerMove(candidate, selected,
-      `A project named “${projectName(selected)}” was previously opened at ${candidate}, which no longer exists.`);
+      `A project named “${projectName(selected)}” was previously opened at ${candidate}, which no longer exists.`, current);
   }
 
   /** Must run after the old workspace's sessions are closed. */

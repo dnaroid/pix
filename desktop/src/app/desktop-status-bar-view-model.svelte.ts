@@ -1,5 +1,5 @@
 import type { ComponentProps } from "svelte";
-import DesktopStatusBar from "../components/DesktopStatusBar.svelte";
+import type DesktopStatusBar from "../components/DesktopStatusBar.svelte";
 import type { createModelConfig } from "./model-config.svelte";
 import type { createSessionCoordinator } from "./session-coordinator";
 import type { createSessionRuntimeStore } from "./session-runtime.svelte";

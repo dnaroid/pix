@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import type { SessionInfo } from "@agentclientprotocol/sdk";
 import SessionStartView from "./SessionStartView.svelte";
-import appSource from "../App.svelte?raw";
+import appSource from "../app/project-runtime.svelte.ts?raw";
 import presentationStateSource from "../app/desktop-presentation-state.svelte.ts?raw";
 import draftSource from "../app/draft-session.svelte.ts?raw";
 import historySource from "../app/session-history.svelte.ts?raw";

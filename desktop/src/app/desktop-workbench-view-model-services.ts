@@ -91,6 +91,7 @@ export function createDesktopWorkbenchViewModelServices(
       terminalOpen: () => options.presentation.workbenchTabs.some((tab) => tab.id === "terminal"),
       externalEditorLabel: () => externalEditorLabel(options.project.workspace.externalEditor),
       preview: options.project.preview,
+      previewEditor: options.project.previewEditor,
       projectDocuments: options.project.documents,
       projectWorkspace: options.project.workspace,
       git: options.project.git,

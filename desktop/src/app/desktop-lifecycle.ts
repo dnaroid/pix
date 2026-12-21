@@ -6,8 +6,7 @@ type DesktopLifecycleOptions = {
   activeSessionId: () => string | null;
   activeSessionRuntimeReady: () => boolean;
   refreshRuntimeStatus: (sessionId: string, force?: boolean) => void | Promise<void>;
-  disposeGitCi: () => void;
-  disposeProjectDocuments?: () => void;
+  disposeProject: () => void;
   restoreProjects: () => void;
   refreshProjectColors: () => void;
   workspace: () => string;
@@ -27,9 +26,6 @@ type DesktopLifecycleOptions = {
    * runtime state (quota/credential retry timers, btw, activity) explicitly.
    */
   resetAfterDisconnect: () => void;
-  disposeSessionUpdates: () => void;
-  disposeTranscriptScroll: () => void;
-  cancelAllPendingElicitations: () => void;
   reportError: (error: unknown) => void;
 };
 
@@ -59,6 +55,7 @@ export function createDesktopLifecycle(options: DesktopLifecycleOptions) {
     // leave the interval running without a disposer to clear it.
     const runtimeStatusTimer = window.setInterval(() => {
       const sessionId = options.activeSessionId();
+      if (typeof document !== "undefined" && document.hidden) return;
       if (sessionId && options.activeSessionRuntimeReady()) {
         void Promise.resolve(options.refreshRuntimeStatus(sessionId, true)).catch(options.reportError);
       }
@@ -99,11 +96,7 @@ export function createDesktopLifecycle(options: DesktopLifecycleOptions) {
       // connection or the CI/document watchers alive.
       for (const dispose of [
         disposeFileDrop,
-        options.disposeSessionUpdates,
-        options.disposeTranscriptScroll,
-        options.cancelAllPendingElicitations,
-        options.disposeGitCi,
-        () => options.disposeProjectDocuments?.(),
+        options.disposeProject,
         disposeConnectionAndReset,
       ]) {
         try { dispose(); } catch (error) { options.reportError(error); }

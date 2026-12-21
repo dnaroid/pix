@@ -55,7 +55,7 @@ export class SessionRevisionCatalog {
   }
   async observe(directory) {
     if (await realpath(directory) !== directory) throw new Error("Unsafe session directory");
-    if (!this.watching || this.watchers.has(directory)) return;
+    if (this.stopped || !this.watching || this.watchers.has(directory)) return;
     try {
       const scope = this.scope;
       const watcher = this.watchDirectory(directory, { persistent: false }, (_event, name) => {
@@ -128,6 +128,17 @@ export class SessionRevisionCatalog {
     if (generation === this.generation) { this.dirty.clear(); this.reconcileAt = now + SESSION_RECONCILE_MS; }
     else { this.reconcileAt = 0; throw new Error("Session changed during check"); }
     return [...next.values()].filter(row => row.mature).sort((a, b) => a.path.localeCompare(b.path));
+  }
+  release(directory) {
+    const operation = this.queue.catch(() => {}).then(() => {
+      if (this.stopped || !this.scope || JSON.parse(this.scope)[0] !== directory) return false;
+      this.scope = undefined;
+      for (const watcher of this.watchers.values()) watcher.close();
+      this.watchers.clear(); this.files.clear(); this.dirty.clear(); this.reconcileAt = 0;
+      return true;
+    });
+    this.queue = operation;
+    return operation;
   }
   dispose() {
     this.stopped = true;

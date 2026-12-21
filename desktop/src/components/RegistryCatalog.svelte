@@ -229,23 +229,6 @@
 </script>
 
 <div class="min-w-0 space-y-1.5 border-b border-sidebar-border bg-panel p-2">
-  {#if snapshot?.configured}
-    <details class="group/migration text-xs">
-      <summary class={paneDisclosureSummaryClass}>
-        <ChevronRight class="size-3.5 shrink-0 transition-transform group-open/migration:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
-        Copy migration
-      </summary>
-      <p class="my-1 text-muted-foreground">Compare recent projects with the local library. No files will change.</p>
-      <button type="button" class={batchButton} disabled={remoteBusy}
-        onclick={() => onAction({ action: "migration-preview", projects: [] }, "migration-preview")}>
-        {actionId === "migration-preview" ? "Comparing…" : "Preview migration"}
-      </button>
-      {#if snapshot.migration}
-        <p class="mt-1 text-muted-foreground">Last preview · Run again to check for changes.</p>
-        <pre class="mt-1 max-h-64 select-text overflow-auto whitespace-pre-wrap break-all">{snapshot.migration}</pre>
-      {/if}
-    </details>
-  {/if}
   {#if mode}
     <div class="flex flex-wrap items-center gap-1 text-xs">
       <button type="button" class={batchButton} disabled={remoteBusy} onclick={submitBatch}>

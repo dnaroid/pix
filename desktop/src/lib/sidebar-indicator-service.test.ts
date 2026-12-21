@@ -44,6 +44,26 @@ afterEach(() => {
 });
 
 describe("sidebar polling lifecycle", () => {
+  it("suspends event, Git and CI probes while hidden and coalesces return with focus", async () => {
+    const ci = vi.fn();
+    const value = service(vi.fn(), ci);
+    value.start("/A");
+    await flush();
+    Object.assign(document, { visibilityState: "hidden" });
+    documentEvents.dispatchEvent(new Event("visibilitychange"));
+    value.invalidateFast();
+    value.invalidateGitRemote(true);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+    Object.assign(document, { visibilityState: "visible" });
+    documentEvents.dispatchEvent(new Event("visibilitychange"));
+    windowEvents.dispatchEvent(new Event("focus"));
+    await flush();
+    expect(invoke).toHaveBeenCalledTimes(4);
+    expect(ci).toHaveBeenCalledTimes(2);
+  });
+
   it("coalesces a slow fast poll and rejects stale workspace results", async () => {
     const first = deferred<WorkspaceSidebarIndicatorPoll>();
     let count = 0;

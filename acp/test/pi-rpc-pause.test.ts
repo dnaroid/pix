@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
@@ -40,7 +41,7 @@ function pauseFixture() {
 	});
 	vm.runInContext(source.slice(source.indexOf("const records = new WeakMap();"),
 		source.indexOf("// --- Quota-wait hidden control messages"))
-		+ source.slice(source.indexOf("const originalPrompt = AgentSession.prototype.prompt;"), source.indexOf("await main("))
+		+ source.slice(source.indexOf("const originalPrompt = AgentSession.prototype.prompt;"), source.indexOf("const { installIdleRelease }"))
 		+ "\nglobalThis.control = { bindPause, requestPause, cancelPause, continueSession };", sandbox);
 	const control = sandbox.control as {
 		bindPause(session: Session): { state: string; pauseBoundaryReached: boolean };
@@ -52,6 +53,67 @@ function pauseFixture() {
 		setPostRun(hook: () => Promise<boolean>) { postRun = hook; },
 		setBeforeSettle(hook: () => Promise<boolean>) { beforeSettle = hook; } };
 }
+
+function releaseFixture(send: (child: EventEmitter) => Promise<unknown>) {
+	const client = new PiRpcClient({ piEntry: "/unused", cwd: "/tmp" });
+	const process = new EventEmitter();
+	const sdk = Object.assign(Object.create(RpcClient.prototype), {
+		process, pendingRequests: new Map(), getStderr: () => "", getSessionStats: async () => ({ pixIdleRelease: true }),
+		send: () => send(process),
+		stop: () => assert.fail("must not stop"),
+	});
+	const internal = client as unknown as { client: RpcClient; watchExit(client: RpcClient): void; retiring: boolean };
+	internal.client = sdk;
+	internal.watchExit(sdk);
+	const errors: Error[] = [];
+	client.onExit(error => errors.push(error));
+	return { client, internal, process, errors };
+}
+
+const handled = { success: true, data: { disposition: "handled" } };
+
+test("a clean exit before stdout is read is not a crash, even if send rejects", async () => {
+	for (const reject of [false, true]) {
+		const { client, errors } = releaseFixture(async child => {
+			child.emit("exit", 0);
+			if (reject) throw new Error("stdout closed");
+			return handled;
+		});
+		const release = client.releaseIdle("id", "/tmp/chat");
+		if (reject) await assert.rejects(release, /stdout closed/);
+		else assert.equal(await release, true);
+		assert.equal(client.retirement, "exited");
+		assert.deepEqual(errors, []);
+	}
+});
+
+test("aborting before acknowledgement blocks reuse until an explicit refusal", async () => {
+	const reply = Promise.withResolvers<unknown>();
+	const { client } = releaseFixture(() => reply.promise);
+	const controller = new AbortController();
+	const release = client.releaseIdle("id", "/tmp/chat", controller.signal);
+	await new Promise(resolve => setImmediate(resolve));
+	controller.abort();
+	await assert.rejects(release, { name: "AbortError" });
+	assert.equal(client.retirement, "pending");
+	reply.resolve({ success: false, error: "Session not releasable" });
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(client.retirement, undefined);
+});
+
+test("aborting idle release during drain leaves a late clean exit observable without stop", async () => {
+	const { client, process, internal, errors } = releaseFixture(async () => handled);
+	const controller = new AbortController();
+	const release = client.releaseIdle("id", "/tmp/chat", controller.signal);
+	await new Promise(resolve => setImmediate(resolve));
+	assert.ok(internal.retiring);
+	controller.abort();
+	await assert.rejects(release, { name: "AbortError" });
+	assert.equal(client.retirement, "committed");
+	assert.equal(process.listenerCount("exit"), 1);
+	process.emit("exit", 0);
+	assert.equal(errors.length, 1);
+});
 
 const turn = { message: { stopReason: "toolUse" } };
 

@@ -46,6 +46,38 @@ export function createSessionHistory(options: SessionHistoryOptions) {
   const hydratedSessionIds = new Set<string>();
   const backgroundOwners = new Map<string, object>();
 
+  // Page provenance follows immutable rows, never timestamps or live IDs.
+  const pages = new WeakMap<TranscriptState["items"][number], { cursor: string; count: number; tail: boolean }>();
+
+  function rememberPage(transcript: TranscriptState, cursor?: string, tail = true) {
+    if (!cursor) return;
+    const page = { cursor, count: transcript.items.length, tail };
+    for (const item of transcript.items) pages.set(item, page);
+  }
+
+  function releaseOlderPages(): void {
+    const id = options.state.sessionId;
+    if (!id || loading || loadingOlderSessionIds.has(id) || hydrationBySessionId.has(id)) return;
+    const { items } = options.state.transcript;
+    let offset = 0;
+    let cursor: string | undefined;
+    while (offset < items.length) {
+      const page = pages.get(items[offset]!);
+      if (!page || offset + page.count > items.length) break;
+      // Keep a useful snapshot. Never split the live turn from the persisted
+      // part of the same turn; a late chunk could otherwise create a second row.
+      if (page.tail && (items.length - offset - page.count < 32
+        || !items.slice(offset + page.count).some(row => row.type === "message" && row.role === "user"))) break;
+      // An expanded result or a late update invalidates this entire page.
+      if (!items.slice(offset, offset + page.count).every(item => pages.get(item) === page)) break;
+      offset += page.count;
+      cursor = page.cursor;
+    }
+    if (!cursor) return;
+    olderCursorBySessionId.set(id, cursor);
+    options.state.setTranscriptFor(id, { items: items.slice(offset) });
+  }
+
   function needsHydration(sessionId: string): boolean {
     // A cache may contain only the loading placeholder or live updates.
     // Do not replace hydration retained by an accepted send on tab re-entry.
@@ -138,6 +170,7 @@ export function createSessionHistory(options: SessionHistoryOptions) {
       if (history.cursor) olderCursorBySessionId.set(sessionId, history.cursor);
       else olderCursorBySessionId.delete(sessionId);
 
+      rememberPage(loadedTranscript, history.endCursor);
       const currentTranscript = options.state.transcriptFor(sessionId) ?? emptyTranscript;
       const nextTranscript = persistedLiveItems
         ? supersedeLiveTranscript(loadedTranscript, currentTranscript, persistedLiveItems)
@@ -181,6 +214,7 @@ export function createSessionHistory(options: SessionHistoryOptions) {
       if (!options.state.sessionTranscript(sessionId)) {
         let transcript = applySessionUpdates(emptyTranscript, history.updates);
         transcript = markDeferredToolResults(transcript, history.deferredToolCallIds);
+        rememberPage(transcript, history.endCursor);
         if (history.cursor) olderCursorBySessionId.set(sessionId, history.cursor);
         options.state.setSessionTranscript(sessionId, transcript);
         hydratedSessionIds.add(sessionId);
@@ -204,6 +238,7 @@ export function createSessionHistory(options: SessionHistoryOptions) {
       || loading || hydrationBySessionId.has(sessionId)) return false;
     let transcript = applySessionUpdates(emptyTranscript, history.updates);
     transcript = markDeferredToolResults(transcript, history.deferredToolCallIds);
+    rememberPage(transcript, history.endCursor);
     if (history.cursor) olderCursorBySessionId.set(sessionId, history.cursor);
     else olderCursorBySessionId.delete(sessionId);
     options.state.setTranscriptFor(sessionId, transcript);
@@ -243,6 +278,10 @@ export function createSessionHistory(options: SessionHistoryOptions) {
 
         const currentTranscript = options.state.transcript;
         const nextTranscript = mergeTranscriptHistory(olderTranscript, currentTranscript);
+        const count = olderTranscript.items.length;
+        if (nextTranscript.items.length === count + currentTranscript.items.length) {
+          rememberPage(olderTranscript, previousCursor, false);
+        }
         options.state.setTranscript(nextTranscript);
         options.state.setSessionTranscript(sessionId, nextTranscript);
         return true;
@@ -371,6 +410,7 @@ export function createSessionHistory(options: SessionHistoryOptions) {
     refreshViewer,
     waitForHydration,
     loadOlder,
+    releaseOlderPages,
     loadDeferredToolResult,
     markFullyLoaded,
     captureRollback,

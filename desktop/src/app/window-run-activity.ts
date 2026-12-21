@@ -18,10 +18,10 @@ export function hasRestartBlockingRun(
 // Serialize IPC writes and coalesce intermediate activity updates. An older
 // completion must never overwrite the current native close-warning state.
 export function createWindowRunActivitySync(
-  write: (running: boolean, restartBlocking: boolean) => Promise<unknown>,
+  write: (running: boolean, restartBlocking: boolean, unsaved: boolean) => Promise<unknown>,
   reportError: (error: unknown) => void,
 ) {
-  let pending: { running: boolean; restartBlocking: boolean } | undefined;
+  let pending: { running: boolean; restartBlocking: boolean; unsaved: boolean } | undefined;
   let writing = false;
   let disposed = false;
 
@@ -31,7 +31,7 @@ export function createWindowRunActivitySync(
       while (!disposed && pending !== undefined) {
         const activity = pending;
         pending = undefined;
-        await write(activity.running, activity.restartBlocking);
+        await write(activity.running, activity.restartBlocking, activity.unsaved);
       }
     } catch (error) {
       if (!disposed) reportError(error);
@@ -42,9 +42,9 @@ export function createWindowRunActivitySync(
   }
 
   return {
-    update(running: boolean, restartBlocking = running) {
+    update(running: boolean, restartBlocking = running, unsaved = false) {
       if (disposed) return;
-      pending = { running, restartBlocking };
+      pending = { running, restartBlocking, unsaved };
       if (!writing) void flush();
     },
     dispose() { disposed = true; pending = undefined; },

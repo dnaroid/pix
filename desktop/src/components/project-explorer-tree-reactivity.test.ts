@@ -10,13 +10,15 @@ import * as projectTree from "../lib/project-tree";
 import * as projectTreeSelection from "../lib/project-tree-selection";
 import type { createProjectExplorerTreeController } from "./project-explorer-tree-controller.svelte";
 import type { ProjectTreeEntry } from "../lib/project-tree";
+import { ProjectViewMemory } from "../app/project-view-memory";
 
 const rootEntries: ProjectTreeEntry[] = [{ path: "a", name: "a", kind: "directory" }];
 const javascript = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext } }).outputText;
 const compiled = compileModule(javascript, { filename: "project-explorer-tree-controller.svelte.js", generate: "client" }).js.code;
 const commonjs = ts.transpileModule(compiled, { compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS } }).outputText;
 
-function fixture() {
+function fixture(view?: ProjectViewMemory) {
+  const root = { clientHeight: 100, scrollTop: 0, scrollLeft: 0 };
   const exports: { createProjectExplorerTreeController?: typeof createProjectExplorerTreeController } = {};
   const dependencies: Record<string, unknown> = {
     "svelte/internal/client": client,
@@ -35,13 +37,13 @@ function fixture() {
   let controller!: ReturnType<typeof createProjectExplorerTreeController>;
   const stop = client.effect_root(() => {
     controller = exports.createProjectExplorerTreeController!({
-      workspace: () => "/one", refreshKey: () => 0, root: () => null, onListDirectory,
+      view: () => view, workspace: () => "/one", refreshKey: () => 0, root: () => root as HTMLDivElement, onListDirectory,
       onOpenFile: vi.fn(), onOpenExternal: vi.fn(), onHealthChange: vi.fn(),
       onLoadExpandedDirectories: async () => [], onPersistExpandedDirectories: vi.fn(), clearDrag: vi.fn(),
     });
     client.render_effect(() => render(controller.rows, controller.tabbablePath, controller.rootLoading, controller.rootError));
   });
-  return { controller, onListDirectory, render, stop: () => { controller.dispose(); stop(); } };
+  return { controller, root, onListDirectory, render, stop: () => { controller.dispose(); stop(); } };
 }
 
 async function settle(): Promise<void> {
@@ -49,6 +51,62 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 10; i++) await Promise.resolve();
   client.flush();
 }
+
+// SSR recomputes $derived on every lookup; exercise the cached client sets used by rows.
+it("answers per-row selection and loading lookups from the current arrays", async () => {
+  const f = fixture();
+  try {
+    await settle();
+    const directory = (path: string): ProjectTreeEntry => ({ path, name: path, kind: "directory" });
+    const tree = f.controller;
+    const entries = Array.from({ length: 5_000 }, (_, index) => directory(`dir-${index}`));
+    tree.state.entriesByDirectory = { "": entries };
+    tree.selectAll();
+    expect(tree.state.selectedPaths).toHaveLength(5_000);
+    // The set needs a subscriber, just as it has when each row renders.
+    const allSelected = vi.fn();
+    const stop = client.effect_root(() => {
+      client.render_effect(() => { allSelected(entries.every((entry) => tree.isSelected(entry.path))); });
+    });
+    try { expect(allSelected).toHaveBeenCalledExactlyOnceWith(true); } finally { stop(); }
+    tree.state.loadingDirectories = ["dir-7"];
+    expect(tree.isDirectoryLoading("dir-7")).toBe(true);
+    expect(tree.isDirectoryLoading("dir-8")).toBe(false);
+    tree.state.expandedDirectories = ["dir-3"];
+    expect(tree.isDirectoryExpanded("dir-3")).toBe(true);
+    tree.state.selectedPaths = [];
+    expect(tree.isSelected("dir-0")).toBe(false);
+  } finally { f.stop(); }
+});
+
+it("keeps selection and scroll in the opening, reloading entries rather than retaining DOM or listings", async () => {
+  const memory = new ProjectViewMemory();
+  const a = fixture(memory);
+  try {
+    await settle();
+    a.controller.selectEntry("a");
+    a.controller.state.focusedPath = "a";
+    a.root.scrollTop = 42;
+    a.root.scrollLeft = 7;
+  } finally { a.stop(); }
+  const b = fixture(new ProjectViewMemory());
+  try {
+    await settle();
+    expect(b.controller.state.selectedPaths).toEqual([]);
+    expect(b.root.scrollTop).toBe(0);
+  } finally { b.stop(); }
+  const again = fixture(memory);
+  try {
+    await settle();
+    expect(again.onListDirectory).toHaveBeenCalledWith("");
+    expect(again.controller.state).toMatchObject({ selectedPaths: ["a"], focusedPath: "a", selectionAnchor: "a" });
+    expect(again.root).toMatchObject({ scrollTop: 42, scrollLeft: 7 });
+    again.onListDirectory.mockResolvedValue([]);
+    await again.controller.refreshVisibleDirectories();
+    expect(again.controller.state.selectedPaths).toEqual([]);
+    expect(again.controller.state.focusedPath).toBeNull();
+  } finally { again.stop(); }
+});
 
 it("does not invalidate real Svelte tree rendering on equal background polls", async () => {
   const f = fixture();

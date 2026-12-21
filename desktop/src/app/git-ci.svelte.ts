@@ -32,6 +32,8 @@ export function createGitCiStore(options: GitCiStoreOptions) {
   let requestSequence = 0;
   let generation = 0;
   let disposed = false;
+  let visible = true;
+  let mounted = false;
   let active = false;
   let targetSignature = "";
   let targetHead: string | undefined;
@@ -240,7 +242,7 @@ export function createGitCiStore(options: GitCiStoreOptions) {
   async function refreshIndicator(): Promise<void> {
     // The sidebar owns sparse cadence. Never add a second timer or fetch jobs,
     // overlap panel requests, or repeatedly probe missing CLI/auth/setup.
-    if (disposed || active || statusRequestId || !options.workspace()) return;
+    if (disposed || !visible || active || statusRequestId || !options.workspace()) return;
     if (!targetHead) {
       // The first sidebar tick may precede initial Git snapshot loading.
       indicatorQueued = true;
@@ -322,14 +324,31 @@ export function createGitCiStore(options: GitCiStoreOptions) {
     }
   }
 
+  function setVisible(value: boolean): void {
+    if (disposed || visible === value) return;
+    visible = value;
+    if (visible) {
+      if (mounted) activate();
+    } else {
+      indicatorQueued = false;
+      stopPolling();
+    }
+  }
+
   function activate(): void {
-    if (disposed || active) return;
+    mounted = true;
+    if (disposed || !visible || active) return;
     active = true;
     if (targetHead && options.workspace()) void refresh(true);
   }
 
   function deactivate(): void {
-    if (disposed || !active) return;
+    mounted = false;
+    if (active) stopPolling();
+  }
+
+  function stopPolling(): void {
+    if (disposed) return;
     active = false;
     generation += 1;
     clearTimer();
@@ -370,6 +389,7 @@ export function createGitCiStore(options: GitCiStoreOptions) {
     get jobs() { return jobs; },
     get jobsLoading() { return jobsLoading; },
     get jobsErrors() { return jobsErrors; },
+    setVisible,
     activate,
     deactivate,
     updateTarget,

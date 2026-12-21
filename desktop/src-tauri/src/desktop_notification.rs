@@ -13,12 +13,16 @@ mod routing {
         pub window: String,
         pub owner: String,
         pub session_id: Option<String>,
+        /// Source project inside the window; empty for window-level notifications.
+        #[serde(default)]
+        pub workspace: String,
     }
 
     #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
     #[serde(rename_all = "camelCase")]
     pub struct Activation {
         pub session_id: Option<String>,
+        pub workspace: String,
     }
 
     #[derive(Default)]
@@ -35,6 +39,7 @@ mod routing {
             invoking_native_id: usize,
             current_native_id: usize,
             session_id: Option<String>,
+            workspace: String,
             new_owner: impl FnOnce() -> String,
         ) -> Result<Route, String> {
             if self.stopped || invoking_native_id != current_native_id {
@@ -52,6 +57,7 @@ mod routing {
                 window: window.to_owned(),
                 owner: entry.1.clone(),
                 session_id,
+                workspace,
             })
         }
 
@@ -62,6 +68,7 @@ mod routing {
             let (_, owner) = self.owners.get(&route.window)?;
             (owner == &route.owner).then(|| Activation {
                 session_id: route.session_id.clone(),
+                workspace: route.workspace.clone(),
             })
         }
 
@@ -239,6 +246,7 @@ mod native {
         title: String,
         body: Option<String>,
         session_id: Option<String>,
+        workspace: String,
     ) -> Result<(), String> {
         let app = window.app_handle();
         let current = app
@@ -255,9 +263,14 @@ mod native {
             .0
             .lock()
             .map_err(|error| error.to_string())?
-            .capture(window.label(), invoking_id, current_id, session_id, || {
-                uuid::Uuid::new_v4().to_string()
-            })?;
+            .capture(
+                window.label(),
+                invoking_id,
+                current_id,
+                session_id,
+                workspace,
+                || uuid::Uuid::new_v4().to_string(),
+            )?;
         let metadata =
             NSString::from_str(&serde_json::to_string(&route).map_err(|error| error.to_string())?);
         let info = NSDictionary::<NSString, AnyObject>::from_slices(
@@ -300,6 +313,7 @@ mod native {
         title: String,
         body: Option<String>,
         session_id: Option<String>,
+        workspace: String,
     ) -> Result<(), String> {
         // Like the plugin, unbundled dev runs borrow Terminal's identity. The
         // Launch Services lookup must not block the main loop, and its failure
@@ -321,7 +335,7 @@ mod native {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let app = window.app_handle().clone();
         app.run_on_main_thread(move || {
-            let _ = tx.send(send(window, title, body, session_id));
+            let _ = tx.send(send(window, title, body, session_id, workspace));
         })
         .map_err(|error| error.to_string())?;
         // This only waits for the queued delivery call, never for a user click.
@@ -360,6 +374,7 @@ mod native {
                         window: "project-two".into(),
                         owner: "owner".into(),
                         session_id,
+                        workspace: "/项目 \"a\"".into(),
                     };
                     let value = NSString::from_str(&serde_json::to_string(&route).unwrap());
                     let info = NSDictionary::<NSString, AnyObject>::from_slices(
@@ -437,12 +452,14 @@ pub async fn desktop_send_notification(
     title: String,
     body: Option<String>,
     session_id: Option<String>,
+    workspace: Option<String>,
 ) -> Result<(), String> {
+    let workspace = workspace.unwrap_or_default();
     #[cfg(target_os = "macos")]
-    return native::send_command(window, title, body, session_id).await;
+    return native::send_command(window, title, body, session_id, workspace).await;
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (window, title, body, session_id);
+        let _ = (window, title, body, session_id, workspace);
         Err("Desktop notifications are supported on macOS only".into())
     }
 }
@@ -469,9 +486,14 @@ mod tests {
 
     fn capture(state: &mut Routing, window: &str, session: Option<&str>) -> Route {
         state
-            .capture(window, 1, 1, session.map(str::to_owned), || {
-                format!("owner-{window}")
-            })
+            .capture(
+                window,
+                1,
+                1,
+                session.map(str::to_owned),
+                format!("/{window}"),
+                || format!("owner-{window}"),
+            )
             .unwrap()
     }
 
@@ -498,6 +520,35 @@ mod tests {
     }
 
     #[test]
+    fn parallel_questions_of_two_projects_in_one_window_keep_their_source() {
+        let mut state = Routing::default();
+        let mut send = |workspace: &str, session: &str| {
+            state
+                .capture("main", 1, 1, Some(session.into()), workspace.into(), || {
+                    "owner".into()
+                })
+                .unwrap()
+        };
+        let a = send("/a", "question-a");
+        let b = send("/b", "question-b");
+        let activate = |route: &Route| state.activate(route, true).unwrap();
+        assert_eq!(
+            (
+                activate(&a).workspace.as_str(),
+                activate(&a).session_id.as_deref()
+            ),
+            ("/a", Some("question-a"))
+        );
+        assert_eq!(
+            (
+                activate(&b).workspace.as_str(),
+                activate(&b).session_id.as_deref()
+            ),
+            ("/b", Some("question-b"))
+        );
+    }
+
+    #[test]
     fn dismissal_and_non_body_actions_never_activate() {
         let mut state = Routing::default();
         let route = capture(&mut state, "main", Some("session"));
@@ -505,7 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn null_session_round_trips_and_payload_has_only_session_id() {
+    fn null_session_round_trips_and_payload_carries_session_and_project() {
         let mut state = Routing::default();
         let route = capture(&mut state, "main", None);
         let restored: Route =
@@ -513,15 +564,20 @@ mod tests {
         assert_eq!(restored, route);
         assert_eq!(
             serde_json::to_value(state.activate(&restored, true).unwrap()).unwrap(),
-            serde_json::json!({"sessionId": null})
+            serde_json::json!({"sessionId": null, "workspace": "/main"})
         );
         assert_eq!(
             serde_json::to_value(Activation {
-                session_id: Some("s".into())
+                session_id: Some("s".into()),
+                workspace: "/p".into(),
             })
             .unwrap(),
-            serde_json::json!({"sessionId": "s"})
+            serde_json::json!({"sessionId": "s", "workspace": "/p"})
         );
+        // Routes delivered by a build without project routing still parse.
+        let legacy: Route =
+            serde_json::from_str(r#"{"window":"main","owner":"o","sessionId":"s"}"#).unwrap();
+        assert_eq!(legacy.workspace, "");
     }
 
     #[test]
@@ -532,7 +588,9 @@ mod tests {
         state.destroyed("main");
         assert_eq!(state.activate(&route, true), None);
         let replacement = state
-            .capture("main", 1, 1, Some("new".into()), || "new-owner".into())
+            .capture("main", 1, 1, Some("new".into()), String::new(), || {
+                "new-owner".into()
+            })
             .unwrap();
         assert_eq!(state.activate(&route, true), None);
         assert!(state.activate(&replacement, true).is_some());
@@ -543,10 +601,12 @@ mod tests {
     fn stale_queued_send_cannot_register_replacement_window() {
         let mut state = Routing::default();
         assert!(state
-            .capture("main", 1, 2, None, || panic!("stale send registered"))
+            .capture("main", 1, 2, None, String::new(), || panic!(
+                "stale send registered"
+            ))
             .is_err());
         let current = state
-            .capture("main", 2, 2, None, || "current".into())
+            .capture("main", 2, 2, None, String::new(), || "current".into())
             .unwrap();
         assert!(state.activate(&current, true).is_some());
     }
@@ -558,7 +618,9 @@ mod tests {
         state.shutdown();
         assert_eq!(state.activate(&route, true), None);
         assert!(state
-            .capture("main", 1, 1, None, || panic!("registered after teardown"))
+            .capture("main", 1, 1, None, String::new(), || panic!(
+                "registered after teardown"
+            ))
             .is_err());
     }
 

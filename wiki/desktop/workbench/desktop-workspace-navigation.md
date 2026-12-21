@@ -377,6 +377,60 @@ establish compatibility requirements.
 - Focus movement does not alter indicator state or acknowledge a destination;
   acknowledgement remains tied to the view actually becoming visible.
 
+### Project rail
+
+- The project rail is the only project-switching mode in Desktop. There is no
+  preference, settings switch or root prop. Isolated QA with
+  `PI_UI_QA_MULTI_PROJECT=1` only seeds the initial Recent projects list.
+- `window-project-runtimes.svelte.ts` owns one runtime per opening. Switching
+  replaces the keyed `ProjectView`, not the shared connection or the project
+  runtime. Drafts, unsaved Preview edits and reading positions stay in memory.
+- Projects occupy the top of the activity toolbar, which is 40 px wide so 28 px
+  project icons fit in 36 px rows. The available
+  height determines the number of visible projects, including the selected
+  project. When necessary an overflow menu lists all projects and Add; its
+  trigger indicates hidden requests. Panels scroll separately above Settings.
+- Attention means a project whose sessions wait for user input, or a
+  non-selected project with finished work you have not viewed yet. Its icon
+  blinks (opacity 0.25 and scale 0.82, 1.1 s cycle; no badge). Under
+  `prefers-reduced-motion` the icon is static with a 2 px primary outline.
+- The selected project shows a 2 px primary bar anchored to its icon: inset 3 px
+  from the top and bottom and placed 5 px left of the icon, so both share one
+  vertical center. The rail carries the project identity, so the titlebar
+  project badge is hidden while the rail is shown.
+- Rail entries use the same keyboard composite model: Arrow/Home/End move
+  focus, and an entry's Enter/Space/click selects its project.
+- Add opens the existing titlebar `ProjectSwitcher` menu, anchored beside the
+  rail, for recent projects or a folder choice. An empty window uses the folder
+  chooser directly.
+- A project context menu (right-click, Context Menu key or Shift+F10) offers
+  the pending question, Icon and color… (shows the project and opens its
+  settings dialog), Move up/down and Close project (see [close warning](desktop-close-warning.md#project-close-from-the-rail)). Dragging between project buttons
+  also changes the in-memory order without changing the selected project.
+- Idle release is edge-triggered, not polled. When a project becomes inactive
+  and has no busy work, its window releases the workspace through
+  `pix/releaseWorkspace`. The project that was hidden last waits 60 seconds;
+  other inactive projects are attempted immediately. A project with a working
+  agent is never stopped.
+- Release is refused, and the project stays warm, when any admission hook is
+  missing or reports busy, including shell work. A partial retirement or a
+  failed exchange clears cached readiness, so the next wake reconciles with
+  `session/load` instead of trusting stale state. While a session's retirement
+  is unresolved (release requested or acknowledged, no observed exit), that load is refused
+  until the pi process exits, so reopening does not start a second writer.
+  Wake is lazy: the project reattaches when it is shown again.
+- Restored rail windows follow the window-state contract: the selected
+  project starts first and other restored projects stay dormant until shown.
+  Their color and logo are read from `.pi/workspace.jsonc` at restore, without
+  starting pi, so their rail icons appear before they are shown. See
+  [window state](desktop-window-state.md#contracts). Closing a project from the
+  rail menu follows [project close](desktop-close-warning.md#project-close-from-the-rail).
+- A hidden project's terminal surface is detached, but its retained xterm
+  instance keeps parsing output (`terminal-screen.ts`), so cursor movement,
+  partial escape sequences and alternate buffers stay correct while hidden.
+  This page does not claim measured memory or CPU savings; native acceptance
+  for this path is pending.
+
 ## Regression coverage
 
 - HTML eligibility and workspace validation.

@@ -13,6 +13,29 @@ const active: SearchIndexActivity = { indexingSources: { settings: false, tasks:
 afterEach(() => vi.useRealTimers());
 
 describe("read-only index monitor", () => {
+  it("aborts hidden reads, ignores late results and resumes just once", async () => {
+    vi.useFakeTimers();
+    const stale = deferred<SearchIndexStatus>();
+    const onChange = vi.fn();
+    const readStores = vi.fn<(signal: AbortSignal) => Promise<SearchIndexStatus>>()
+      .mockReturnValueOnce(stale.promise).mockResolvedValue(stores);
+    const monitor = monitorSearchIndexes({ readStores, readConsent: async () => consent, onChange });
+    await vi.advanceTimersByTimeAsync(0);
+    monitor.setVisible(false);
+    expect(readStores.mock.calls[0]![0].aborted).toBe(true);
+    const count = onChange.mock.calls.length;
+    stale.resolve(stores);
+    await monitor.refresh();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(onChange).toHaveBeenCalledTimes(count);
+    monitor.setVisible(true);
+    monitor.setVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readStores).toHaveBeenCalledTimes(2);
+    expect(onChange.mock.lastCall?.[0].stores).toEqual(stores);
+    monitor.dispose();
+  });
+
   it("retries an initial freshness transport failure without previous rows or selection", async () => {
     vi.useFakeTimers();
     const onChange = vi.fn();

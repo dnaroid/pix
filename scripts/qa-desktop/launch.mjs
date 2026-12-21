@@ -75,6 +75,8 @@ export function launchEnvironment(manifest, inherited = process.env) {
 		XDG_CONFIG_HOME: posix.join(home, ".config"), XDG_CACHE_HOME: posix.join(home, ".cache"),
 		XDG_DATA_HOME: posix.join(home, ".local", "share"), XDG_STATE_HOME: posix.join(home, ".local", "state"),
 		PI_UI_QA_WORKSPACE: manifest.workspace,
+		...(inherited.PI_UI_QA_MULTI_PROJECT === "1" ? { PI_UI_QA_MULTI_PROJECT: "1" } : {}),
+		...(inherited.PI_UI_QA_WINDOW_RESTORE === "1" ? { PI_UI_QA_WINDOW_RESTORE: "1" } : {}),
 		...(manifest.persistentWebview ? { PI_UI_QA_PERSISTENT_WEBVIEW: "1" } : {}) };
 }
 

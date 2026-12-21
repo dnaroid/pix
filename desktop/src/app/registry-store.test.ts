@@ -220,36 +220,6 @@ function syncFixture(registryAction: ReturnType<typeof vi.fn>) {
   return { store, snapshot, publish, reportError, switchWorkspace: () => { workspace = "/next"; store.reset(); publish(); } };
 }
 
-it("requests a migration dry run without replacing the current catalog", async () => {
-  const action = vi.fn(async () => ({ migration: "Preview", branch: "other", items: [] }));
-  const f = syncFixture(action);
-  await f.store.runAction({ action: "migration-preview", projects: [] }, "migration-preview");
-  expect(action).toHaveBeenCalledWith("/project", { action: "migration-preview", projects: ["/project"] });
-  expect(f.store.snapshot).toMatchObject({ migration: "Preview", branch: "main" });
-  f.switchWorkspace();
-  expect(f.store.snapshot?.migration).toBeUndefined();
-  f.store.reset();
-});
-
-it("keeps the last preview through sync, session updates and catalog refresh, but not a library change", async () => {
-  vi.useFakeTimers();
-  const action = vi.fn().mockResolvedValueOnce({ migration: "Preview" });
-  const f = syncFixture(action);
-  await f.store.runAction({ action: "migration-preview", projects: [] }, "migration-preview");
-  action.mockResolvedValueOnce({ ...f.snapshot, checkedAt: "synced" });
-  f.store.scheduleProjectSync("tasks");
-  await vi.advanceTimersByTimeAsync(900);
-  expect(f.store.snapshot).toMatchObject({ checkedAt: "synced", migration: "Preview" });
-  f.publish({ ...f.snapshot, checkedAt: "session" });
-  expect(f.store.snapshot).toMatchObject({ checkedAt: "session", migration: "Preview" });
-  action.mockResolvedValueOnce({ ...f.snapshot, checkedAt: "refreshed" });
-  await f.store.runAction({ action: "refresh" }, "refresh");
-  expect(f.store.snapshot).toMatchObject({ checkedAt: "refreshed", migration: "Preview" });
-  f.publish({ ...f.snapshot, branch: "other" });
-  expect(f.store.snapshot?.migration).toBeUndefined();
-  f.store.reset();
-});
-
 describe("manual bulk project resource sync", () => {
   it.each(["error", "projectIssue"])("serializes one workspace RPC and reports snapshot %s", async (field) => {
     let finish!: (value: unknown) => void;
@@ -433,7 +403,6 @@ describe("automatic project sync recovery", () => {
     };
     const withUpdate = { version: 1, configured: true, branch: "main", items: [item], checkedAt: "now" };
     const registryAction = vi.fn().mockResolvedValue(withUpdate);
-    const knownProjects = vi.fn(() => ["/other", "/project"]);
     const registryPropagate = vi.fn();
     const client = { registryAction, registryPropagate } as unknown as AcpClient;
     const store = createRegistryStore({
@@ -445,7 +414,6 @@ describe("automatic project sync recovery", () => {
       loadProjectTasks: vi.fn(),
       loadProjectDocuments: vi.fn(),
       reportError: vi.fn(),
-      knownProjects,
     });
 
     await store.runAction({ action: "refresh" }, "refresh", { background: true });
@@ -455,7 +423,6 @@ describe("automatic project sync recovery", () => {
     await store.runAction({ action: "push-project-resources" }, "push-project-resources");
     expect(registryAction).toHaveBeenCalledTimes(4);
     expect(store.snapshot?.items[0]?.status).toBe("update-available");
-    expect(knownProjects).not.toHaveBeenCalled();
     expect(registryPropagate).not.toHaveBeenCalled();
     store.reset();
   });

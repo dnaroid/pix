@@ -34,13 +34,10 @@ export function createSessionActivityStore(options: SessionActivityStoreOptions 
   const forgottenSessionIds = new Set<string>();
   const pending = new Map<string, Map<string, SessionStateNotification>>();
 
-  function open(sessionId: string): string {
+  function open(sessionId: string, attachment?: string): string {
     forgottenSessionIds.delete(sessionId);
-    let owner = owners.get(sessionId);
-    if (!owner) {
-      owner = crypto.randomUUID();
-      owners.set(sessionId, owner);
-    }
+    const owner = attachment ?? owners.get(sessionId) ?? crypto.randomUUID();
+    owners.set(sessionId, owner);
     return owner;
   }
 

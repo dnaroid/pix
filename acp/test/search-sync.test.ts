@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { DesktopSearchService } from "../src/search/service.js";
+import { WindowSearch } from "../src/search/window-search.js";
 import { SearchPreferences } from "../src/search/config.js";
 import { parseSearchSyncRequest, parseSearchIndexRequest } from "../src/search/request.js";
 import { hashText, settingsDocuments, settingsFingerprint } from "../src/search/documents.js";
@@ -88,6 +89,61 @@ async function fixture(t: TestContext) {
   t.after(async () => { await Promise.all(services.map(service => service.dispose())); await rm(cwd, { recursive: true, force: true }); restoreHome(); });
   return { cwd, configPath, configure, make, calls, listeners, notify, closed: () => closed, tasksPath, openTasks, put, rows, idle };
 }
+
+test("retiring a search lane keeps the running session lease until its owner stops", async t => {
+  const f = await fixture(t);
+  const other = join(f.cwd, "second");
+  await mkdir(other);
+  await enableSearchSources(other);
+  const errors: unknown[] = [];
+  const search = new WindowSearch({ preferences: new SearchPreferences(f.configPath), discover: async () => [] },
+    error => errors.push(error));
+  const leases = () => f.rows("pix_session_running").map(row => row.session_id);
+  try {
+    await search.config({ cwd: f.cwd });
+    await search.sessionActivity(f.cwd, "active", true);
+    await search.config({ cwd: other });
+    // A second observation serializes behind any writes on the retired root.
+    await search.sessionActivity(f.cwd, "idle", false);
+    assert.deepEqual(leases(), ["active"]);
+    await search.sessionActivity(f.cwd, "active", false);
+    assert.deepEqual(leases(), []);
+  } finally { await search.dispose(); }
+  assert.deepEqual(errors, []);
+});
+
+test("a second workspace cannot abort a pinned manual index; the last waiter releases its watchers", async t => {
+  const f = await fixture(t);
+  const entered = gate<void>(), resume = gate<void>();
+  const other = join(f.cwd, "second");
+  await mkdir(other);
+  await enableSearchSources(other);
+  const watched = new Set<string>();
+  const errors: unknown[] = [];
+  const search = new WindowSearch({
+    preferences: new SearchPreferences(f.configPath), discover: async () => [],
+    watchSourcePolicy: root => { watched.add(root); return () => { watched.delete(root); }; },
+    embed: async inputs => { entered.resolve(); await resume.promise; return inputs.map(() => [1, 0, 0]); },
+  }, error => errors.push(error));
+  try {
+    await search.config({ cwd: f.cwd });
+    const request = { cwd: f.cwd, source: "settings" as const, settings: [setting("foreground")] };
+    const pending = search.index(request);
+    await entered.promise;
+    await search.sync({ cwd: other, settings: [] });
+    assert.deepEqual(watched, new Set([f.cwd, other]));
+    resume.resolve();
+    assert.equal((await pending).complete, true);
+    assert.deepEqual(watched, new Set([other]));
+    await search.config({ cwd: f.cwd });
+    assert.deepEqual(watched, new Set([f.cwd]));
+  } finally {
+    resume.resolve();
+    await search.dispose();
+  }
+  assert.equal(watched.size, 0);
+  assert.deepEqual(errors, []);
+});
 
 test("missing project policy excludes Tasks/Sessions from background, manual and query paths", async t => {
   const f = await fixture(t); await f.put(task("a"));

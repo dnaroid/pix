@@ -32,21 +32,25 @@ export interface AcpTransport {
   stop(): Promise<void>;
 }
 
-export interface AcpClientHandlers {
+/** Stable identity for one project opening, including when its view is detached. */
+export interface AcpProjectHandlers {
 	readonly onSessionUpdate: (notification: SessionNotification) => void;
-	readonly onRegistryChanged?: (generation: number, skills: boolean) => void;
   onSessionCatalogChanged?: (cwd: string) => void;
-  /** A newer usage snapshot for `source` is available; `cwd` only for project-scoped sources. */
-  readonly onUsageStatsChanged?: (notification: UsageStatsChangedNotification) => void;
   readonly onSessionState?: (notification: SessionStateNotification) => void;
-  readonly onOpenActivity?: (sessionId: string) => string;
+  readonly onOpenActivity?: (sessionId: string, attachment?: string) => string;
   readonly onBeginActivityRequest?: (owner: string) => void;
   readonly onCompleteActivityRequest?: (owner: string, sessionId: string) => void;
   readonly onCancelActivityRequest?: (owner: string) => void;
   readonly onQueueState?: (state: QueueState) => void;
   readonly onQueueConsumed?: (sessionId: string, message: QueuedUserMessage) => void;
   readonly onForkReady?: (notification: ForkReadyNotification) => void;
-  readonly onElicitation: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
+  readonly onElicitation: (request: CreateElicitationRequest, signal?: AbortSignal) => Promise<CreateElicitationResponse>;
+}
+
+export interface AcpClientHandlers extends AcpProjectHandlers {
+  readonly projectForWorkspace?: (cwd: string) => AcpProjectHandlers | undefined;
+  readonly onRegistryChanged?: (generation: number, skills: boolean) => void;
+  readonly onUsageStatsChanged?: (notification: UsageStatsChangedNotification) => void;
   readonly onDiagnostic?: (message: string) => void;
   readonly onExit?: (exit: AcpExit) => void;
 }
@@ -134,6 +138,7 @@ export interface ForkReadyNotification {
 export interface LazySessionHistory {
   readonly updates: readonly SessionUpdate[];
   readonly deferredToolCallIds: readonly string[];
+  readonly endCursor?: string;
   readonly cursor?: string;
 }
 

@@ -10,6 +10,7 @@ fn delayed_destroy_cleanup_targets_only_captured_resources_after_label_reuse() {
     let terminal = |window_label: &str| PackageTerminalSession {
         window_label: window_label.into(),
         workspace: PathBuf::from("/workspace"),
+        requested_workspace: PathBuf::from("/workspace"),
         kind: PackageTerminalKind::Script,
         script: String::new(),
         command: String::new(),
@@ -139,4 +140,31 @@ fn non_isolated_child_is_not_registered() {
     let mut child = native_process::spawn(&mut cmd).unwrap();
     assert!(!native_process::is_group_registered(child.id() as i32));
     child.wait().unwrap();
+}
+
+#[test]
+fn project_terminal_ownership_uses_the_requested_path_not_its_canonical_target() {
+    let session = |workspace: &str, requested: &str| PackageTerminalSession {
+        window_label: "w".into(),
+        workspace: PathBuf::from(workspace),
+        requested_workspace: PathBuf::from(requested),
+        kind: PackageTerminalKind::Shell,
+        script: String::new(),
+        command: String::new(),
+        launch_command_id: None,
+        started_at_ms: 0,
+        status: PackageTerminalStatus::Running,
+        exit_code: None,
+        signal: None,
+        stop_requested: false,
+        output: package_terminal_output::OutputHistory::new(16),
+        running: None,
+    };
+    // `/alias` pointed at `/a` at startup and now points at `/b`.
+    let aliased = session("/a", "/alias");
+    let other = session("/b", "/b");
+    assert!(terminal_in_project(&aliased, "w", Path::new("/alias")));
+    assert!(!terminal_in_project(&other, "w", Path::new("/alias")));
+    assert!(!terminal_in_project(&aliased, "w", Path::new("/b")));
+    assert!(!terminal_in_project(&aliased, "x", Path::new("/alias")));
 }

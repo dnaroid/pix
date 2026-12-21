@@ -77,6 +77,8 @@ export interface SearchServiceOptions {
   discoveryTimeoutMs?: number;
   store?: SearchIndexStore;
   embed?: Embedder;
+  /** The ACP window owns live session leases across search workspace changes. */
+  sharedIdlePolicy?: (root: string) => SessionIdlePolicy;
   watchTasks?: TaskChangeWatcher;
   watchSourcePolicy?: typeof watchSourcePolicy;
   taskDebounceMs?: number;
@@ -109,6 +111,7 @@ export class DesktopSearchService {
   private readonly statusCatalog = new BackgroundSessionDiscovery(async () => []);
   private idlePolicy(cwd: string): SessionIdlePolicy {
     const root = resolve(cwd);
+    if (this.options.sharedIdlePolicy) return this.options.sharedIdlePolicy(root);
     let policy = this.activity.get(root);
     if (!policy) { policy = new SessionIdlePolicy(root); this.activity.set(root,policy); }
     return policy;

@@ -148,6 +148,11 @@ export class DesktopForkQueue {
 
 	/** Invalidates first; completion is joined by adapter disposal, never allowed to announce. */
 	close(): void { this.closed = true; this.boundaryRevision++; }
+
+	get busy(): boolean {
+		return !!(this.messages.length || this.jobs.size || this.admitting.size || this.admissionCaptures.size
+			|| this.mutations.size || this.idleCapture);
+	}
 	async settled(): Promise<void> {
 		await Promise.allSettled(this.mutations);
 		await Promise.all(this.admissionCaptures);

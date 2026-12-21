@@ -1,4 +1,5 @@
 import { tick, untrack } from "svelte";
+import type { ProjectViewMemory } from "../app/project-view-memory";
 import { isWorkspaceProjectFilePath } from "../lib/project-files";
 import { projectSelectionRange, projectSelectionRoots } from "../lib/project-tree-selection";
 import { isTypeaheadKey, linearFocusIndex, typeaheadFocusIndex } from "../lib/keyboard-navigation";
@@ -10,6 +11,7 @@ import {
 } from "../lib/project-tree";
 
 interface ProjectExplorerTreeControllerOptions {
+  readonly view?: () => ProjectViewMemory | undefined;
   readonly workspace: () => string;
   readonly refreshKey: () => number;
   readonly root: () => HTMLDivElement | null;
@@ -41,6 +43,7 @@ export function createProjectExplorerTreeController(options: ProjectExplorerTree
   const loadingDirectorySet = $derived(new Set(state.loadingDirectories));
   let generation = 0;
   let observedWorkspace: string | undefined;
+  let observedView: ProjectViewMemory | undefined;
   let observedRefreshKey: number | undefined;
   let typeaheadQuery = "";
   let typeaheadTimer: number | null = null;
@@ -52,6 +55,32 @@ export function createProjectExplorerTreeController(options: ProjectExplorerTree
   const directoryLoads = new Map<string, Promise<void>>();
   let revealVersion = 0;
   let disposed = false;
+  let scrollTop = 0;
+  let scrollLeft = 0;
+  let restoreScroll = false;
+
+  function rememberScroll(): void {
+    const root = options.root();
+    if (!root || !root.clientHeight) return;
+    restoreScroll = false;
+    scrollTop = root.scrollTop;
+    scrollLeft = root.scrollLeft;
+  }
+
+  function restoreSelection(workspace: string): boolean {
+    const saved = observedView?.explorer;
+    const position = saved?.workspace === workspace ? saved : undefined;
+    state.rootExpanded = position?.rootExpanded ?? true;
+    state.expandedDirectories = position ? [...position.expandedDirectories] : [];
+    state.selectedPath = position?.selectedPath ?? null;
+    state.selectedPaths = position ? [...position.selectedPaths] : [];
+    state.selectionAnchor = position?.selectionAnchor ?? null;
+    state.focusedPath = position?.focusedPath ?? null;
+    scrollTop = position?.scrollTop ?? 0;
+    scrollLeft = position?.scrollLeft ?? 0;
+    restoreScroll = Boolean(position);
+    return Boolean(position);
+  }
 
   $effect(() => {
     const currentWorkspace = options.workspace();
@@ -67,15 +96,11 @@ export function createProjectExplorerTreeController(options: ProjectExplorerTree
     let restoreRevision: number | undefined;
     const refreshPaths = untrack(() => {
       if (workspaceChanged) {
+        observedView = options.view?.();
         flushExpandedDirectoriesPersist();
-        state.rootExpanded = true;
         state.entriesByDirectory = {};
-        state.expandedDirectories = [];
-        restoreRevision = ++expansionRevision;
-        state.selectedPath = null;
-        state.selectedPaths = [];
-        state.selectionAnchor = null;
-        state.focusedPath = null;
+        expansionRevision++;
+        if (!restoreSelection(currentWorkspace)) restoreRevision = expansionRevision;
         directoryRequestVersions.clear();
       }
       state.loadingDirectories = [];
@@ -114,8 +139,20 @@ export function createProjectExplorerTreeController(options: ProjectExplorerTree
     directoryLoads.set(path, request);
     void request.finally(() => {
       if (directoryLoads.get(path) === request) directoryLoads.delete(path);
+      if (restoreScroll && !directoryLoads.size) void restoreAfterLayout(requestGeneration);
     });
     return request;
+  }
+
+  async function restoreAfterLayout(requestGeneration: number): Promise<void> {
+    await tick();
+    if (disposed || generation !== requestGeneration || directoryLoads.size || !restoreScroll) return;
+    const root = options.root();
+    if (!root) return;
+    restoreScroll = false;
+    root.scrollTop = scrollTop;
+    root.scrollLeft = scrollLeft;
+    if (observedView?.focus === "explorer") observedView.restoreFocus(root);
   }
 
   async function performDirectoryLoad(path: string, requestGeneration: number, background: boolean): Promise<void> {
@@ -150,10 +187,14 @@ export function createProjectExplorerTreeController(options: ProjectExplorerTree
       }
       pruneMissingExpandedChildren(path, entries);
       const available = new Set(entries.map((entry) => entry.path));
-      state.selectedPaths = state.selectedPaths.filter((candidate) => {
+      const exists = (candidate: string) => {
         const child = immediateChildPath(candidate, path);
         return child === null || available.has(child);
-      });
+      };
+      state.selectedPaths = state.selectedPaths.filter(exists);
+      if (state.selectedPath && !exists(state.selectedPath)) state.selectedPath = null;
+      if (state.selectionAnchor && !exists(state.selectionAnchor)) state.selectionAnchor = null;
+      if (state.focusedPath && !exists(state.focusedPath)) state.focusedPath = null;
       loadExpandedChildren(entries, requestGeneration);
       reportHealth();
     } catch (error) {
@@ -254,6 +295,7 @@ export function createProjectExplorerTreeController(options: ProjectExplorerTree
   async function focusRow(index: number): Promise<void> {
     const row = rows()[index];
     if (!row) return;
+    restoreScroll = false;
     const requestGeneration = generation;
     const requestWorkspace = options.workspace();
     const requestRevealVersion = revealVersion;
@@ -452,6 +494,16 @@ export function createProjectExplorerTreeController(options: ProjectExplorerTree
   }
 
   function dispose(): void {
+    if (disposed) return;
+    if (observedView && observedWorkspace) {
+      if (!restoreScroll) rememberScroll();
+      observedView.explorer = {
+        workspace: observedWorkspace, rootExpanded: state.rootExpanded,
+        expandedDirectories: [...state.expandedDirectories], selectedPath: state.selectedPath,
+        selectedPaths: [...state.selectedPaths], selectionAnchor: state.selectionAnchor,
+        focusedPath: state.focusedPath, scrollTop, scrollLeft,
+      };
+    }
     disposed = true;
     revealVersion++;
     directoryLoads.clear();
@@ -553,6 +605,7 @@ export function createProjectExplorerTreeController(options: ProjectExplorerTree
 
   return {
     state,
+    rememberScroll,
     get rows() { return rows(); },
     get rootEntries() { return state.entriesByDirectory[""] ?? []; },
     get rootLoading() { return loadingDirectorySet.has(""); },

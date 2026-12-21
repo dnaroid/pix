@@ -49,6 +49,25 @@ beforeEach(() => invoke.mockReset());
 afterEach(() => vi.restoreAllMocks());
 
 describe("Git CI lifecycle", () => {
+  it("stops a hidden project's CI polls even while the window has focus", async () => {
+    vi.useFakeTimers();
+    const store = createGitCiStore({ workspace: () => "/one" });
+    try {
+      invoke.mockResolvedValue(ciSnapshot("head"));
+      store.updateTarget(gitSnapshot("head"));
+      store.activate();
+      await flush();
+      store.setVisible(false);
+      await store.refreshIndicator();
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(invoke).toHaveBeenCalledTimes(1);
+      store.setVisible(true);
+      store.setVisible(true);
+      await flush();
+      expect(invoke).toHaveBeenCalledTimes(2);
+    } finally { store.dispose(); vi.useRealTimers(); }
+  });
+
   it("remembers the first sidebar refresh until the initial Git HEAD arrives", async () => {
     const head = "a".repeat(40);
     invoke.mockResolvedValue(ciSnapshot(head));

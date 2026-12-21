@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
   import WorkspaceSidebar from "./WorkspaceSidebar.svelte";
+  import type { ProjectViewMemory } from "../app/project-view-memory";
 
   export type DesktopSidebarHandle = {
     revealProjectEntry: (path: string) => Promise<void>;
@@ -17,11 +18,15 @@
 
   let {
     props,
+    view,
     instance = $bindable(null),
   }: {
     props: ComponentProps<typeof WorkspaceSidebar>;
+    view: ProjectViewMemory;
     instance?: DesktopSidebarHandle | null;
   } = $props();
 </script>
 
-<WorkspaceSidebar bind:this={instance} {...props} />
+{#key view}
+  <WorkspaceSidebar bind:this={instance} {...props} {view} />
+{/key}

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
@@ -13,6 +14,7 @@ export default defineConfig({
     },
   },
   test: {
+    alias: { "vitest-environment-client-runes": fileURLToPath(new URL("./src/app/client-runes-environment.ts", import.meta.url)) },
     include: ["src/**/*.test.ts"],
   },
 });
