@@ -4,9 +4,11 @@ export const STATUS_KEY = "dcp:antigravity";
 export const LEGACY_STATUS_KEY = "antigravity";
 export const ALL_ACCOUNTS_EXHAUSTED_MARKER = "ANTIGRAVITY_ALL_ACCOUNTS_EXHAUSTED";
 
-// Captured native agy CLI wire identity used by cortexkit 2.2.1.
-export const AGY_CLI_VERSION = "1.1.24";
-export const AGY_CLI_CHANGE_LIST = "974782877";
+// Native agy CLI wire identity. Taken from @cortexkit/antigravity-auth-core so
+// it moves with the package: the server gates newer model routes on the client
+// version in the User-Agent (Gemini 4 Hydrogen/Helium answer 404/429 for
+// cli/1.1.24 and 200 from cli/1.5.x; observed 2026-12-21).
+export { AGY_CLI_CHANGE_LIST, AGY_CLI_VERSION } from "@cortexkit/antigravity-auth-core";
 
 export const REDIRECT_URI = "http://localhost:51121/oauth-callback";
 export const SCOPES = [

@@ -323,13 +323,22 @@ function convertTools(tools?: Tool[]): Array<{ functionDeclarations: unknown[] }
 	];
 }
 
-type ThinkingLevel = "minimal" | "low" | "medium" | "high";
+type ThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh";
 
-function reasoningLevel(options?: SimpleStreamOptions): ThinkingLevel | undefined {
+/**
+ * The Pi thinking level a model's route can take, normalized through the
+ * model's own thinkingLevelMap: that map is also what Pi shows as the
+ * model's levels, so it is the single source of truth. A level the map
+ * declines (null) or does not know falls back to high, as before.
+ */
+function reasoningLevel(model: AntigravityModel, options?: SimpleStreamOptions): ThinkingLevel | undefined {
 	const reasoning = options?.reasoning;
 	if (!reasoning) return undefined;
+	const mapped = model.thinkingLevelMap?.[reasoning as keyof typeof model.thinkingLevelMap];
+	if (mapped === null) return "high";
+	if (typeof mapped === "string") return mapped as ThinkingLevel;
 	if (reasoning === "xhigh" || reasoning === "max") return "high";
-	return reasoning;
+	return reasoning as ThinkingLevel;
 }
 
 function budgetForLevel(level: ThinkingLevel, budgets: NonNullable<SimpleStreamOptions["thinkingBudgets"]>): number {
@@ -349,6 +358,12 @@ const levelRoute = (route: string): LiveRoute => (level) => ({
 	thinkingConfig: { thinkingLevel: level ?? "low", includeThoughts: true },
 });
 
+/** A tiered Gemini 4 route: `prefix-{level}`, Pi thinking level taken verbatim, minimal → low. */
+const tierRoute = (prefix: string): LiveRoute => (level) => {
+	const thinkingLevel = !level || level === "minimal" ? "low" : level;
+	return { actualModel: `${prefix}-${thinkingLevel}`, thinkingConfig: { thinkingLevel, includeThoughts: true } };
+};
+
 /**
  * Live routes for every catalog id (antigravity- prefix and -preview suffix
  * stripped), verified on a free-plan account on 2026-12-21 at every Pi
@@ -357,6 +372,9 @@ const levelRoute = (route: string): LiveRoute => (level) => ({
  * resolved; see models.ts.
  */
 const LIVE_ROUTES: Record<string, LiveRoute> = {
+	// Helium has no "4-" in its backend route name, unlike its catalog id.
+	"gemini-4-helium": tierRoute("gemini-helium"),
+	"gemini-4-hydrogen": tierRoute("gemini-4-hydrogen"),
 	"gemini-4-hydrogen-sonar": (level) => ({
 		actualModel: "gemini-4-hydrogen-sonar",
 		thinkingConfig: { thinkingLevel: !level || level === "minimal" ? "low" : level, includeThoughts: true },
@@ -382,7 +400,7 @@ function resolveActualModel(
 	const routeKey = model.id.replace(/^antigravity-/i, "").replace(/-preview$/i, "").toLowerCase();
 	const route = LIVE_ROUTES[routeKey];
 	if (!route) throw new Error(`No live Antigravity route is registered for model "${model.id}"`);
-	return route(reasoningLevel(options), options?.thinkingBudgets);
+	return route(reasoningLevel(model, options), options?.thinkingBudgets);
 }
 
 export function buildPayload(model: AntigravityModel, context: TranscriptContext, options?: SimpleStreamOptions): Record<string, unknown> {

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ModelRuntime, readStoredCredential } from "@earendil-works/pi-coding-agent";
+import { AGY_CLI_CHANGE_LIST, AGY_CLI_VERSION } from "@cortexkit/antigravity-auth-core";
 import { formatCompactProgressBar } from "../../context-progress-bar.js";
 import { APP_ICONS } from "../icons.js";
 import { readClaudeCodeUsageIdentity, readClaudeCodeUsageToken } from "./claude-code-usage-auth.js";
@@ -25,8 +26,10 @@ const GOOGLE_ANTIGRAVITY_ENDPOINT_DAILY = "https://daily-cloudcode-pa.googleapis
 const GOOGLE_ANTIGRAVITY_ENDPOINT_PROD = "https://cloudcode-pa.googleapis.com";
 const GOOGLE_ANTIGRAVITY_ENDPOINTS = [GOOGLE_ANTIGRAVITY_ENDPOINT_DAILY, GOOGLE_ANTIGRAVITY_ENDPOINT_PROD] as const;
 const GOOGLE_TOKEN_REFRESH_URL = "https://oauth2.googleapis.com/token";
-const GOOGLE_ANTIGRAVITY_CLI_VERSION = "1.1.24";
-const GOOGLE_ANTIGRAVITY_CLI_CHANGE_LIST = "974782877";
+// The server gates newer model routes on the client version in this User-Agent
+// (Gemini 4 Hydrogen/Helium answer 404/429 for cli/1.1.24, 200 from cli/1.5.x),
+// so the quota widget must present the same identity as the pi-tools-suite
+// provider. Both import it from @cortexkit/antigravity-auth-core.
 const REQUEST_TIMEOUT_MS = 10_000;
 const DAY_SECONDS = 86_400;
 const HOUR_SECONDS = 3_600;
@@ -43,7 +46,7 @@ function normalizeGoogleAntigravityArch(arch = process.arch): string {
 }
 
 function buildGoogleAntigravityUserAgent(): string {
-	return `antigravity/cli/${GOOGLE_ANTIGRAVITY_CLI_VERSION} (aidev_client; os_type=${normalizeGoogleAntigravityPlatform()}; arch=${normalizeGoogleAntigravityArch()}; cl=${GOOGLE_ANTIGRAVITY_CLI_CHANGE_LIST}; auth_method=consumer)`;
+	return `antigravity/cli/${AGY_CLI_VERSION} (aidev_client; os_type=${normalizeGoogleAntigravityPlatform()}; arch=${normalizeGoogleAntigravityArch()}; cl=${AGY_CLI_CHANGE_LIST}; auth_method=consumer)`;
 }
 
 function getPiAuthPath(): string {

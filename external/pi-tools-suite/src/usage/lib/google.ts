@@ -79,6 +79,14 @@ const USER_AGENT = "antigravity/1.11.9 windows/amd64";
 // Multiple public Pi model IDs may share one backend quota bucket, so this list
 // intentionally contains backend keys only.
 const ENABLED_MODEL_KEYS = new Set([
+  "gemini-helium-low",
+  "gemini-helium-medium",
+  "gemini-helium-high",
+  "gemini-helium-xhigh",
+  "gemini-4-hydrogen-low",
+  "gemini-4-hydrogen-medium",
+  "gemini-4-hydrogen-high",
+  "gemini-4-hydrogen-xhigh",
   "gemini-4-hydrogen-sonar",
   "gemini-3.8-flash-tiered",
   "gemini-3.5-flash-lite",
@@ -89,6 +97,14 @@ const ENABLED_MODEL_KEYS = new Set([
 
 // Display name mapping for enabled quota buckets.
 const MODEL_DISPLAY_NAMES: Record<string, string> = {
+  "gemini-helium-low": "G4 Helium Low",
+  "gemini-helium-medium": "G4 Helium Medium",
+  "gemini-helium-high": "G4 Helium High",
+  "gemini-helium-xhigh": "G4 Helium XHigh",
+  "gemini-4-hydrogen-low": "G4 Hydrogen Low",
+  "gemini-4-hydrogen-medium": "G4 Hydrogen Medium",
+  "gemini-4-hydrogen-high": "G4 Hydrogen High",
+  "gemini-4-hydrogen-xhigh": "G4 Hydrogen XHigh",
   "gemini-4-hydrogen-sonar": "G4 Hydrogen Sonar",
   "gemini-3.8-flash-tiered": "G3.8 Flash",
   "gemini-3.5-flash-lite": "G3.5 Flash Lite",

@@ -2,8 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ANTIGRAVITY_CLIENT_ID, ANTIGRAVITY_CLIENT_SECRET } from "@cortexkit/antigravity-auth-core";
+import { AGY_CLI_CHANGE_LIST, AGY_CLI_VERSION, ANTIGRAVITY_CLIENT_ID, ANTIGRAVITY_CLIENT_SECRET } from "@cortexkit/antigravity-auth-core";
 import { normalizeContext } from "@earendil-works/pi-ai";
+import { modelDefinitions } from "../src/antigravity-auth/models.js";
 
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 const originalNodeEnv = process.env.NODE_ENV;
@@ -93,18 +94,22 @@ async function refreshViaRegisteredOAuth(agentDir: string, signal = new AbortCon
 	return await provider.oauth.refreshToken(auth.antigravity, signal);
 }
 
+// The route now depends on the model's own thinkingLevelMap, so the stub
+// must carry the real catalog entry, not a bare id.
 function antigravityModelStub(id: string): any {
+	const definition: any = modelDefinitions.find((model) => model.id === id) ?? {};
 	return {
-		id,
 		provider: "antigravity",
 		api: "antigravity-unified-gateway",
-		name: id,
 		baseUrl: "https://example.invalid",
 		input: ["text"],
 		maxTokens: 8192,
 		contextWindow: 1_000_000,
 		reasoning: true,
 		antigravityProjectId: "project-1",
+		...definition,
+		id,
+		name: definition.name ?? id,
 	};
 }
 
@@ -305,8 +310,9 @@ describe.serial("Antigravity account rotation", () => {
 		expect(requestHeaders?.has("Content-Type")).toBeFalse();
 		expect(requestHeaders?.get("X-Test-Header")).toBe("present");
 		expect(requestHeaders?.get("User-Agent")).toBe(
-			`antigravity/cli/1.1.24 (aidev_client; os_type=${process.platform === "win32" ? "windows" : process.platform}; arch=${process.arch === "x64" ? "amd64" : process.arch === "ia32" ? "386" : process.arch}; cl=974782877; auth_method=consumer)`,
+			`antigravity/cli/${AGY_CLI_VERSION} (aidev_client; os_type=${process.platform === "win32" ? "windows" : process.platform}; arch=${process.arch === "x64" ? "amd64" : process.arch === "ia32" ? "386" : process.arch}; cl=${AGY_CLI_CHANGE_LIST}; auth_method=consumer)`,
 		);
+		expect(AGY_CLI_VERSION).toMatch(/^1\.5\./);
 		expect(requestHeaders?.get("Accept-Encoding")).toBe("gzip");
 		expect(requestHeaders?.has("Accept")).toBeFalse();
 		expect(requestHeaders?.has("X-Goog-User-Project")).toBeFalse();
@@ -339,7 +345,7 @@ describe.serial("Antigravity account rotation", () => {
 		expect(headers.get("Authorization")).toBe("Bearer access-token");
 		expect(headers.get("Content-Type")).toBe("application/json");
 		expect(headers.get("Accept-Encoding")).toBe("gzip");
-		expect(headers.get("User-Agent")).toContain("antigravity/cli/1.1.24");
+		expect(headers.get("User-Agent")).toContain(`antigravity/cli/${AGY_CLI_VERSION}`);
 		expect(headers.has("X-Goog-Api-Client")).toBeFalse();
 		expect(headers.has("Client-Metadata")).toBeFalse();
 		expect(headers.has("X-Goog-User-Project")).toBeFalse();
@@ -534,6 +540,8 @@ describe.serial("Antigravity model catalog and live route mapping", () => {
 		const ids = modelDefinitions.map((model: any) => model.id);
 
 		expect(ids).toEqual([
+			"antigravity-gemini-4-helium",
+			"antigravity-gemini-4-hydrogen",
 			"antigravity-gemini-4-hydrogen-sonar",
 			"antigravity-gemini-3.8-flash",
 			"antigravity-gemini-3.5-flash-lite",
@@ -551,23 +559,40 @@ describe.serial("Antigravity model catalog and live route mapping", () => {
 		const level = (thinkingLevel: string) => ({ thinkingLevel, includeThoughts: true });
 		const budget = (thinkingBudget: number) => ({ thinkingBudget, includeThoughts: true });
 		const lite = { undefined: level("low"), minimal: level("minimal"), low: level("low"), medium: level("medium"), high: level("high"), xhigh: level("high") };
-		const expected: Record<string, { route: string; configs: Record<string, unknown> }> = {
-			"antigravity-gemini-4-hydrogen-sonar": { route: "gemini-4-hydrogen-sonar", configs: { undefined: level("low"), minimal: level("low"), low: level("low"), medium: level("medium"), high: level("high"), xhigh: level("high") } },
+		// A Gemini 4 tiered route: one backend route and thinking level per Pi level.
+		const tiers = (prefix: string) => {
+			const route = (l: string) => `${prefix}-${l}`;
+			return {
+				undefined: { route: route("low"), config: level("low") },
+				minimal: { route: route("low"), config: level("low") },
+				low: { route: route("low"), config: level("low") },
+				medium: { route: route("medium"), config: level("medium") },
+				high: { route: route("high"), config: level("high") },
+				xhigh: { route: route("xhigh"), config: level("xhigh") },
+			};
+		};
+		const flat = (route: string, configs: Record<string, unknown>) => Object.fromEntries(Object.entries(configs).map(([l, config]) => [l, { route, config }]));
+		const expected: Record<string, Record<string, { route: string; config: unknown }>> = {
+			// Helium's backend route has no "4-", unlike its catalog id.
+			"antigravity-gemini-4-helium": tiers("gemini-helium"),
+			"antigravity-gemini-4-hydrogen": tiers("gemini-4-hydrogen"),
+			"antigravity-gemini-4-hydrogen-sonar": flat("gemini-4-hydrogen-sonar", { undefined: level("low"), minimal: level("low"), low: level("low"), medium: level("medium"), high: level("high"), xhigh: level("high") }),
 			// The free plan serves 3.8 Flash through one tiered route.
-			"antigravity-gemini-3.8-flash": { route: "gemini-3.8-flash-tiered", configs: { undefined: level("medium"), minimal: level("low"), low: level("low"), medium: level("medium"), high: level("high"), xhigh: level("high") } },
-			"antigravity-gemini-3.5-flash-lite": { route: "gemini-3.5-flash-lite", configs: lite },
-			"antigravity-gemini-3.1-flash-lite": { route: "gemini-3.1-flash-lite", configs: lite },
-			"antigravity-gemini-3-flash": { route: "gemini-3-flash", configs: lite },
-			"gemini-3-flash-preview": { route: "gemini-3-flash", configs: lite },
-			"gemini-2.5-flash": { route: "gemini-2.5-flash", configs: { undefined: budget(8192), minimal: budget(8192), low: budget(8192), medium: budget(16384), high: budget(32768), xhigh: budget(32768) } },
+			"antigravity-gemini-3.8-flash": flat("gemini-3.8-flash-tiered", { undefined: level("medium"), minimal: level("low"), low: level("low"), medium: level("medium"), high: level("high"), xhigh: level("high") }),
+			"antigravity-gemini-3.5-flash-lite": flat("gemini-3.5-flash-lite", lite),
+			"antigravity-gemini-3.1-flash-lite": flat("gemini-3.1-flash-lite", lite),
+			"antigravity-gemini-3-flash": flat("gemini-3-flash", lite),
+			"gemini-3-flash-preview": flat("gemini-3-flash", lite),
+			"gemini-2.5-flash": flat("gemini-2.5-flash", { undefined: budget(8192), minimal: budget(8192), low: budget(8192), medium: budget(16384), high: budget(32768), xhigh: budget(32768) }),
 		};
 
 		expect(Object.keys(expected).sort()).toEqual(modelDefinitions.map((model: any) => model.id).sort());
-		for (const [id, { route, configs }] of Object.entries(expected)) {
+		for (const [id, levels] of Object.entries(expected)) {
 			for (const reasoning of [undefined, "minimal", "low", "medium", "high", "xhigh"]) {
 				const payload = await buildAntigravityPayload(id, { reasoning });
+				const { route, config } = levels[String(reasoning)];
 				expect(payloadModel(payload)).toBe(route);
-				expect(payloadThinkingConfig(payload)).toEqual(configs[String(reasoning)]);
+				expect(payloadThinkingConfig(payload)).toEqual(config);
 			}
 		}
 	});
