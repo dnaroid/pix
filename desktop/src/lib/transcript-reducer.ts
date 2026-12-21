@@ -183,6 +183,13 @@ function applyUpdateToItems(
   }
 }
 
+/**
+ * Live chunks without a messageId need keys that stay unique after the head
+ * of the transcript is paged out; an index-derived key would repeat a row
+ * still on screen and break the keyed transcript list.
+ */
+let anonymousChunkSequence = 0;
+
 function appendMessageChunk(
   items: TranscriptItem[],
   messageIndexes: Map<string, number> | undefined,
@@ -202,7 +209,7 @@ function appendMessageChunk(
   const canAppend = existing?.type === "message"
     && existing.role === role
     && (messageId ? existing.messageId === messageId : existing.messageId === undefined);
-  const id = messageId ? `${role}:${messageId}` : `${role}:chunk:${items.length}`;
+  const id = canAppend ? existing.id : messageId ? `${role}:${messageId}` : `${role}:chunk:${++anonymousChunkSequence}`;
   const attachmentOffset = canAppend ? existing.attachments.length : 0;
   const chunk = messageContent(content, role, id, attachmentOffset);
   if (!chunk.text && chunk.attachments.length === 0) return false;

@@ -19,6 +19,21 @@ import {
 } from "./transcript";
 
 describe("transcript reducer", () => {
+  it("keeps anonymous live chunk keys unique after older rows are paged out", () => {
+    const chunk = (sessionUpdate: "agent_message_chunk" | "agent_thought_chunk", text: string) =>
+      ({ sessionUpdate, content: { type: "text" as const, text } });
+    const full = applySessionUpdates(emptyTranscript, [
+      chunk("agent_thought_chunk", "a"), chunk("agent_message_chunk", "b"),
+      chunk("agent_thought_chunk", "c"), chunk("agent_message_chunk", "d"),
+    ]);
+    // releaseOlderPages keeps only the tail of the same snapshot.
+    const paged = { items: full.items.slice(2) };
+    const next = applySessionUpdates(paged, [chunk("agent_thought_chunk", "e"), chunk("agent_message_chunk", "f")]);
+    const ids = next.items.map((item) => item.id);
+    expect(next.items.map((item) => item.type === "message" ? item.text : "")).toEqual(["c", "d", "e", "f"]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it("binds optimistic user rows to Pi entries or marks command-only rows local", () => {
     const pending = appendLocalUserMessage(emptyTranscript, "hello", "local:1");
     const bound = bindLocalUserMessageSessionEntry(pending, "local:1", "session-user-1");

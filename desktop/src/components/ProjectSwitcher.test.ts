@@ -25,25 +25,25 @@ describe("ProjectSwitcher project opening actions", () => {
 
   it("fits eight 44px project rows plus padding while respecting available window height", () => {
     expect(switcherSource).not.toContain("max-h-[358px]");
-    expect(switcherSource).toContain("group grid h-11");
+    expect(switcherSource).toContain("grid h-11");
     expect(switcherSource).toContain("[data-status-bar]");
     expect(switcherSource).toContain("bottom - menu.getBoundingClientRect().top");
     expect(switcherSource).toContain("onresize={updateMenuHeight}");
     expect(switcherSource).not.toContain("46vh");
   });
-  it("offers a system folder picker that opens the chosen project in a new window", () => {
-    expect(switcherSource).toContain("onChooseWorkspaceInNewWindow");
-    expect(switcherSource).toContain("onclick={chooseWorkspaceInNewWindow}");
-    expect(switcherSource).toContain("Open folder in new window…");
-  });
-
-  it("keeps new-window actions usable while current-window navigation is busy", () => {
-    expect(switcherSource).toContain("currentWindowDisabled");
-    expect(switcherSource).toContain("disabled={currentWindowDisabled}");
-    expect(switcherSource).toContain("onclick={() => openProjectInNewWindow(project)}");
+  it("opens folders only in the current window, without new-window actions", () => {
+    expect(switcherSource).toContain("onChooseWorkspace");
+    expect(switcherSource).toContain("onclick={chooseWorkspace}");
+    expect(switcherSource).toContain("Open folder…");
+    expect(switcherSource).not.toContain("Open folder in new window…");
+    expect(switcherSource).not.toContain("InNewWindow");
+    expect(switcherSource).not.toContain("ExternalLink");
+    expect(switcherSource).not.toContain("in a new window");
   });
 
   it("signals unavailable current-window actions with the cursor instead of dimming project choices", () => {
+    expect(switcherSource).toContain("currentWindowDisabled");
+    expect(switcherSource).toContain("disabled={currentWindowDisabled}");
     expect(switcherSource).toContain("disabled:cursor-not-allowed");
     expect(switcherSource).not.toContain("disabled:opacity-40");
     expect(switcherSource).not.toContain("disabled:cursor-default");

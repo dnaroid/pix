@@ -113,7 +113,6 @@ export function createDesktopSidebarViewModel(options: {
     return runs;
   });
   const onChooseWorkspace = () => void options.workspaceController.choose();
-  const onChooseWorkspaceInNewWindow = () => void options.workspaceController.chooseInNewWindow();
 
   const projectSwitcher = $derived.by<ProjectSwitcherProps>(() => ({
     workspace: options.workspace(),
@@ -123,11 +122,9 @@ export function createDesktopSidebarViewModel(options: {
     currentWindowDisabled: projectSwitchDisabled,
     onOpen: onProjectSwitcherOpen,
     onSelectProject,
-    onOpenProjectInNewWindow: options.workspaceController.openInNewWindow,
     onRemoveProject: options.projectWorkspace.forget,
     onOpenProjectInFinder: (path) => void options.projectWorkspace.openInFinder(path),
     onChooseWorkspace,
-    onChooseWorkspaceInNewWindow,
     onOpenProjectSettings: options.openProjectSettings,
   }));
 
@@ -274,11 +271,9 @@ export function createDesktopSidebarViewModel(options: {
     onOpenExternalEditor: (path) => void options.projectWorkspace.openInEditor(path),
     onProjectSwitcherOpen,
     onSelectProject,
-    onOpenProjectInNewWindow: options.workspaceController.openInNewWindow,
     onRemoveProject: options.projectWorkspace.forget,
     onOpenProjectInFinder: (path) => void options.projectWorkspace.openInFinder(path),
     onChooseWorkspace,
-    onChooseWorkspaceInNewWindow,
     onSaveProjectSettings: options.projectWorkspace.saveSettings,
     onPickProjectIcon: options.projectWorkspace.pickIcon,
     onGenerateProjectIcon: options.projectWorkspace.generateIcon,

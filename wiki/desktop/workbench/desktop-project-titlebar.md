@@ -69,9 +69,9 @@ without blocking desktop interactions.
   the active project preserves its identity cache and allows its pending reads
   to complete. Normal startup/reopen remembering can add a project back to
   recents.
-- The switcher can open the native directory chooser for the current window or a
-  new window. Current-window navigation is disabled while conflicting prompt,
-  workspace, or task work is active; new-window actions remain available.
+- The switcher can open the native directory chooser for the current window.
+  Current-window navigation is disabled while conflicting prompt, workspace, or
+  task work is active.
 - Recent projects persist locally under `pix.desktop.recentProjects`; malformed,
   relative, and duplicate entries are ignored. `pix.desktop.workspace` remains
   the persisted active project and is folded into the recent list on startup.
@@ -266,7 +266,7 @@ without blocking desktop interactions.
 - Normalized full-path fallback identity and two-letter project abbreviations.
 - URL precedence over stale storage and retaining the URL workspace when storage fails. It also checks active-only startup refresh, lazy reads for inactive recent projects, cached color retention, and stale read rejection across switching and saving; Rust tests cover QA workspace validation and URL query encoding/replacement.
 - JSONC override parsing and fallback behavior.
-- Current/new-window actions, project-row Finder/removal actions and keyboard dismissal, the visible chevron affordance, and verifies that the UI component does not own filesystem IPC.
+- The current-window directory action, project-row Finder/removal actions and keyboard dismissal, the visible chevron affordance, and verifies that the UI component does not own filesystem IPC.
 - The settings entry point, automatic/custom controls, native color picker, and presentation/ persistence separation.
 - Same-workspace refresh stability, saving/error retention, reset on a real workspace change, and stale save completion after switching projects.
 - That the Activity Bar project icon stays neutral, regression checks cover that the active Project-switcher row stays neutral, and regression checks cover the titlebar badge appears before tabs and is wired to project identity color, while regression checks cover that the status-bar project label owns the identity color while the Git branch remains muted.

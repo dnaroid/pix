@@ -231,11 +231,9 @@
     onOpenExternalEditor,
     onProjectSwitcherOpen,
     onSelectProject,
-    onOpenProjectInNewWindow,
     onRemoveProject,
     onOpenProjectInFinder,
     onChooseWorkspace,
-    onChooseWorkspaceInNewWindow,
     onSaveProjectSettings,
     onPickProjectIcon,
     onGenerateProjectIcon,
@@ -363,11 +361,9 @@
     onOpenExternalEditor: (path?: string) => void;
     onProjectSwitcherOpen: () => void;
     onSelectProject: (path: string) => void;
-    onOpenProjectInNewWindow: (path: string) => void;
     onRemoveProject?: (path: string) => void;
     onOpenProjectInFinder?: (path: string) => void;
     onChooseWorkspace: () => void;
-    onChooseWorkspaceInNewWindow: () => void;
     onSaveProjectSettings: (draft: ProjectSettingsDraft) => Promise<string | undefined>;
     onPickProjectIcon: () => Promise<ProjectIconImage | undefined>;
     onGenerateProjectIcon: (prompt?: string) => Promise<ProjectIconImage>;
@@ -1238,11 +1234,9 @@
             onOpen={onProjectSwitcherOpen}
             onMinimumWidthChange={layoutController.setProjectSwitcherMinimumWidth}
             {onSelectProject}
-            {onOpenProjectInNewWindow}
             {onRemoveProject}
             {onOpenProjectInFinder}
             {onChooseWorkspace}
-            {onChooseWorkspaceInNewWindow}
             onOpenProjectSettings={openProjectSettings}
           />
           <div class="grid min-h-0 min-w-0 overflow-hidden">

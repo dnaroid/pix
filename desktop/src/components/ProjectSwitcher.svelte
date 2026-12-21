@@ -3,7 +3,6 @@
   import ProjectSwitcherContextMenu from "./ProjectSwitcherContextMenu.svelte";
   import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import ExternalLink from "@lucide/svelte/icons/external-link";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
   import Search from "@lucide/svelte/icons/search";
   import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
@@ -33,11 +32,9 @@
     onOpen,
     onMinimumWidthChange,
     onSelectProject,
-    onOpenProjectInNewWindow,
     onRemoveProject,
     onOpenProjectInFinder,
     onChooseWorkspace,
-    onChooseWorkspaceInNewWindow,
     onOpenProjectSettings,
     variant = "sidebar",
     hideTrigger = false,
@@ -51,11 +48,9 @@
     onOpen?: () => void;
     onMinimumWidthChange?: (width: number) => void;
     onSelectProject: (path: string) => void;
-    onOpenProjectInNewWindow: (path: string) => void;
     onRemoveProject?: (path: string) => void;
     onOpenProjectInFinder?: (path: string) => void;
     onChooseWorkspace: () => void;
-    onChooseWorkspaceInNewWindow: () => void;
     /** Opens the current project's name/color/logo settings. */
     onOpenProjectSettings?: () => void;
     variant?: "sidebar" | "titlebar";
@@ -185,11 +180,6 @@
     onChooseWorkspace();
   }
 
-  function chooseWorkspaceInNewWindow(): void {
-    close();
-    onChooseWorkspaceInNewWindow();
-  }
-
   function openProjectSettings(): void {
     close();
     onOpenProjectSettings?.();
@@ -201,11 +191,6 @@
     event.preventDefault();
     event.stopPropagation();
     openProjectSettings();
-  }
-
-  function openProjectInNewWindow(project: string): void {
-    close();
-    onOpenProjectInNewWindow(project);
   }
 
   function handleWindowClick(event: MouseEvent): void {
@@ -398,41 +383,30 @@
       <div class="min-h-0 overflow-y-auto px-1.5 pb-1.5">
         {#each filteredProjects as project (project)}
           {@const selected = project === workspace}
-          <div data-project-path={project} class={["group grid h-11 grid-cols-[minmax(0,1fr)_28px] rounded-md", selected && "bg-panel-selected"]}>
-            <button
-              class="grid min-w-0 grid-cols-[22px_minmax(0,1fr)_14px] items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:hover:bg-transparent"
-              data-project-option
-              type="button"
-              role="menuitem"
-              tabindex="-1"
-              aria-current={selected ? "true" : undefined}
-              onclick={() => selectProject(project)}
-              disabled={currentWindowDisabled}
-            >
-              <span
-                class="project-titlebar-badge grid h-5 w-5 place-items-center justify-self-center rounded-sm border border-border font-mono text-xs font-semibold"
-                style:--project-titlebar-hue={projectFolderHue(project)}
-                style:--project-titlebar-color={projectColors.get(project)}
-                data-project-logo={projectIcons.has(project) || undefined}
-                aria-hidden="true"
-              >{#if projectIcons.get(project)}<img class="h-full w-full rounded-[inherit] object-cover" src={projectIcons.get(project)} alt="" draggable="false" />{:else}{projectAbbreviation(project)}{/if}</span>
-              <span class="min-w-0">
-                <strong class="block truncate text-xs font-medium">{projectName(project)}</strong>
-                <small class="block truncate font-mono text-xs leading-4 text-muted-foreground">{projectParentPath(project)}</small>
-              </span>
-              {#if selected}<Check class="h-3.5 w-3.5 text-primary" aria-hidden="true" />{/if}
-            </button>
-            <button
-              class="m-0.5 grid place-items-center rounded-md text-muted-foreground opacity-70 hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
-              data-project-option
-              type="button"
-              role="menuitem"
-              tabindex="-1"
-              title={`Open ${projectName(project)} in a new window`}
-              aria-label={`Open ${projectName(project)} in a new window`}
-              onclick={() => openProjectInNewWindow(project)}
-            ><ExternalLink class="h-3.5 w-3.5" aria-hidden="true" /></button>
-          </div>
+          <button
+            class={["grid h-11 min-w-0 grid-cols-[22px_minmax(0,1fr)_14px] items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:hover:bg-transparent", selected && "bg-panel-selected"]}
+            data-project-path={project}
+            data-project-option
+            type="button"
+            role="menuitem"
+            tabindex="-1"
+            aria-current={selected ? "true" : undefined}
+            onclick={() => selectProject(project)}
+            disabled={currentWindowDisabled}
+          >
+            <span
+              class="project-titlebar-badge grid h-5 w-5 place-items-center justify-self-center rounded-sm border border-border font-mono text-xs font-semibold"
+              style:--project-titlebar-hue={projectFolderHue(project)}
+              style:--project-titlebar-color={projectColors.get(project)}
+              data-project-logo={projectIcons.has(project) || undefined}
+              aria-hidden="true"
+            >{#if projectIcons.get(project)}<img class="h-full w-full rounded-[inherit] object-cover" src={projectIcons.get(project)} alt="" draggable="false" />{:else}{projectAbbreviation(project)}{/if}</span>
+            <span class="min-w-0">
+              <strong class="block truncate text-xs font-medium">{projectName(project)}</strong>
+              <small class="block truncate font-mono text-xs leading-4 text-muted-foreground">{projectParentPath(project)}</small>
+            </span>
+            {#if selected}<Check class="h-3.5 w-3.5 text-primary" aria-hidden="true" />{/if}
+          </button>
         {:else}
           <p class={compactEmptyStateClass}>{searchQuery.trim() ? "No matching projects" : "No recent projects"}</p>
         {/each}
@@ -449,14 +423,6 @@
           onclick={chooseWorkspace}
           disabled={currentWindowDisabled}
         ><FolderPlus class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" /><span class="truncate">Open folder…</span></button>
-        <button
-          class="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-          data-project-option
-          type="button"
-          role="menuitem"
-          tabindex="-1"
-          onclick={chooseWorkspaceInNewWindow}
-        ><ExternalLink class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" /><span class="truncate">Open folder in new window…</span></button>
         {#if onOpenProjectSettings && workspace}
           <button
             class="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"

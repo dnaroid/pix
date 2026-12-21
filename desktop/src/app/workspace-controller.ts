@@ -60,19 +60,6 @@ export function createWorkspaceController(options: WorkspaceControllerOptions) {
     await select(selected);
   }
 
-  async function chooseInNewWindow(): Promise<void> {
-    const workspace = projects.workspace;
-    const selected = await open({
-      directory: true,
-      multiple: false,
-      canCreateDirectories: true,
-      title: "Choose or create a Pix project folder for a new window",
-      ...(workspace ? { defaultPath: workspace } : {}),
-    });
-    if (typeof selected !== "string") return;
-    openInNewWindow(selected);
-  }
-
   /** A routed window owns its URL (even when emptied); the legacy window owns the storage key. */
   function routedWindow(): boolean {
     try { return new URL(window.location.href).searchParams.has(WORKSPACE_QUERY_PARAM); }
@@ -114,13 +101,6 @@ export function createWorkspaceController(options: WorkspaceControllerOptions) {
     } catch (error) {
       options.reportError(error);
     }
-  }
-
-  function openInNewWindow(selected: string): void {
-    if (disposed || !isAbsoluteProjectPath(selected)) return;
-    options.rememberProject(selected);
-    const label = `project-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    void invoke("desktop_open_project_window", { label, workspace: selected }).catch(options.reportError);
   }
 
   function recordIdentity(path: string): void {
@@ -313,8 +293,6 @@ export function createWorkspaceController(options: WorkspaceControllerOptions) {
     get keepsProjectsOpen() { return Boolean(options.switchProject); },
     dispose: () => { disposed = true; pending = undefined; },
     choose,
-    chooseInNewWindow,
-    openInNewWindow,
     locate,
     reconcile,
     select,

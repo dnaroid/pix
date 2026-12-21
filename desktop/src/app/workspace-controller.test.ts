@@ -177,23 +177,6 @@ describe("native project window persistence", () => {
     expect(() => state.projects.open("/extra")).toThrow();
   });
 
-  it("opens a native window with a stable restorable label and reports creation failure", async () => {
-    const state = options();
-    const error = new Error("creation failed");
-    native.invoke.mockRejectedValue(error);
-    createWorkspaceController(state).openInNewWindow("/project");
-    expect(native.invoke).toHaveBeenCalledWith("desktop_open_project_window", {
-      label: expect.stringMatching(/^project-[0-9]+-[a-z0-9]+$/), workspace: "/project",
-    });
-    await Promise.resolve();
-    expect(state.reportError).toHaveBeenCalledWith(error);
-  });
-
-  it("does not create a window for a relative path", () => {
-    createWorkspaceController(options()).openInNewWindow("relative");
-    expect(native.invoke).not.toHaveBeenCalled();
-  });
-
   it("waits for native workspace acknowledgement before exposing the project switch", async () => {
     const state = options();
     let acknowledge!: () => void;

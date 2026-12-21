@@ -50,7 +50,7 @@ roles and lifecycle are defined in `wiki/desktop/workbench/desktop-context-menus
   restores focus to the status trigger after the menu disappears.
 - The Project switcher is a command menu. ArrowDown/ArrowUp from its trigger opens
   it and focuses the first/last enabled command, and menu navigation skips disabled
-  current-window project actions while leaving new-window actions available.
+  current-window project actions.
 - Registry resource-card overflow menus open from vertical `⋮` or ArrowDown/ArrowUp with
   first/last enabled-command focus. They reuse disabled-skipping, wrap, Home/End,
   type-ahead, Escape and Tab behavior; action execution remains in the Registry
