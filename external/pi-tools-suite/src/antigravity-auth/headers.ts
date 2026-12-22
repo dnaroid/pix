@@ -16,7 +16,7 @@ function normalizeArch(arch = process.arch): string {
 	}
 }
 
-/** Native agy CLI 1.1.24 content-request identity captured by cortexkit 2.2.1. */
+/** Native agy CLI content-request identity; its version and change list come from antigravity-auth-core (see constants.ts). */
 export function buildAntigravityHarnessUserAgent(
 	version = AGY_CLI_VERSION,
 	platform = process.platform,

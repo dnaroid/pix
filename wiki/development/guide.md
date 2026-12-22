@@ -80,9 +80,9 @@ npm run check:ci
 
 The same entrypoint runs in `check.yml`: root checks, ACP checks (including
 stdio smoke), and the tools-suite tests on all three supported TUI platforms;
-Desktop frontend checks/tests and Rust fmt/check/backend-runtime tests on macOS;
-browser mock-page E2E on Linux. A successful native gate does not prove the other
-OS matrix legs or release smoke. It does not install dependencies or act as a Git hook.
+Desktop frontend checks/tests and Rust fmt/check/backend-runtime tests on macOS.
+A successful native gate does not prove the other OS matrix legs or release
+smoke. It does not install dependencies or act as a Git hook.
 The CI workflow runs the preflight first, **then** the unchanged full gate;
 the smoke result is never a substitute for the complete platform matrix. This
 local verification policy does not change automatic GitHub Actions triggers.
