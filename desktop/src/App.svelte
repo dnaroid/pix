@@ -240,16 +240,18 @@
         if (!disposed && windowProjects.active === owner) active().panes.workspaceSidebar?.openProjectSettings();
       }).catch(reportError);
     },
-    select(owner, question, keyboard) {
+    select(owner, session, keyboard) {
       if (!windowProjects.projects.includes(owner)) return;
       void workspaceController.select(owner.path);
       if (windowProjects.active !== owner) return;
-      if (question) {
+      if (session) {
         const runtime = active();
-        if (runtime.projectContext.interactions.elicitation.pendingBySession.has(question)) {
-          void runtime.activateAttentionSession(question).catch(runtime.errors.report);
+        if (runtime.projectContext.interactions.elicitation.pendingBySession.has(session)
+          || runtime.projectSummary?.finished === session) {
+          void runtime.activateAttentionSession(session).catch(runtime.errors.report);
         }
-      } else if (keyboard) {
+      }
+      if (keyboard) {
         void tick().then(() => {
           if (!disposed && windowProjects.active === owner) {
             document.querySelector<HTMLButtonElement>("[data-project-item][aria-pressed=true]")?.focus();

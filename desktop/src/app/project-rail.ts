@@ -11,7 +11,10 @@ export type ProjectSummary = {
   selected: boolean;
   icon?: string;
   color?: string;
+  /** Session of the first pending question. */
   question?: string;
+  /** Session that finished first among those not viewed yet. */
+  finished?: string;
   waiting: boolean;
   error: boolean;
   running: boolean;
@@ -20,7 +23,8 @@ export type ProjectSummary = {
 
 export interface ProjectRail {
   readonly items: readonly ProjectSummary[];
-  select: (project: WindowProject, question?: string, keyboard?: boolean) => void;
+  /** Shows the project and, when given, the session that needs attention. */
+  select: (project: WindowProject, session?: string, keyboard?: boolean) => void;
   add: (trigger: HTMLElement) => void;
   move: (project: WindowProject, index: number) => void;
   /** Asks for consent when the project has unfinished work; Cancel stops nothing. */
@@ -29,14 +33,25 @@ export interface ProjectRail {
   customize: (project: WindowProject) => void;
 }
 
+/** A pending question outranks unread finished work. */
+export type ProjectAttention = "input" | "finished" | undefined;
+
+function projectAttention(item: ProjectSummary): ProjectAttention {
+  if (item.waiting) return "input";
+  // Unread finished work counts only in projects you are not looking at; its session tab marks it in the shown one.
+  return item.completed && !item.selected ? "finished" : undefined;
+}
+
 export function projectSignals(item: ProjectSummary) {
   const reasons = [
     item.waiting && "Needs input", item.error && "Error",
     item.running && "Working", item.completed && "Finished, unread",
   ].filter(Boolean);
+  const attention = projectAttention(item);
   return {
-    // Unread finished work pulses only on projects you are not looking at; its session tab marks it in the shown one.
-    attention: item.waiting || (item.completed && !item.selected),
+    attention,
+    /** The session a click opens; undefined keeps the project's current tab. */
+    session: attention && (attention === "input" ? item.question : item.finished),
     label: [projectName(item.owner.path), item.owner.path, reasons.join(", ") || "Idle"].join(" — "),
   };
 }
@@ -48,8 +63,10 @@ export function projectRailLayout(items: readonly ProjectSummary[], height: numb
   const start = Math.max(0, active - capacity + 1);
   const visible = items.slice(start, start + capacity);
   const overflow = items.length > visible.length;
-  const waiting = items.some((item, index) => projectSignals(item).attention && (index < start || index >= start + capacity));
-  return { visible, overflow, waiting };
+  const hidden = items.filter(item => !visible.includes(item));
+  const signals = hidden.map(projectAttention);
+  const attention: ProjectAttention = signals.includes("input") ? "input" : signals.find(Boolean);
+  return { visible, overflow, attention, running: hidden.some(item => item.running) };
 }
 
 export function toolbarOrder(visible: readonly ProjectSummary[] | undefined, panels: readonly string[]) {

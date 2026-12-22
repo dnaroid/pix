@@ -389,17 +389,24 @@ establish compatibility requirements.
   project icons fit in 36 px rows. The available
   height determines the number of visible projects, including the selected
   project. When necessary an overflow menu lists all projects and Add; its
-  trigger indicates hidden requests. Panels scroll separately above Settings.
+  trigger indicates hidden attention and hidden work. Panels scroll separately above Settings.
 - Attention means a project whose sessions wait for user input, or a
-  non-selected project with finished work you have not viewed yet. Its icon
-  blinks (opacity 0.25 and scale 0.82, 1.1 s cycle; no badge). Under
-  `prefers-reduced-motion` the icon is static with a 2 px primary outline.
-- The selected project shows a 2 px primary bar anchored to its icon: inset 3 px
-  from the top and bottom and placed 5 px left of the icon, so both share one
-  vertical center. The rail carries the project identity, so the titlebar
+  non-selected project with finished work you have not viewed yet. Its whole
+  row flashes, the icon gets a 2 px ring and pulses in scale (1.1 s cycle).
+  The color is `tool-warning` for a pending question and `tool-success` for
+  unread finished work; a question wins. Under `prefers-reduced-motion` the
+  tint and ring are static.
+- A project with at least one running session shows a small spinner at the
+  icon's lower right corner, including the selected project. It can appear
+  together with attention and is static under `prefers-reduced-motion`.
+- The selected project uses the active panel button's treatment: a 2 px primary
+  left border over the full row height and the `background` color. The rail carries the project identity, so the titlebar
   project badge is hidden while the rail is shown.
 - Rail entries use the same keyboard composite model: Arrow/Home/End move
-  focus, and an entry's Enter/Space/click selects its project.
+  focus, and an entry's Enter/Space/click selects its project. When the entry
+  shows attention, the same action (also from the overflow menu) opens the
+  session behind it: the first pending question, otherwise the unread session
+  that finished first. A question without a session only selects the project.
 - Add opens the existing titlebar `ProjectSwitcher` menu, anchored beside the
   rail, for recent projects or a folder choice. An empty window uses the folder
   chooser directly.

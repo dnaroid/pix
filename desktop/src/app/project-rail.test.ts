@@ -15,13 +15,14 @@ it.each([380, 820])("keeps the active project, order, hidden questions and one t
   for (const count of [1, 5, 15]) {
     const { items } = fixture(count);
     const available = height - 36 - 28;
-    const { visible, waiting, overflow } = projectRailLayout(items, available);
+    const { visible, attention, running, overflow } = projectRailLayout(items, available);
     expect(visible.at(-1)).toBe(items.at(-1));
     expect(visible).toEqual(items.slice(-visible.length));
     expect(visible.length * 36 + 41).toBeLessThanOrEqual((available - 12) / 3);
     expect(visible).toHaveLength(Math.min(count, height === 380 ? 1 : 5));
     expect(overflow).toBe(count > visible.length);
-    expect(waiting).toBe(overflow);
+    expect(attention).toBe(overflow ? "input" : undefined);
+    expect(running).toBe(false);
     for (const logs of [false, true]) {
       const panels = ["project", "wiki", ...(logs ? ["logs"] : []), "settings"];
       const order = toolbarOrder(visible, panels);
@@ -47,11 +48,30 @@ it.each([380, 820])("keeps the active project, order, hidden questions and one t
 it("retains all reasons, prioritizes questions, and distinguishes matching names", () => {
   const { items } = fixture(2);
   const item = { ...items[0]!, error: true, running: true, completed: true };
-  expect(projectSignals(item)).toEqual({ attention: true, label: "same — /root-0/same — Needs input, Error, Working, Finished, unread" });
-  expect(projectSignals({ ...item, waiting: false }).attention).toBe(true);
-  expect(projectSignals({ ...item, waiting: false, selected: true }).attention).toBe(false);
-  expect(projectSignals({ ...item, waiting: false, completed: false }).attention).toBe(false);
+  expect(projectSignals(item)).toEqual({ attention: "input", label: "same — /root-0/same — Needs input, Error, Working, Finished, unread" });
+  expect(projectSignals({ ...item, waiting: false }).attention).toBe("finished");
+  expect(projectSignals({ ...item, waiting: false, selected: true }).attention).toBeUndefined();
+  expect(projectSignals({ ...item, waiting: false, completed: false }).attention).toBeUndefined();
   expect(projectSignals(items[1]!).label).toContain("/root-1/same");
+});
+
+it("opens the session behind the shown attention", () => {
+  const { items } = fixture(2);
+  const item = { ...items[0]!, question: "asks", finished: "done", completed: true };
+  expect(projectSignals(item).session).toBe("asks");
+  expect(projectSignals({ ...item, question: undefined }).session).toBeUndefined();
+  expect(projectSignals({ ...item, waiting: false }).session).toBe("done");
+  expect(projectSignals({ ...item, waiting: false, selected: true }).session).toBeUndefined();
+  expect(projectSignals(items[1]!).session).toBeUndefined();
+});
+
+it("reports work and the strongest attention of overflowed projects only", () => {
+  const { items } = fixture(4);
+  const idle = items.map(item => ({ ...item, waiting: false }));
+  const layout = (changes: Partial<ProjectSummary>[]) => projectRailLayout(idle.map((item, i) => ({ ...item, ...changes[i] })), 380 - 64);
+  expect(layout([{}, {}, {}, { running: true, waiting: true }])).toMatchObject({ attention: undefined, running: false });
+  expect(layout([{ completed: true }, { running: true }])).toMatchObject({ attention: "finished", running: true });
+  expect(layout([{ completed: true }, { waiting: true }])).toMatchObject({ attention: "input", running: false });
 });
 
 it("reorders only live owners without changing selection or view version", () => {

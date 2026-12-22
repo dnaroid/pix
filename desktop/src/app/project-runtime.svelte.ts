@@ -1005,6 +1005,7 @@ function setup(owner: WindowProject | null, options: RuntimeOptions) {
         waiting: !!elicitationStore.pendingUnscoped || elicitationStore.pendingBySession.size > 0,
         running: promptRuntime.runningSessionIds.size > 0 || draftSessionMaterializing,
         completed: sessionTabAttention.unseenCompletedSessionIds.size > 0,
+        finished: sessionTabAttention.unseenCompletedSessionIds.values().next().value,
         error: !!errors.message,
       };
     },

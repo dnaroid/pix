@@ -2,6 +2,7 @@
   import { onDestroy } from "svelte";
   import Plus from "@lucide/svelte/icons/plus";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
+  import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import { projectAbbreviation, projectFolderHue } from "../lib/recent-projects";
   import { projectRailLayout, projectSignals, type ProjectRail, type ProjectSummary } from "../app/project-rail";
   import { createSidebarMenuController } from "./sidebar-indicator-menu-controller.svelte";
@@ -10,7 +11,7 @@
     rail: ProjectRail; layout: ReturnType<typeof projectRailLayout>; entry: string; onNavigate: (event: KeyboardEvent) => void;
   } = $props();
   const items = $derived(rail.items);
-  const action = $derived(layout.overflow ? "All open projects and Add project" + (layout.waiting ? ", hidden project needs attention" : "") : "Add project");
+  const action = $derived(layout.overflow ? "All open projects and Add project" + (layout.attention ? ", hidden project needs attention" : "") + (layout.running ? ", hidden project is working" : "") : "Add project");
   let target = $state.raw<ProjectSummary["owner"]>();
   let actionButton: HTMLButtonElement;
   let dragging: ProjectSummary["owner"] | undefined;
@@ -18,7 +19,7 @@
   const commands = $derived.by<Command[]>(() => {
     if (!target) return [
       { label: "Add project…", run: () => rail.add(actionButton) },
-      ...items.map(item => ({ label: projectSignals(item).label, run: () => rail.select(item.owner, undefined, true) })),
+      ...items.map(item => ({ label: projectSignals(item).label, run: () => rail.select(item.owner, projectSignals(item).session, true) })),
     ];
     const index = items.findIndex(item => item.owner === target);
     const item = items[index];
@@ -58,32 +59,38 @@
 
 <svelte:window onpointerdown={menu.outside} onblur={() => menu.close()} onresize={() => menu.close(true)} />
 
+{#snippet working()}
+  <span class="working" aria-hidden="true"><LoaderCircle class="size-3 animate-spin text-tool-info motion-reduce:animate-none" strokeWidth={3} /></span>
+{/snippet}
+
 {#each layout.visible as item (item.owner)}
   {@const { owner, selected } = item}
   {@const signal = projectSignals(item)}
-  <button type="button" class="project-button"
+  <button type="button" class="project-button" data-attention={signal.attention}
     data-project-item tabindex={entry === String(owner.id) ? 0 : -1} aria-pressed={selected} title={signal.label} aria-label={signal.label}
-    aria-haspopup="menu" onclick={event => rail.select(owner, undefined, event.detail === 0)} onkeydown={event => keydown(event, item)}
+    aria-haspopup="menu" onclick={event => rail.select(owner, signal.session, event.detail === 0)} onkeydown={event => keydown(event, item)}
     oncontextmenu={event => open(event, item)}
     draggable="true"
     ondragstart={event => { dragging = owner; event.dataTransfer?.setData("application/x-pix-project", String(owner.id)); }}
     ondragover={event => { if (dragging) event.preventDefault(); }}
     ondrop={event => drop(event, items.findIndex(i => i.owner === owner))} ondragend={() => dragging = undefined}>
-    <span class="project-icon" class:attention={signal.attention}>
-      <span class="grid size-7 place-items-center overflow-hidden rounded-md font-mono text-[13px] font-semibold text-primary-foreground"
+    <span class="project-icon">
+      <span class="project-image grid size-7 place-items-center overflow-hidden rounded-md font-mono text-[13px] font-semibold text-primary-foreground"
         style:background-color={item.icon ? "transparent" : item.color ?? `oklch(0.62 0.15 ${projectFolderHue(owner.path)})`}>
         {#if item.icon}<img class="size-full object-cover" src={item.icon} alt="" draggable="false" />
         {:else}{projectAbbreviation(owner.path)}{/if}
       </span>
+      {#if item.running}{@render working()}{/if}
     </span>
   </button>
 {/each}
-<button bind:this={actionButton} class="project-button text-muted-foreground" type="button" data-project-item tabindex={entry === "add" ? 0 : -1}
+<button bind:this={actionButton} class="project-button text-muted-foreground" type="button" data-attention={layout.attention} data-project-item tabindex={entry === "add" ? 0 : -1}
   aria-label={action} title={action} aria-haspopup={items.length ? "menu" : undefined}
   aria-expanded={layout.overflow ? !!menu.state.tab && !target : undefined}
   onkeydown={onNavigate} onclick={event => layout.overflow ? open(event) : rail.add(actionButton)}>
-  <span class="grid size-7 place-items-center" class:attention={layout.waiting}>
+  <span class="project-icon size-7 place-items-center">
     {#if layout.overflow}<Ellipsis size={16} aria-hidden="true" />{:else}<Plus size={16} aria-hidden="true" />{/if}
+    {#if layout.running}{@render working()}{/if}
   </span>
 </button>
 <div class="my-1 h-px w-4 shrink-0 bg-sidebar-border"></div>
@@ -100,21 +107,32 @@
 {/if}
 
 <style>
-  .project-button { display: grid; place-items: center; width: 100%; flex: 0 0 36px; }
+  /* The selected row matches the active panel button: full-height left border on the canvas color. */
+  .project-button {
+    /* Explicit height: WebKit does not center button grid content when only flex-basis sets the row size. */
+    position: relative; isolation: isolate; display: grid; place-items: center; width: 100%; height: 36px; flex: none;
+    border-left: 2px solid transparent;
+  }
+  .project-button[aria-pressed="true"] { border-left-color: var(--primary); background-color: var(--background); }
   .project-button:hover { background-color: var(--chrome-hover); color: var(--foreground); }
-  /* The selection bar is anchored to the icon itself, so both share one vertical center. */
   .project-icon { position: relative; display: grid; }
-  .project-button[aria-pressed="true"] .project-icon::before {
-    content: ""; position: absolute; top: 3px; bottom: 3px; left: -5px; width: 2px; border-radius: 1px; background: var(--primary);
+  .working {
+    position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 14px; height: 14px;
+    border-radius: 50%; background: var(--background);
   }
-  /* A pending question or unread finished work blinks instead of carrying a badge. */
-  .attention { animation: project-attention 1.1s ease-in-out infinite; }
-  @keyframes project-attention {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.25; transform: scale(0.82); }
+  /* Attention flashes the whole row and rings the icon: warning for a question, success for unread finished work. */
+  .project-button[data-attention] { --attention: var(--tool-warning); }
+  .project-button[data-attention="finished"] { --attention: var(--tool-success); }
+  .project-button[data-attention]::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; background: var(--attention); opacity: 0.4;
+    animation: attention-flash 1.1s ease-in-out infinite;
   }
+  .project-button[data-attention] .project-image { outline: 2px solid var(--attention); }
+  .project-button[data-attention] .project-icon { animation: attention-scale 1.1s ease-in-out infinite; }
+  @keyframes attention-flash { 0%, 100% { opacity: 0.1; } 50% { opacity: 0.7; } }
+  @keyframes attention-scale { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.86); } }
   @media (prefers-reduced-motion: reduce) {
-    .attention { animation: none; outline: 2px solid var(--primary); outline-offset: 1px; border-radius: 6px; }
+    .project-button[data-attention]::before, .project-button[data-attention] .project-icon { animation: none; }
   }
   .project-button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 </style>
