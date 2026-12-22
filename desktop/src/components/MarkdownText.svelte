@@ -1,22 +1,12 @@
 <script lang="ts">
-  import ExternalLink from "@lucide/svelte/icons/external-link";
-  import Copy from "@lucide/svelte/icons/copy";
-  import Folder from "@lucide/svelte/icons/folder";
-  import Globe from "@lucide/svelte/icons/globe";
-  import File from "@lucide/svelte/icons/file";
-  import FileText from "@lucide/svelte/icons/file-text";
-  import FileCode from "@lucide/svelte/icons/file-code";
-  import FileImage from "@lucide/svelte/icons/file-image";
-  import FileAudio from "@lucide/svelte/icons/file-audio";
-  import FileVideo from "@lucide/svelte/icons/file-video";
-  import FileArchive from "@lucide/svelte/icons/file-archive";
   import type { Attachment } from "../lib/attachments";
   import { splitHtmlSandboxSegments, type HtmlSandboxSegment } from "../lib/html-sandbox";
   import ChoiceActions from "./ChoiceActions.svelte";
-  import { renderMarkdown } from "../lib/markdown";
+  import { renderMarkdownCached } from "../lib/markdown-render-cache";
   import type { ProjectFileLineRange } from "../lib/project-files";
   import { createMarkdownContentAction } from "./markdown-content-action";
   import { createMarkdownCodeCopyAction } from "./markdown-code-copy-action";
+  import { markdownIconTemplate } from "./markdown-icon-templates";
   import { createMarkdownLinkAction } from "./markdown-link-action";
   import HtmlSandbox from "./HtmlSandbox.svelte";
 
@@ -68,15 +58,11 @@
     const actions = !!onChoiceActionsSubmit;
     return sandbox || actions ? splitHtmlSandboxSegments(text, { sandbox, actions }) : [{ type: "markdown", text }];
   });
-  let externalLinkIconTemplate: HTMLSpanElement | undefined;
-  let fileLinkIconTemplates: HTMLSpanElement | undefined;
-  const fileLinkIcons = { folder: Folder, file: File, text: FileText, code: FileCode, globe: Globe, image: FileImage, audio: FileAudio, video: FileVideo, archive: FileArchive, pdf: FileText };
   const actionSegments = $derived(segments.filter((segment) => segment.type === "actions"));
-  let copyIconTemplate: HTMLSpanElement | undefined;
-  const codeCopy = createMarkdownCodeCopyAction(() => copyIconTemplate);
+  const codeCopy = createMarkdownCodeCopyAction(() => markdownIconTemplate("copy"));
   const markdownContent = createMarkdownContentAction({
-    fileLinkIconTemplate: (kind) => fileLinkIconTemplates?.querySelector<SVGElement>(`[data-file-link-icon="${kind}"] svg`) ?? undefined,
-    externalLinkIconTemplate: () => externalLinkIconTemplate,
+    fileLinkIconTemplate: (kind) => markdownIconTemplate(kind).querySelector("svg") ?? undefined,
+    externalLinkIconTemplate: () => markdownIconTemplate("external-link"),
     onValidateProjectFile: () => onValidateProjectFile,
     onValidateLocalFile: () => onValidateLocalFile,
     onResolveProjectMedia: () => onResolveProjectMedia,
@@ -88,17 +74,6 @@
   });
 </script>
 
-<span class="external-link-icon-template" aria-hidden="true" bind:this={fileLinkIconTemplates}>
-  {#each Object.entries(fileLinkIcons) as [kind, Icon]}
-    <span data-file-link-icon={kind}><Icon size={14} strokeWidth={2} /></span>
-  {/each}
-</span>
-<span class="external-link-icon-template" aria-hidden="true" bind:this={externalLinkIconTemplate}>
-  <ExternalLink size={14} strokeWidth={2} />
-</span>
-<span class="external-link-icon-template" aria-hidden="true" bind:this={copyIconTemplate}>
-  <Copy size={14} strokeWidth={2} />
-</span>
 {#each segments as segment, index (index)}
   {#if segment.type === "sandbox"}
     {#if onHtmlSandboxSubmit}
@@ -113,7 +88,7 @@
       {/key}
     {/if}
   {:else}
-    {@const html = renderMarkdown(segment.text, { remoteImages, headingAnchors, documentPath, sourceLineRanges })}
+    {@const html = renderMarkdownCached(segment.text, { remoteImages, headingAnchors, documentPath, sourceLineRanges })}
     <div
       class={["markdown-text", compact && "compact", dense && "dense", fitTables && "fit-tables"]}
       use:linkClicks
@@ -247,7 +222,6 @@
     text-underline-offset: 2px;
   }
   .markdown-text :global(a:hover) { text-decoration-color: currentColor; }
-  .external-link-icon-template { display: none; }
   .markdown-text :global(.markdown-file-link-icon) {
     display: inline-block;
     width: 1em;

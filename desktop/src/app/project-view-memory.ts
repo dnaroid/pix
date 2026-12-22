@@ -1,7 +1,12 @@
 import type { SidebarIndicatorTab } from "../lib/sidebar-indicators";
+import type { TranscriptViewportAnchor } from "../lib/transcript-viewport-anchor";
 import { clearScreens } from "../components/terminal-screen";
 
-export type TranscriptPositions = Map<string | null, { followsLatest: boolean; scrollTop: number }>;
+export type TranscriptPositions = Map<string | null, {
+  followsLatest: boolean;
+  scrollTop: number;
+  anchor?: TranscriptViewportAnchor;
+}>;
 export type TerminalSelection = { workspace: string; id: string };
 export type TerminalMemory = { selected?: TerminalSelection; generation?: number; refresh?: () => void; starting?: number };
 

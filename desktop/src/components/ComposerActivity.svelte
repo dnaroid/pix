@@ -13,7 +13,7 @@
   function constantSpeedSweep(node: HTMLElement) {
     const observer = new ResizeObserver(([entry]) => {
       if (entry && entry.contentRect.width > 0) {
-        // Travel the visible width plus 12px beyond each edge, at 90px/s.
+        // The 24px highlight travels from before the text to its end, at 90px/s.
         node.style.setProperty("--sweep-duration", `${(entry.contentRect.width + 24) / 90}s`);
       }
     });
@@ -23,22 +23,39 @@
 </script>
 
 <div data-composer-activity role="status" class="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground">
-  <span use:constantSpeedSweep class="activity-label min-w-0 truncate" title={visible.action}>{visible.action}</span>
+  <span use:constantSpeedSweep class="activity-label min-w-0 truncate" title={visible.action}>{visible.action}<span class="activity-sweep select-none" aria-hidden="true"><span class="truncate">{visible.action}</span></span></span>
 </div>
 
 <style>
+  .activity-label { position: relative; }
+  .activity-sweep { display: none; }
+
+  /* Bright copy of the text behind a moving 24px mask. The copy moves back by
+   * the same amount, so it stays over the original. Only transforms animate:
+   * a moving background would repaint the text on every frame of a run. */
   @media (prefers-reduced-motion: no-preference) {
-    .activity-label {
-      background: linear-gradient(90deg, var(--muted-foreground) calc(50% - 12px), var(--foreground) 50%, var(--muted-foreground) calc(50% + 12px));
-      background-size: calc(200% + 24px) 100%;
-      background-clip: text;
-      -webkit-text-fill-color: transparent;
+    .activity-sweep {
+      position: absolute;
+      inset: 0;
+      display: block;
+      overflow: hidden;
+      color: var(--foreground);
+      pointer-events: none;
+      mask: linear-gradient(90deg, transparent, black 12px, transparent 24px) no-repeat;
       animation: activity-sweep var(--sweep-duration, 1.8s) linear infinite;
+    }
+    .activity-sweep > span {
+      display: block;
+      animation: activity-sweep-hold var(--sweep-duration, 1.8s) linear infinite;
     }
   }
 
   @keyframes activity-sweep {
-    from { background-position: 100% 0; }
-    to { background-position: 0 0; }
+    from { transform: translateX(-24px); }
+    to { transform: translateX(100%); }
+  }
+  @keyframes activity-sweep-hold {
+    from { transform: translateX(24px); }
+    to { transform: translateX(-100%); }
   }
 </style>

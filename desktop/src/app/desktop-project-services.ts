@@ -114,6 +114,7 @@ export function createDesktopProjectServices(options: DesktopProjectServicesOpti
       return knowledgeNotifications.complete(job);
     },
     afterDelete: (path) => {
+      preview.forgetValidatedFiles();
       preview.invalidateFileLoads();
       if (preview.active?.kind === "file" && preview.active.file.path === path) preview.close();
       registry.scheduleProjectSync("plans");

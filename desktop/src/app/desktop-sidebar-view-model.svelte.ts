@@ -265,7 +265,10 @@ export function createDesktopSidebarViewModel(options: {
       if (options.preview.dirty) { release(); throw new Error("Save or discard the Preview draft before changing files."); }
       // Closing clean Preview also invalidates pending reads and stale save targets.
       options.preview.close();
-      return release;
+      return () => {
+        release();
+        options.preview.forgetValidatedFiles();
+      };
     },
     onOpenUserConfig: (kind) => void options.preview.openUserConfig(kind, "replace"),
     onOpenExternalEditor: (path) => void options.projectWorkspace.openInEditor(path),

@@ -372,6 +372,9 @@ html, body, #app {
   -webkit-user-select: none;
   user-select: none;
 }
+/* transcript-scroll keeps the reader's entry in place itself; native anchoring
+ * would apply the same correction twice. */
+.transcript-pane { overflow-anchor: none; }
 /* Step navigation briefly marks the revealed entry (transcript-scroll). */
 .transcript-pane [data-activity-entry-id],
 .transcript-pane .transcript-entry {

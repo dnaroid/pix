@@ -17,7 +17,12 @@ describe("transcript scroll scheduling", () => {
       return id;
     });
     vi.stubGlobal("cancelAnimationFrame", (id: number) => callbacks.delete(id));
-    const pane = { scrollHeight: 600, scrollTop: 300, clientHeight: 300 };
+    const pane = {
+      scrollHeight: 600, scrollTop: 300, clientHeight: 300,
+      // No rendered entries: positions fall back to the saved offset.
+      getBoundingClientRect: () => ({ top: 0 }),
+      querySelectorAll: () => [],
+    };
     if (clampScroll) {
       let scrollTop = pane.scrollTop;
       Object.defineProperty(pane, "scrollTop", {
@@ -31,7 +36,7 @@ describe("transcript scroll scheduling", () => {
     let activeSessionId = "session-1";
     const controller = createTranscriptScrollController({
       activeSessionId: () => activeSessionId,
-      pane: () => pane as HTMLDivElement,
+      pane: () => pane as unknown as HTMLDivElement,
       content: () => null,
     });
     function activateSession(id: string) {
@@ -467,6 +472,90 @@ describe("transcript scroll scheduling", () => {
     Object.assign(pane, { scrollHeight: 900, scrollTop: 0 });
     runFrame();
     expect(pane.scrollTop).toBe(200);
+  });
+
+  it("returns a reader to the same entry when estimated heights above it changed", () => {
+    const { controller, pane, runFrame, activateSession } = setup();
+    vi.stubGlobal("CSS", { escape: (id: string) => id });
+    let entryOffset = 80;
+    const entry = {
+      dataset: { transcriptEntryId: "entry-1" },
+      getBoundingClientRect: () => ({ top: entryOffset - pane.scrollTop, bottom: entryOffset - pane.scrollTop + 50 }),
+    };
+    Object.assign(pane, { querySelectorAll: () => [entry], querySelector: () => entry });
+    activateSession("session-1");
+    runFrame();
+    pane.scrollTop = 100;
+    controller.handleScroll();
+    activateSession("session-2");
+    entryOffset = 40; // entries above are not laid out yet in the new view
+    pane.scrollTop = 0;
+    activateSession("session-1");
+    runFrame();
+    expect(pane.scrollTop).toBe(60);
+    expect(controller.followsLatest).toBe(false);
+  });
+
+  it("keeps the reader's entry in place while earlier entries mount, until they scroll", () => {
+    const { controller, pane, runFrame, activateSession } = setup();
+    vi.stubGlobal("CSS", { escape: (id: string) => id });
+    let entryOffset = 80;
+    const rect = () => ({ top: entryOffset - pane.scrollTop, bottom: entryOffset - pane.scrollTop + 50 });
+    const entry = { dataset: { transcriptEntryId: "entry-1" }, getBoundingClientRect: rect };
+    Object.assign(pane, { querySelectorAll: () => [entry], querySelector: () => entry });
+    activateSession("session-1");
+    runFrame();
+    pane.scrollTop = 100;
+    controller.handleScroll();
+    const items = Array.from({ length: 500 }, (_, i) => ({ id: String(i) }));
+    const mountAbove = (height: number) => controller.mountEarlier(() => {
+      entryOffset += height;
+      pane.scrollHeight += height; // stay away from the live edge
+      return items.slice(0, 5);
+    });
+    mountAbove(200);
+    expect(rect().top).toBe(-20);
+    entryOffset += 30; // the new entries got their real height after the correction
+    controller.mountWindow.begin();
+    mountAbove(200);
+    expect(rect().top).toBe(-20);
+    pane.scrollTop -= 15;
+    controller.handleScroll();
+    controller.mountWindow.begin();
+    mountAbove(200);
+    expect(rect().top).toBe(-5);
+  });
+
+  it("does not pull navigation back to the held entry when heights settle", () => {
+    const { controller, pane, runFrame, activateSession } = setup();
+    vi.stubGlobal("CSS", { escape: (id: string) => id });
+    let entryOffset = 80;
+    const entry = {
+      dataset: { transcriptEntryId: "entry-1" },
+      scrollIntoView: vi.fn(),
+      getBoundingClientRect: () => ({ top: entryOffset - pane.scrollTop, bottom: entryOffset - pane.scrollTop + 50 }),
+    };
+    Object.assign(pane, { querySelectorAll: () => [entry], querySelector: () => entry });
+    activateSession("session-1");
+    runFrame();
+    pane.scrollTop = 100;
+    controller.handleScroll();
+    controller.scrollToEntry("entry-1"); // mounts and holds, then starts a smooth scroll
+    const scrollTop = pane.scrollTop;
+    entryOffset += 30;
+    controller.mountEarlier(() => []);
+    expect(pane.scrollTop).toBe(scrollTop);
+  });
+
+  it("lets a following reader scroll up while earlier entries mount", () => {
+    const { controller, pane, runFrame, activateSession } = setup({ clampScroll: true });
+    activateSession("session-1");
+    runFrame();
+    controller.mountEarlier(() => { pane.scrollHeight += 500; return [{ id: "a" }]; });
+    expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
+    pane.scrollTop -= 60; // coalesced with the scroll event of the write above
+    controller.handleScroll();
+    expect(controller.followsLatest).toBe(false);
   });
 
   it("retains reader positions through rapid switches before restoration", () => {

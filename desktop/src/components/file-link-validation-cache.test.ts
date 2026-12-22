@@ -1,5 +1,51 @@
-import { describe, expect, it, vi } from "vitest";
-import { FileLinkValidationCache } from "./file-link-validation-cache";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FileLinkValidationCache, forgetFileLinks, rememberFileLinks } from "./file-link-validation-cache";
+
+describe("remembered file links", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("reuses found files in a new view but always rechecks missing ones", async () => {
+    const validator = vi.fn(async (path: string) => path === "folder" ? "directory" as const : path === "a.ts");
+    rememberFileLinks(validator, () => "/one");
+    const first = new FileLinkValidationCache();
+    for (const path of ["a.ts", "folder", "missing.ts"]) await first.validate("project", path, validator);
+    const second = new FileLinkValidationCache();
+    expect(second.peek("project", "a.ts", validator)).toBe(true);
+    expect(second.peek("project", "folder", validator)).toBe("directory");
+    expect(second.peek("project", "missing.ts", validator)).toBeUndefined();
+  });
+
+  it("forgets on expiry, workspace change and explicit reset", async () => {
+    vi.useFakeTimers();
+    let workspace = "/one";
+    const validator = vi.fn(async () => true);
+    rememberFileLinks(validator, () => workspace);
+    const load = () => new FileLinkValidationCache().validate("project", "a.ts", validator);
+    const remembered = () => new FileLinkValidationCache().peek("project", "a.ts", validator);
+    await load();
+    expect(remembered()).toBe(true);
+    vi.advanceTimersByTime(2 * 60_000);
+    expect(remembered()).toBeUndefined();
+    await load();
+    workspace = "/two";
+    expect(remembered()).toBeUndefined();
+    await load();
+    forgetFileLinks(validator);
+    expect(remembered()).toBeUndefined();
+  });
+
+  it("does not let a check started before a reset refill the memory", async () => {
+    let finish!: (exists: boolean) => void;
+    const validator = () => new Promise<boolean>((resolve) => { finish = resolve; });
+    rememberFileLinks(validator, () => "/one");
+    const pending = new FileLinkValidationCache().validate("project", "a.ts", validator);
+    await Promise.resolve();
+    forgetFileLinks(validator);
+    finish(true);
+    await pending;
+    expect(new FileLinkValidationCache().peek("project", "a.ts", validator)).toBeUndefined();
+  });
+});
 
 describe("FileLinkValidationCache", () => {
   it("retains directory metadata across streamed candidate replacement", async () => {

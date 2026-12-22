@@ -1,5 +1,11 @@
 import { tick } from "svelte";
+import {
+  restoreTranscriptViewportAnchor,
+  transcriptViewportAnchor,
+  type TranscriptViewportAnchor,
+} from "../lib/transcript-viewport-anchor";
 import type { TranscriptPositions } from "./project-view-memory";
+import { createTranscriptMountWindow } from "./transcript-mount-window.svelte";
 
 const BOTTOM_THRESHOLD_PX = 24;
 
@@ -37,6 +43,12 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
   let visible = true;
   let restorePending = $state(false);
   let savedScrollTop = 0;
+  // Heights of entries never shown in a new view are estimates, so an entry is
+  // a more exact reading position than the offset, which stays as a fallback.
+  let savedAnchor: TranscriptViewportAnchor | undefined;
+  const mountWindow = createTranscriptMountWindow(() => followsLatest ? undefined : savedAnchor?.id);
+  // The entry kept in place while heights above it change, until the reader scrolls.
+  let held: { pane: HTMLDivElement; anchor: TranscriptViewportAnchor; scrollTop: number } | undefined;
   let activatedSessionId: string | null | undefined;
   let scrollRevision = 0;
   let latestPendingRevision: number | undefined;
@@ -51,6 +63,53 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
       scrollHeight: pane.scrollHeight,
       scrollTop: pane.scrollTop,
     } : undefined;
+  }
+
+  function saveReadingPosition(): void {
+    const pane = options.pane();
+    if (!visible || restorePending || !pane?.clientHeight) return;
+    savedScrollTop = pane.scrollTop;
+    savedAnchor = followsLatest ? undefined : readingAnchor(pane);
+  }
+
+  /** Reuse the held entry while nobody scrolled, so corrections never accumulate. */
+  function readingAnchor(pane: HTMLDivElement): TranscriptViewportAnchor | undefined {
+    if (held?.pane === pane && held.scrollTop === pane.scrollTop) return held.anchor;
+    return transcriptViewportAnchor(pane);
+  }
+
+  function restoreAnchor(pane: HTMLDivElement, anchor: TranscriptViewportAnchor | undefined): boolean {
+    const restored = anchor !== undefined && restoreTranscriptViewportAnchor(pane, anchor);
+    held = restored ? { pane, anchor, scrollTop: pane.scrollTop } : undefined;
+    return restored;
+  }
+
+  /**
+   * Keep the live edge or the reader's entry in place across a content change.
+   * WebKit has no scroll anchoring. Recording the write in `lastScroll` keeps
+   * handleScroll able to tell a following reader's upward scroll from it.
+   */
+  function holdPosition(change?: () => void): void {
+    const pane = options.pane();
+    if (!pane?.clientHeight || !visible || restorePending) {
+      change?.();
+      return;
+    }
+    const anchor = followsLatest ? undefined : readingAnchor(pane);
+    change?.();
+    if (followsLatest) pane.scrollTop = pane.scrollHeight;
+    else restoreAnchor(pane, anchor);
+    lastScroll = snapshotScroll();
+  }
+
+  /** Mount one frame's worth of entries above the mounted ones. */
+  function mountEarlier(items: () => readonly { readonly id: string }[]): void {
+    holdPosition(() => mountWindow.grow(items));
+  }
+
+  /** Navigation needs its target in the DOM now. */
+  function mountAllEntries(): void {
+    if (!mountWindow.complete) holdPosition(mountWindow.mountAll);
   }
 
   function isNearBottom(): boolean {
@@ -87,8 +146,8 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
   function setVisible(nextVisible: boolean): void {
     if (visible === nextVisible) return;
     if (!nextVisible) {
-      const pane = options.pane();
-      if (!restorePending && pane?.clientHeight) savedScrollTop = pane.scrollTop;
+      saveReadingPosition();
+      held = undefined;
       lastScroll = undefined;
       clearHighlight();
       if (frame) cancelAnimationFrame(frame);
@@ -104,13 +163,11 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
   function activateSession(sessionId: string | null, positions = sessionPositions): void {
     if (activatedSessionId === sessionId && positions === sessionPositions) return;
     if (activatedSessionId !== undefined) {
-      const pane = options.pane();
-      sessionPositions.set(activatedSessionId, {
-        followsLatest,
-        scrollTop: visible && !restorePending && pane?.clientHeight ? pane.scrollTop : savedScrollTop,
-      });
+      saveReadingPosition();
+      sessionPositions.set(activatedSessionId, { followsLatest, scrollTop: savedScrollTop, anchor: savedAnchor });
     }
     clearHighlight();
+    held = undefined;
     lastScroll = undefined;
     sessionPositions = positions;
     activatedSessionId = sessionId;
@@ -121,6 +178,8 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
     const position = sessionPositions.get(sessionId);
     followsLatest = position?.followsLatest ?? true;
     savedScrollTop = position?.scrollTop ?? 0;
+    savedAnchor = position?.anchor;
+    mountWindow.begin();
     restorePending = true;
     scheduleScrollToLatest();
   }
@@ -143,7 +202,8 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
   }
 
   function applyScrollPosition(pane: HTMLDivElement): void {
-    pane.scrollTop = followsLatest ? pane.scrollHeight : savedScrollTop;
+    if (followsLatest) pane.scrollTop = pane.scrollHeight;
+    else if (!restoreAnchor(pane, savedAnchor)) pane.scrollTop = savedScrollTop;
     lastScroll = snapshotScroll();
     restorePending = false;
     // content-visibility and media layout can expose taller content during
@@ -190,6 +250,7 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
     scrollRevision += 1;
     followsLatest = false;
     restorePending = false;
+    held = undefined; // a correction would interrupt the smooth scroll below
     if (frame) {
       cancelAnimationFrame(frame);
       frame = 0;
@@ -217,6 +278,7 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
   }
 
   function scrollToEntry(entryId: string): void {
+    mountAllEntries();
     const target = options.pane()?.querySelector<HTMLElement>(
       `[data-transcript-entry-id="${CSS.escape(entryId)}"]`,
     );
@@ -228,6 +290,7 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
    * Resolves false when the pane, session or group changed or is missing.
    */
   async function revealActivityEntry(groupId: string, entryId: string): Promise<boolean> {
+    mountAllEntries();
     const revision = scrollRevision;
     const pane = options.pane();
     const sessionId = options.activeSessionId();
@@ -266,6 +329,8 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
       const reconciliation = reconcileTranscriptResize(followsLatest, pane);
       followsLatest = reconciliation.followsLatest;
       if (reconciliation.scrollToLatest) scheduleScrollToLatest();
+      // Entries above take their real height only once laid out, before paint.
+      else if (held && !followsLatest) holdPosition();
     });
     observer.observe(pane);
     if (content) observer.observe(content);
@@ -277,6 +342,7 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
 
   function dispose(): void {
     clearHighlight();
+    held = undefined;
     scrollRevision += 1;
     sessionPositions.clear();
     if (!frame) return;
@@ -288,6 +354,8 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
     get savedSessionCount() { return sessionPositions.size; },
     get followsLatest() { return followsLatest; },
     get restoring() { return restorePending; },
+    mountWindow,
+    mountEarlier,
     activateSession,
     setVisible,
     handleScroll,

@@ -15,7 +15,8 @@
   import { openImageWindow } from "../lib/image-window";
   import { createDiagnosticLogger } from "../lib/diagnostic-logging";
   import "../styles/transcript-image-zoom.css";
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
+  import type { TranscriptMountWindow } from "../app/transcript-mount-window.svelte";
   import type { Attachment } from "../lib/attachments";
   import { agentPauseJustTriggered, type AgentControlState } from "../lib/agent-control";
   import type { LspMissingSuggestion } from "../lib/lsp-onboarding";
@@ -59,6 +60,8 @@
     content = $bindable(null),
     showScrollToBottom,
     scrollRestoring = false,
+    mountWindow,
+    onMountEarlier,
     onScroll,
     onScrollToBottom,
     onLoadOlderHistory,
@@ -95,6 +98,9 @@
     content?: HTMLDivElement | null;
     showScrollToBottom: boolean;
     scrollRestoring?: boolean;
+    /** Omit to mount every entry at once. */
+    mountWindow?: TranscriptMountWindow;
+    onMountEarlier?: (items: () => readonly TranscriptDisplayItem[]) => void;
     onScroll: () => void;
     onScrollToBottom: () => void;
     onLoadOlderHistory: () => Promise<boolean>;
@@ -120,6 +126,11 @@
   } = $props();
 
   let displayItems = $derived(groupTranscriptItems(transcript.items));
+  // Every new view starts from the entries around the reading position.
+  untrack(() => mountWindow?.begin());
+  const mountedItems = $derived(mountWindow?.visible(displayItems) ?? displayItems);
+  // An empty chat may still be loading: keep the window until its entries arrive.
+  const mounting = $derived(mountWindow !== undefined && !mountWindow.complete && displayItems.length > 0);
   const choicePresentation = $derived(choiceActionsPresentation(displayItems));
   const choiceReplies = $derived(choicePresentation.replies);
   // Quick-choice blocks accept input only in the latest checklist of a settled
@@ -234,7 +245,7 @@
     pane: () => pane,
     activeSessionId: () => activeSessionId,
     followsLatest: () => !showScrollToBottom,
-    restoring: () => scrollRestoring,
+    restoring: () => scrollRestoring || mounting,
     loadOlder: () => onLoadOlderHistory(),
     afterRender: tick,
     onScroll: handlePaneScroll,
@@ -250,11 +261,21 @@
     (image) => { void openImageWindow(image).catch((error) => imageWindowDiagnostics.warn("image-window:open", error)); },
   );
 
+  // Mount earlier entries over the next frames, once the position is restored.
+  $effect(() => {
+    if (!mounting || scrollRestoring || !content) return;
+    let frame = requestAnimationFrame(function mountEarlier() {
+      onMountEarlier?.(() => displayItems);
+      if (mounting) frame = requestAnimationFrame(mountEarlier);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
   $effect(() => {
     const sessionId = activeSessionId;
     const itemCount = transcript.items.length;
     const loading = historyLoading;
-    if (scrollRestoring) return;
+    if (scrollRestoring || mounting) return;
     if (!sessionId || loading || itemCount === 0) return;
     void tick().then(() => historyPager.loadAtTop());
   });
@@ -292,8 +313,8 @@
     </section>
   {:else}
     <div class="transcript-content mx-auto w-[calc(100%-3rem)] max-w-[53rem] pt-[22px] pb-8 max-[760px]:w-[calc(100%-1.5rem)]" bind:this={content}>
-      {#each displayItems as item, index (item.id)}
-        {@const gapClass = transcriptGapClass(item, displayItems[index + 1])}
+      {#each mountedItems as item, index (item.id)}
+        {@const gapClass = transcriptGapClass(item, mountedItems[index + 1])}
         {#if item.type === "message"}
           {#if item.role === "thought"}
             {@const thoughtDuration = durationLabel(item.startedAtMs, item.endedAtMs)}

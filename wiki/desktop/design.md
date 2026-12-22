@@ -736,7 +736,9 @@ Automatically detected file-like Markdown text MUST remain non-interactive until
 the target is validated as an existing file. Perform that validation lazily near
 the viewport and asynchronously; transcript rendering and scrolling must never
 wait for filesystem validation. Missing, stale, or unresolvable paths remain
-ordinary text/code rather than clickable file links.
+ordinary text/code rather than clickable file links. One bounded exception: a
+file found less than two minutes ago may be shown as a link after a remount
+without a new check, even if an agent or terminal removed it meanwhile.
 
 When streaming Markdown rerenders replace a previously confirmed file-link
 candidate, it MUST be restored as a file link in the scheduled render microtask

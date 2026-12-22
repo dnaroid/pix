@@ -31,6 +31,7 @@ export function createPreviewStore(options: PreviewStoreOptions) {
     activateAttachment: files.activateAttachment,
     validateProjectFile: files.validateProjectFile,
     validateLocalFile: files.validateLocalFile,
+    forgetValidatedFiles: files.forgetValidatedFiles,
     openProjectFile: files.openProjectFile,
     openKnowledgeCitation: files.openKnowledgeCitation,
     consumeAutoplay: state.consumeAutoplay,

@@ -13,6 +13,7 @@ import type { PreviewStoreOptions } from "./preview-options";
 import type { PreviewNavigation, PreviewState } from "./preview-state.svelte";
 import { previewMediaKindForPath } from "../lib/media";
 import type { FileLinkValidation } from "../lib/file-link-kind";
+import { forgetFileLinks, rememberFileLinks } from "../components/file-link-validation-cache";
 import { resolvePreviewWikiDirectory } from "./preview-wiki-directory";
 
 type PreviewRead = { kind: "text"; file: ProjectFilePreview } | { kind: "external" };
@@ -90,6 +91,15 @@ export function createPreviewFileIo(options: PreviewStoreOptions, state: Preview
       const kind = await invoke<"file" | "directory" | null>(command, { path });
       return kind === "directory" ? "directory" : kind === "file";
     });
+  }
+
+  rememberFileLinks(validateProjectFile, () => options.workspace() ?? "");
+  rememberFileLinks(validateLocalFile, () => "");
+
+  /** Call after files were moved or removed, so remounted links are checked again. */
+  function forgetValidatedFiles(): void {
+    forgetFileLinks(validateProjectFile);
+    forgetFileLinks(validateLocalFile);
   }
 
   async function openProjectFile(
@@ -286,6 +296,7 @@ export function createPreviewFileIo(options: PreviewStoreOptions, state: Preview
     activateAttachment,
     validateProjectFile,
     validateLocalFile,
+    forgetValidatedFiles,
     openProjectFile,
     openKnowledgeCitation,
     resolveProjectMedia,

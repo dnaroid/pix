@@ -52,7 +52,10 @@ describe("pinned composer activity wiring", () => {
   it("announces changes neutrally and respects reduced motion", () => {
     expect(activity).toContain('role="status"');
     expect(activity).toContain("onDestroy(() => hold.dispose())");
-    expect(activity).toMatch(/@media \(prefers-reduced-motion: no-preference\)\s*\{\s*\.activity-label\s*\{[^}]*animation: activity-sweep/);
+    expect(activity).toMatch(/@media \(prefers-reduced-motion: no-preference\)\s*\{\s*\.activity-sweep\s*\{[^}]*animation: activity-sweep/);
+    // Repainting text on every frame costs CPU for the whole run.
+    expect(activity).not.toMatch(/background-clip|background-position/);
+    expect(activity).toContain('class="activity-sweep select-none" aria-hidden="true"');
     expect(activity).not.toMatch(/Completed|Failed|text-destructive/);
     expect(activity).not.toContain("moreCount");
     expect(activity).toContain('class="activity-label min-w-0 truncate" title={visible.action}');

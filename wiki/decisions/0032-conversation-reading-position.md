@@ -20,8 +20,9 @@ launch-time position and requested each tab retain its last reading position.
 
 ## Decision
 
-Keep reading offsets and follow mode per conversation in the window's scroll
-controller. Capture outgoing state before DOM replacement. Pending/hidden
+Keep reading positions and follow mode per conversation in the window's scroll
+controller. A position is the first visible entry with its offset in the pane;
+the numeric scroll offset is the fallback when that entry is not rendered. Capture outgoing state before DOM replacement. Pending/hidden
 geometry cannot replace saved state. First visits follow latest; subsequent
 visits restore reading position or the current live edge according to that
 conversation's saved mode. Keep explicit latest actions and entry navigation.
@@ -34,13 +35,12 @@ Do not add disk persistence for reading positions.
 
 ## Consequences
 
-Readers can alternate conversations without losing their place. Saved numeric
-offsets can be clamped if content shrinks; this does not promise entry anchoring
-across arbitrary transcript edits. The map is released with the controller.
+Readers can alternate conversations without losing their place, even though a new
+view mounts in batches and starts from estimated entry heights. If the saved
+entry was removed, the numeric fallback can be clamped or point at other content. The map is released with the controller.
 
 ## Revisit when
 
-Users need restart persistence, or transcript changes while hidden require
-entry-based rather than numeric-offset restoration.
+Users need restart persistence.
 
 <!-- pix:wiki-check {"version":1,"status":"clear","contentHash":"1bb07a8a4c0973bdfee145c9948861de8edeb345dfbf9bf8ff4d8234ab8903c5","checkedAt":"2026-10-30T23:45:36.181Z","modelRef":"zai/glm-5.3-flash","scope":"retrieved-passages","checkedSources":12,"candidateSources":50,"reportLanguage":"ru"} -->

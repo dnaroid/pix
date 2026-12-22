@@ -103,6 +103,7 @@ Render Markdown in Desktop transcripts and the workspace Preview editor without 
   Preview resolves project targets workspace-root-first, then document-relative.
   Home-directory links retain their existing behavior; home directories are not
   supported as directory links.
+- Found file and directory link validations are remembered per validator for 2 minutes, up to 2,000 entries, so remounted transcript and Preview links show without a new check. Missing paths are never remembered. The memory is dropped on workspace change, after Project Explorer and Wiki tree file mutations, and after project document deletion; a check started before a reset cannot refill it. A file removed outside these paths (agent, terminal) may still look like a link for up to 2 minutes after remount; an already rendered view keeps its confirmation.
 - Explicit Markdown links with relative destinations and inline-code values that look like relative file paths become project-file links. Explicit links preserve GitHub-style `#Lline` and `#Lstart-Lend` fragments as source line ranges; other fragments remain ordinary fragment-free project links. Inline-code references may carry `:line`, `:start-end`, or `:line:column` suffixes; the column is ignored and the line/range is preserved for preview navigation. Activating a project link reads the target only when its canonical path remains inside the active workspace, then activates the Preview editor with syntax highlighting and line numbers. A preserved line range opens the source view (including for Markdown files), highlights the requested lines, and reveals the first requested line on an otherwise fresh preview entry.
 - Explicit Markdown links and inline-code values beginning with `~/` become home-file links. Activating one expands `~` in the trusted Tauri backend, requires the canonical target to remain inside the user's home directory, and opens text or supported media in the existing Preview editor tab.
 - Trailing prose punctuation is not included in a bare URL; balanced URL parentheses remain part of it.
@@ -305,6 +306,8 @@ Render Markdown in Desktop transcripts and the workspace Preview editor without 
   highlighting. Exceptionally wide tables retain their horizontal scroll fallback.
 - Shared source/fenced-code highlighting skips tokenization for blocks larger than 32,768 UTF-16 code units and for unknown/plaintext languages. These blocks remain fully escaped, untruncated plaintext with the same per-line structure, preserving source line numbers and line-range navigation without generating token markup for the whole large input.
 - Markdown parsing uses a small local parser rather than a parser/sanitizer runtime dependency.
+- `MarkdownText` renders through a window-wide LRU of render results limited to 8,000,000 combined source and HTML characters. The key is the text plus render options. A growing streamed reply keeps only its newest prefix, and entries above a quarter of the limit are not stored. Other `renderMarkdown` callers (selection assist, Preview evidence highlight) are not cached.
+- Link icons and code-copy icons are cloned from one detached SVG template per icon for the whole window, mounted on first use.
 
 ## Verification
 

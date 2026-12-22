@@ -223,6 +223,8 @@ export function buildWorkbenchConversationProps(
       historyLoading: options.sessionHistoryLoading(),
       showScrollToBottom: !options.transcriptScroll.followsLatest,
       scrollRestoring: options.transcriptScroll.restoring,
+      mountWindow: options.transcriptScroll.mountWindow,
+      onMountEarlier: options.transcriptScroll.mountEarlier,
       onScroll: options.transcriptScroll.handleScroll,
       onScrollToBottom: options.transcriptScroll.jumpToLatest,
       onLoadOlderHistory: options.history.loadOlder,
