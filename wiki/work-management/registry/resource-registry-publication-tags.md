@@ -49,7 +49,7 @@ status: active
   **In context** as their availability status, but have no Registry actions or
   publication icon. Project copies and Registry publications do not carry this
   badge.
-- Registry is Desktop-only. ACP handles filesystem/Git operations directly,
+- Registry UI is Desktop-only. ACP handles filesystem/Git operations directly,
   without loading tools-suite, starting a Pi runtime, or creating a session.
   There is no `/registry` command or TUI Registry UI.
 - Skills and agents are never published by background work. Newly discovered
@@ -64,6 +64,12 @@ status: active
 - **Save to project registry** explicitly publishes an unpublished project copy
   in the Project namespace. Pushes to existing publications retain their scope.
   Existing collision/conflict protection applies.
+- The bundled skill-creator script
+  [`publish_skill.mjs`](../../../skills/skill-creator/scripts/publish_skill.mjs)
+  runs the same `push` action from a built Pix checkout, without Desktop, so new
+  skills end up in the library with a managed project link. `--global` also runs
+  `toggle-scope`. It refuses overwrites, and exits 1 when the skill was published
+  but could not be linked (for example, `.pi/skills` is not ignored by Git).
 - **Installed** offers **Pull all** and **Push all** with workspace-wide counts
   independent of search and type filters. Only bulk actions with a nonzero count
   are shown. Pull updates installed skills and

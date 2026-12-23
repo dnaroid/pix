@@ -117,22 +117,41 @@ The agent reads only the relevant reference file.
 This matters both for writing skills and for testing them. Pi scans skill locations at startup (`~/.pi/agent/skills/`, `~/.agents/skills/`, project `.pi/skills/` and `.agents/skills/`, settings `skills` arrays, and the `--skill <path>` CLI flag). It extracts each skill's `name` + `description` and lists them in the system prompt as `available_skills`. When a task matches a skill, the agent uses the `read` tool to load the full `SKILL.md` on demand — that's progressive disclosure. Skills also register as `/skill:name` commands the user can invoke directly to force-load them.
 
 Two practical consequences for this skill:
-- **Where to install a finished skill**: skills are local resources — the project home is `.pi/skills/<skill-name>/` (only loaded once the project is trusted). There is no auto-loaded global install: to make a skill available to other projects, publish it to the common registry (see "Publishing to the skill registry" below), and other projects install it explicitly.
+- **Where a finished skill goes**: into the Registry library, linked from the project's `.pi/skills/<skill-name>` (project skills load only once the project is trusted). See the next section.
 - **How triggering is measured**: the eval scripts in `scripts/` test triggering by watching whether pi actually performs that `read` on the skill's `SKILL.md`. They invoke `pi -p --mode json --skill <temp-skill-dir>` so the description under test is evaluated in isolation (with `--no-skills` to suppress all other discovered skills).
 
-#### Publishing to the skill registry
+#### Where a skill lives: the Registry, with a link in the project
 
-A finished skill lives in the project. With a configured registry and project key,
-Pix Desktop saves new project copies and eligible later Project-publication edits
-to the Project namespace in the background. Sharing with other projects requires
-explicit Global promotion through the common Git registry:
+The source of truth for a skill is the Registry library, a Git repository at
+`~/.pi/registry`. The project keeps only a symlink, `.pi/skills/<name>`, so the skill is
+versioned, backed up, and never drifts between copies. Unless the user asks for a local-only
+skill, a new skill is not finished until it is published and linked:
 
-- In Pix Desktop's Registry, **Save to project registry** explicitly publishes an unpublished skill; **Make global** promotes an existing publication for other projects. The **full skill tree travels** — SKILL.md plus everything bundled with it (`scripts/`, `references/`, `assets/`, eval files), so check the tree for stray or private content before placing it in a registry-enabled project. There is no TUI Registry command.
-- Publishing does not auto-load the skill anywhere. Other projects get it only when someone there installs it explicitly from the registry.
-- **Make local** removes the publication while retaining the project copy.
-- If `<name>` collides with an entry already in the registry, the collision requires review before pushing — check whether the existing entry is yours or someone else's, and rename or coordinate rather than blindly overwriting.
-- The optional `tags` frontmatter is what makes the skill findable once published: tags are searchable and editable in the Registry.
-- Don't add a `scope` frontmatter key — there is no such field. Registry publication and its Project/Global namespace determine visibility, not frontmatter.
+1. Write the draft in `.pi/skills/<name>/` of the project it is for.
+2. Validate it: `python <skill-creator-path>/scripts/quick_validate.py .pi/skills/<name>`.
+3. Check the tree. Everything in it is committed and pushed, so keep secrets, private data,
+   downloads and test runs out of it.
+4. Publish from the project root:
+   ```bash
+   node <skill-creator-path>/scripts/publish_skill.mjs <name>
+   ```
+   It copies the skill to the library, commits, pushes, and replaces the project copy with a
+   link. Success ends with `OK (project): <link> -> <library path>`; report that path.
+
+- **Scope.** The default is Project: stored under `projects/<key>/skills/<name>` for this
+  project. Add `--global` (`skills/<name>`) only when the user wants the skill available to
+  other projects; they still install it from the Registry in Pix Desktop.
+- **Don't build the link by hand** with `cp`, `mv` or `ln -s`. The Registry records links in
+  `.pi/registry.jsonc` and treats unrecorded ones as foreign.
+- **Editing a linked skill.** Edit files in place through `.pi/skills/<name>/`; this changes
+  the library directly. Don't delete or replace the link itself. Pix Desktop commits and
+  pushes these edits in the background, or when it next runs.
+- **If the script reports an error**, the project copy is kept. Tell the user instead of forcing
+  it. A name collision needs a new name or the user's decision. "Not ignored by Git" means the
+  skill was published but not linked: add `.pi/skills` to the project's `.gitignore` (ask
+  first) and run the script again. Without the Pix service, the user can choose **Save to
+  project registry** in Pix Desktop's Registry.
+- Sharing is determined by publication, not frontmatter: there is no `scope` key.
 
 #### Principle of Lack of Surprise
 
@@ -190,7 +209,7 @@ See `references/schemas.md` for the full schema (including the `assertions` fiel
 
 This section is one continuous sequence — don't stop partway through. Do NOT use `/skill-test` or any other testing skill.
 
-Put results in `<skill-name>-workspace/` as a sibling to the skill directory. Within the workspace, organize results by iteration (`iteration-1/`, `iteration-2/`, etc.) and within that, each test case gets a directory (`eval-0/`, `eval-1/`, etc.). Don't create all of this upfront — just create directories as you go.
+Put results in `.pi/artifacts/<skill-name>-workspace/` in the project, not inside or next to the skill: the skill directory is a link into the Registry repository, so anything written there gets committed. Within the workspace, organize results by iteration (`iteration-1/`, `iteration-2/`, etc.) and within that, each test case gets a directory (`eval-0/`, `eval-1/`, etc.). Don't create all of this upfront — just create directories as you go.
 
 ### Step 1: Spawn all runs (with-skill AND baseline) in the same turn
 
@@ -492,7 +511,7 @@ Repeating one more time the core loop here for emphasis:
   - Create benchmark.json and run `eval-viewer/generate_review.py` to help the user review them
   - Run quantitative evals
 - Repeat until you and the user are satisfied
-- Package the final skill and return it to the user.
+- Publish the skill to the Registry with `scripts/publish_skill.mjs` and confirm that `.pi/skills/<name>` is now a link.
 
 Please add steps to your TodoList, if you have such a thing, to make sure you don't forget. Specifically put "Create evals JSON and run `eval-viewer/generate_review.py` so human can review test cases" in your TodoList to make sure it happens.
 
