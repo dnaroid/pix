@@ -1,9 +1,9 @@
 ---
 name: skill-creator
 description: >-
-  Create, edit or improve pi Agent-Skills (RU: «создать скилл»): SKILL.md and
-  frontmatter, trigger tuning, validation warnings, and skill evals or
-  benchmarks.
+  Create, edit or improve pi Agent-Skills (RU: «создать скилл», «скилл по
+  книге»): SKILL.md and frontmatter, trigger tuning, validation warnings, skill
+  evals or benchmarks, and knowledge skills distilled from books (EPUB/PDF).
 ---
 
 # Skill Creator
@@ -31,6 +31,12 @@ Of course, you should always be flexible and if the user is like "I don't need t
 Then after the skill is done (but again, the order is flexible), you can also run the skill description improver, which we have a whole separate script for, to optimize the triggering of the skill.
 
 Cool? Cool.
+
+**Skills built from books.** If the user wants a skill based on one or more books
+(EPUB/PDF), or wants to add a book to an existing skill, read `references/book-skills.md`
+first. It covers extraction with `scripts/book_extract.py`, cheap per-batch distillation
+by subagents, how to assemble the skill, verification against the source, and cleanup.
+After that, the usual test/eval loop below still applies.
 
 ## Communicating with the user
 
@@ -499,6 +505,10 @@ The agents/ directory contains instructions for specialized subagents. Read them
 
 The references/ directory has additional documentation:
 - `references/schemas.md` — JSON structures for evals.json, grading.json, etc.
+- `references/book-skills.md` — Building or extending a skill from books (EPUB/PDF)
+
+The scripts/ directory also has:
+- `scripts/book_extract.py` — Split an EPUB or text-layer PDF into chapters, ~35k-word batches and a manifest
 
 ---
 
