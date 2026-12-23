@@ -42,7 +42,7 @@ function createProject(name) {
     get content() { return panes.content; }, set content(value) { panes.content = value; },
     get showScrollToBottom() { return !scroll.followsLatest; },
     get scrollRestoring() { return scroll.restoring; },
-    mountWindow: scroll.mountWindow, onMountEarlier: scroll.mountEarlier,
+    mountWindow: scroll.mountWindow, onMountMissing: scroll.mountMissing,
     onScroll: scroll.handleScroll, onScrollToBottom: scroll.jumpToLatest, onLoadOlderHistory: async () => false,
     onChooseWorkspace: () => {}, onOpenAttachment: () => {}, onPrepareAttachment: async () => {},
     onValidateProjectFile: validate, onValidateLocalFile: validate, onOpenProjectFile: () => {},

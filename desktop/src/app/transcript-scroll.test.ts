@@ -508,7 +508,7 @@ describe("transcript scroll scheduling", () => {
     pane.scrollTop = 100;
     controller.handleScroll();
     const items = Array.from({ length: 500 }, (_, i) => ({ id: String(i) }));
-    const mountAbove = (height: number) => controller.mountEarlier(() => {
+    const mountAbove = (height: number) => controller.mountMissing(() => {
       entryOffset += height;
       pane.scrollHeight += height; // stay away from the live edge
       return items.slice(0, 5);
@@ -543,15 +543,42 @@ describe("transcript scroll scheduling", () => {
     controller.scrollToEntry("entry-1"); // mounts and holds, then starts a smooth scroll
     const scrollTop = pane.scrollTop;
     entryOffset += 30;
-    controller.mountEarlier(() => []);
+    controller.mountMissing(() => []);
     expect(pane.scrollTop).toBe(scrollTop);
+  });
+
+  it("does not take the mounted bottom for the live edge while newer entries are missing", () => {
+    const { controller, pane, runFrame, activateSession } = setup({ clampScroll: true });
+    vi.stubGlobal("CSS", { escape: (id: string) => id });
+    const entry = {
+      dataset: { transcriptEntryId: "40" },
+      getBoundingClientRect: () => ({ top: 80 - pane.scrollTop, bottom: 130 - pane.scrollTop }),
+    };
+    Object.assign(pane, { querySelectorAll: () => [entry], querySelector: () => entry });
+    const items = Array.from({ length: 100 }, (_, i) => ({ id: String(i) }));
+    activateSession("session-1");
+    runFrame();
+    pane.scrollTop = 100;
+    controller.handleScroll();
+    activateSession("session-2");
+    activateSession("session-1");
+    runFrame();
+    expect(controller.mountWindow.visible(items).at(-1)!.id).toBe("59");
+
+    pane.scrollTop = pane.scrollHeight;
+    controller.handleScroll();
+    expect(controller.followsLatest).toBe(false);
+
+    controller.jumpToLatest();
+    expect(controller.followsLatest).toBe(true);
+    expect(controller.mountWindow.visible(items).at(-1)!.id).toBe("99");
   });
 
   it("lets a following reader scroll up while earlier entries mount", () => {
     const { controller, pane, runFrame, activateSession } = setup({ clampScroll: true });
     activateSession("session-1");
     runFrame();
-    controller.mountEarlier(() => { pane.scrollHeight += 500; return [{ id: "a" }]; });
+    controller.mountMissing(() => { pane.scrollHeight += 500; return [{ id: "a" }]; });
     expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
     pane.scrollTop -= 60; // coalesced with the scroll event of the write above
     controller.handleScroll();

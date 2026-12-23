@@ -100,9 +100,10 @@
                   {:else if !enabled}
                     <span class="truncate text-muted-foreground" title="Disabled for indexing and search; existing cache retained">Off</span>
                   {:else if active}
-                    <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <!-- Spin the whole icon: WebKit re-renders the page every frame for an animated SVG child. -->
+                    <svg class="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                       <circle class="text-muted-foreground/30" cx="8" cy="8" r="6" stroke="currentColor" stroke-width="2" />
-                      <circle class="origin-center animate-spin text-tool-search motion-reduce:animate-none" cx="8" cy="8" r="6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="10 28" />
+                      <circle class="text-tool-search" cx="8" cy="8" r="6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="10 28" />
                     </svg>
                     <span class="truncate text-tool-search" aria-label={`${action?.stopping || sharedState === "stopping" ? "Stopping" : "Indexing"} ${row.label}`}>{action?.stopping || sharedState === "stopping" ? "Stopping" : "Indexing"}</span>
                   {:else}

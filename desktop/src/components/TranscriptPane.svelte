@@ -61,7 +61,7 @@
     showScrollToBottom,
     scrollRestoring = false,
     mountWindow,
-    onMountEarlier,
+    onMountMissing,
     onScroll,
     onScrollToBottom,
     onLoadOlderHistory,
@@ -100,7 +100,7 @@
     scrollRestoring?: boolean;
     /** Omit to mount every entry at once. */
     mountWindow?: TranscriptMountWindow;
-    onMountEarlier?: (items: () => readonly TranscriptDisplayItem[]) => void;
+    onMountMissing?: (items: () => readonly TranscriptDisplayItem[]) => void;
     onScroll: () => void;
     onScrollToBottom: () => void;
     onLoadOlderHistory: () => Promise<boolean>;
@@ -261,12 +261,12 @@
     (image) => { void openImageWindow(image).catch((error) => imageWindowDiagnostics.warn("image-window:open", error)); },
   );
 
-  // Mount earlier entries over the next frames, once the position is restored.
+  // Mount the missing entries over the next frames, once the position is restored.
   $effect(() => {
     if (!mounting || scrollRestoring || !content) return;
-    let frame = requestAnimationFrame(function mountEarlier() {
-      onMountEarlier?.(() => displayItems);
-      if (mounting) frame = requestAnimationFrame(mountEarlier);
+    let frame = requestAnimationFrame(function mountMissing() {
+      onMountMissing?.(() => displayItems);
+      if (mounting) frame = requestAnimationFrame(mountMissing);
     });
     return () => cancelAnimationFrame(frame);
   });

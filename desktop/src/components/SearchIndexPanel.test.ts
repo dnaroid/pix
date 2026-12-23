@@ -63,7 +63,9 @@ describe("SearchIndexPanel source contract", () => {
   it("shows visible indexing/stopping and retained counts without inventing coverage", () => {
     expect(panel).toContain('viewBox="0 0 16 16" fill="none" aria-hidden="true"');
     expect(panel).toContain('class="text-muted-foreground/30"');
-    expect(panel).toContain('origin-center animate-spin text-tool-search motion-reduce:animate-none');
+    // The whole icon spins: an animated SVG child re-renders the page every frame in WebKit.
+    expect(panel).toContain('<svg class="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none"');
+    expect(panel).not.toMatch(/<circle[^>]*animate-spin/);
     expect(panel).toContain('stroke-linecap="round" stroke-dasharray="10 28"');
     expect(panel).toContain('action?.stopping || sharedState === "stopping" ? "Stopping" : "Indexing"');
     expect(panel).toContain('row.storedVectors.toLocaleString("en-US")} stored');

@@ -766,6 +766,11 @@ Motion is functional feedback, not decoration.
 
 Prefer short opacity/color/transform transitions.
 
+Endless animations MUST animate only `transform` or `opacity`, on an HTML element
+or a whole `<svg>`. In WebKit an animated background or an animated child inside
+an SVG updates the whole page on every frame, about 20% of a CPU core with a long
+chat open.
+
 Avoid large entrance animations, springy marketing motion, continuous decorative movement, and animated gradients.
 
 Respect `prefers-reduced-motion` for nonessential movement.

@@ -102,8 +102,8 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
     lastScroll = snapshotScroll();
   }
 
-  /** Mount one frame's worth of entries above the mounted ones. */
-  function mountEarlier(items: () => readonly { readonly id: string }[]): void {
+  /** Mount one frame's worth of the entries still missing around the mounted ones. */
+  function mountMissing(items: () => readonly { readonly id: string }[]): void {
     holdPosition(() => mountWindow.grow(items));
   }
 
@@ -112,9 +112,16 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
     if (!mountWindow.complete) holdPosition(mountWindow.mountAll);
   }
 
+  /** Follow the live edge; newer entries may still be missing below the reader. */
+  function followLatest(): void {
+    followsLatest = true;
+    if (!mountWindow.reachesEnd) mountWindow.begin();
+  }
+
   function isNearBottom(): boolean {
     const pane = options.pane();
     if (!pane) return true;
+    if (!mountWindow.reachesEnd) return false;
     return pane.scrollHeight - pane.scrollTop - pane.clientHeight <= BOTTOM_THRESHOLD_PX;
   }
 
@@ -197,7 +204,7 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
 
   function jumpToLatest(): void {
     scrollRevision += 1;
-    followsLatest = true;
+    followLatest();
     scheduleScrollToLatest();
   }
 
@@ -233,7 +240,7 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
     // Calls to this method come from explicit user/application actions such as
     // sending a prompt. Those actions should bring the conversation back to the
     // live edge even when the user had previously scrolled up.
-    followsLatest = true;
+    followLatest();
     const sessionId = options.activeSessionId();
     const revision = ++scrollRevision;
     latestPendingRevision = revision;
@@ -327,7 +334,7 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
         return;
       }
       const reconciliation = reconcileTranscriptResize(followsLatest, pane);
-      followsLatest = reconciliation.followsLatest;
+      followsLatest = reconciliation.followsLatest && (followsLatest || mountWindow.reachesEnd);
       if (reconciliation.scrollToLatest) scheduleScrollToLatest();
       // Entries above take their real height only once laid out, before paint.
       else if (held && !followsLatest) holdPosition();
@@ -355,7 +362,7 @@ export function createTranscriptScrollController(options: TranscriptScrollOption
     get followsLatest() { return followsLatest; },
     get restoring() { return restorePending; },
     mountWindow,
-    mountEarlier,
+    mountMissing,
     activateSession,
     setVisible,
     handleScroll,
