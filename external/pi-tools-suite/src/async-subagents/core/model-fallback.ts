@@ -6,7 +6,7 @@ const exhaustedModels = new Set<string>();
 const exhaustedProviders = new Set<string>();
 const fallbackByModel = new Map<string, string>();
 const fallbackByProvider = new Map<string, string>();
-const ANTIGRAVITY_ALL_ACCOUNTS_EXHAUSTED_MARKER = "antigravity_all_accounts_exhausted";
+const ANTIGRAVITY_FALLBACK_MARKERS = ["antigravity_all_accounts_exhausted", "antigravity_route_busy", "antigravity_route_unavailable"];
 
 export interface SessionModelFallbackSelection {
 	model: string;
@@ -64,7 +64,7 @@ export function isQuotaLimitCompletion(completion: Parameters<AgentCompletionHan
 		getLive(completion.runDir, completion.agentId)?.stderrTail ?? record?.stderrPreview ?? "",
 	].filter(Boolean).join("\n").toLowerCase();
 	if (!text.trim()) return false;
-	if (modelProvider(model ?? "") === "antigravity") return text.includes(ANTIGRAVITY_ALL_ACCOUNTS_EXHAUSTED_MARKER);
+	if (modelProvider(model ?? "") === "antigravity") return ANTIGRAVITY_FALLBACK_MARKERS.some((marker) => text.includes(marker));
 
 	return [
 		/\b429\b/,

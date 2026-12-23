@@ -6,6 +6,7 @@
   import type { FitAddon } from "@xterm/addon-fit";
   import type { ILink, Terminal } from "@xterm/xterm";
   import { refreshAfterTerminalFontLoad } from "./terminal-font";
+  import { activateTerminalWebLink } from "./terminal-web-links";
   import { createTerminalViewLifetime, type TerminalViewLifetime } from "./terminal-view-lifetime";
   import { createTerminalInitialWriteGate, type TerminalInitialWriteGate } from "./terminal-initial-write-gate";
 
@@ -126,9 +127,10 @@
 
   async function mountTerminal(lifetime: TerminalViewLifetime): Promise<(() => void) | undefined> {
     if (!container) return undefined;
-    const [{ Terminal: TerminalConstructor }, { FitAddon: FitAddonConstructor }] = await Promise.all([
+    const [{ Terminal: TerminalConstructor }, { FitAddon: FitAddonConstructor }, { WebLinksAddon }] = await Promise.all([
       import("@xterm/xterm"),
       import("@xterm/addon-fit"),
+      import("@xterm/addon-web-links"),
     ]);
     if (!lifetime.isActive() || !container?.isConnected) return undefined;
     const host = container;
@@ -146,6 +148,11 @@
         fontWeightBold: 500,
         fontSize: 10,
         lineHeight: 1.25,
+        linkHandler: {
+          activate: activateTerminalWebLink,
+          hover: (_event, uri) => next.element?.setAttribute("title", `⌘‑click to open ${uri}`),
+          leave: () => next.element?.removeAttribute("title"),
+        },
         // A terminal emulator must render the application's chosen ANSI/RGB colors
         // verbatim. Raising this causes xterm to rewrite low-contrast colors.
         minimumContrastRatio: 1,
@@ -155,6 +162,7 @@
       const fit = new FitAddonConstructor();
       next.loadAddon(fit);
       next.open(host);
+      next.loadAddon(new WebLinksAddon(activateTerminalWebLink));
       return { terminal: next, fit };
     }
     const lease = screen && attachScreen(screen.owner, screen.workspace, screen.id, create);
@@ -265,6 +273,7 @@
       scrollDisposable.dispose();
       writeDisposable.dispose();
       linkDisposable?.dispose();
+      next.element?.removeAttribute("title");
       if (lease) lease.detach();
       else next.dispose();
       terminal = undefined;
@@ -368,12 +377,13 @@
     const background = styles.backgroundColor;
     const foreground = styles.color;
     const value = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
+    const cursor = value("--foreground", foreground);
     return {
       background,
       foreground,
-      cursor: foreground,
+      cursor,
       cursorAccent: background,
-      selectionBackground: value("--selection", foreground),
+      selectionBackground: value("--selection", cursor),
     };
   }
 </script>
@@ -381,7 +391,7 @@
 <div class="relative h-full min-h-0 min-w-0 w-full max-w-full bg-code">
   <div
     bind:this={container}
-    class="terminal-host absolute inset-y-0 left-2 right-2 overflow-hidden bg-code font-mono text-foreground [&_.xterm]:h-full [&_.xterm]:max-w-full"
+    class="terminal-host absolute inset-y-0 left-2 right-2 overflow-hidden bg-code font-mono text-muted-foreground [&_.xterm]:h-full [&_.xterm]:max-w-full"
     role="application"
     aria-label={ariaLabel}
     data-terminal-readonly={!running}

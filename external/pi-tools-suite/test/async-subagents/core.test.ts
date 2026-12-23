@@ -1932,7 +1932,7 @@ setTimeout(() => {}, 1000);
 		expect(getRecord(thirdRun, "agent-3")?.task?.model).toBe("fallback/other");
 	});
 
-	test.serial("waits for Antigravity all-accounts exhaustion before provider fallback", async () => {
+	test.serial("waits for a terminal Antigravity route or account marker before fallback", async () => {
 		const runDir = newRun(tempDir(), "quota");
 		createAgent(runDir, "agent-1", { exitCode: 1 });
 		const agentDir = path.join(runDir, "agent-1");
@@ -1948,6 +1948,10 @@ setTimeout(() => {}, 1000);
 		expect(isQuotaLimitCompletion(baseCompletion, "antigravity/gemini-3-flash-preview")).toBe(false);
 		expect(isQuotaLimitCompletion(baseCompletion, "openai-codex/gpt-5.5")).toBe(true);
 
+		for (const marker of ["ANTIGRAVITY_ROUTE_BUSY", "ANTIGRAVITY_ROUTE_UNAVAILABLE"]) {
+			updateLive(runDir, "agent-1", { resultText: `${marker} model=gemini status=429` });
+			expect(isQuotaLimitCompletion(baseCompletion, "antigravity/gemini-3-flash-preview")).toBe(true);
+		}
 		updateLive(runDir, "agent-1", { resultText: "ANTIGRAVITY_ALL_ACCOUNTS_EXHAUSTED model=gemini status=429: all configured Antigravity accounts are exhausted for this model" });
 		expect(isQuotaLimitCompletion(baseCompletion, "antigravity/gemini-3-flash-preview")).toBe(true);
 		rememberSessionModelFallback("antigravity/gemini-3-flash-preview", "openai-codex/gpt-5.5");

@@ -718,13 +718,14 @@ describe("desktop visual regressions", () => {
     expect(terminalSource).toContain("fontSize: 10");
     expect(terminalSource).toContain("minimumContrastRatio: 1");
     expect(terminalSource).not.toContain("minimumContrastRatio: 4.5");
-    expect(terminalSource).toContain("bg-code font-mono text-foreground");
+    expect(terminalSource).toContain("bg-code font-mono text-muted-foreground");
     expect(terminalSource).not.toContain("font-family:");
     expect(terminalSource).toContain('cursorStyle: "block"');
     expect(terminalSource).toContain('cursorInactiveStyle: "outline"');
     expect(terminalSource).toContain("cursorBlink: true");
     expect(terminalSource).toContain("currentTerminal.options.cursorBlink = true");
-    expect(terminalSource).toContain('selectionBackground: value("--selection", foreground)');
+    expect(terminalSource).toContain('const cursor = value("--foreground", foreground)');
+    expect(terminalSource).toContain('selectionBackground: value("--selection", cursor)');
     expect(terminalSource).not.toContain("brightRed:");
     expect(terminalSource).not.toContain("brightGreen:");
     expect(terminalSource).not.toContain("brightBlue:");

@@ -13,6 +13,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { DEFAULT_PROJECT_ID, MIN_THOUGHT_SIGNATURE_LENGTH, SKIP_THOUGHT_SIGNATURE } from "./constants";
 import { getModelHeaderStyle } from "./headers";
+import { isPixOwnedHost } from "../lib/native-pi-tui";
 import type { AntigravityContent, AntigravityModel, AntigravityPart } from "./types";
 
 function sanitizeText(text: string): string {
@@ -403,6 +404,16 @@ function resolveActualModel(
 	return route(reasoningLevel(model, options), options?.thinkingBudgets);
 }
 
+// Hydrogen can return a bare 429 for the stock Pi preamble alone. Identify
+// the actual Pix host and Pi runtime without changing the saved transcript.
+const PI_PREAMBLE = "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.";
+const PIX_PREAMBLE = "You are a coding assistant in Pix, powered by the pi coding agent harness. Help users inspect files, run commands, and modify code.";
+
+function contentSystemPrompt(prompt: string): string {
+	if (!isPixOwnedHost() || !(prompt === PI_PREAMBLE || prompt.startsWith(`${PI_PREAMBLE}\n`))) return prompt;
+	return PIX_PREAMBLE + prompt.slice(PI_PREAMBLE.length);
+}
+
 export function buildPayload(model: AntigravityModel, context: TranscriptContext, options?: SimpleStreamOptions): Record<string, unknown> {
 	const { actualModel, thinkingConfig } = resolveActualModel(model, options);
 	const headerStyle = getModelHeaderStyle(model);
@@ -418,7 +429,7 @@ export function buildPayload(model: AntigravityModel, context: TranscriptContext
 		contents: convertMessages(model, context),
 		generationConfig,
 	};
-	const systemPrompt = getCurrentSystemPrompt(context.messages);
+	const systemPrompt = contentSystemPrompt(getCurrentSystemPrompt(context.messages));
 	if (systemPrompt.trim()) {
 		request.systemInstruction = { role: "user", parts: [{ text: sanitizeText(systemPrompt) }] };
 	}

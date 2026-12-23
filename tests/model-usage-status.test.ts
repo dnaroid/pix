@@ -981,6 +981,25 @@ describe("model usage status", () => {
 		assert.equal(status?.hourly?.remainingPercent, 67);
 	});
 
+	it("shows the selected Hydrogen and Helium quota without mixing thinking tiers", () => {
+		const now = Date.UTC(2026, 0, 1);
+		const bucket = (remainingFraction: number) => ({ quotaInfo: { remainingFraction, resetTime: new Date(now + 3600000).toISOString() } });
+		for (const [family, prefix] of [["hydrogen", "gemini-4-hydrogen"], ["helium", "gemini-helium"]] as const) {
+			const model = { provider: "antigravity", id: `antigravity-gemini-4-${family}` };
+			for (const [level, tier] of [[undefined, "low"], ["minimal", "low"], ["medium", "medium"], ["high", "high"], ["xhigh", "xhigh"], ["max", "high"]] as const) {
+				const descriptor = modelUsageDescriptor(model, level);
+				if (descriptor?.kind !== "google-antigravity") throw new Error("Missing Antigravity quota");
+				assert.equal(descriptor.quotaModelKey, `${prefix}-${tier}`);
+				const models = { [`${prefix}-${tier}`]: bucket(0.42), [`${prefix}-tiered-${tier}`]: bucket(0.75) };
+				assert.equal(googleAntigravityUsageStatusFromResponse({ models }, descriptor, now)?.hourly?.remainingPercent, 42);
+				if (tier === "high" || tier === "xhigh") {
+					delete models[`${prefix}-${tier}`];
+					assert.equal(googleAntigravityUsageStatusFromResponse({ models }, descriptor, now)?.hourly?.remainingPercent, 75);
+				}
+			}
+		}
+	});
+
 	it("keeps new Antigravity models on their own quota buckets", () => {
 		for (const id of ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-4-hydrogen-sonar"]) {
 			const descriptor = modelUsageDescriptor({ provider: "antigravity", id: `antigravity-${id}` } as SessionModel);

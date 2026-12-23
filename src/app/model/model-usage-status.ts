@@ -342,7 +342,7 @@ export function modelUsageDescriptor(model: { provider: string; id: string; name
 	}
 
 	if (ANTIGRAVITY_QUOTA_PROVIDERS.has(provider)) {
-		const quotaModelKey = resolveAntigravityQuotaModelKey(model);
+		const quotaModelKey = resolveAntigravityQuotaModelKey(model, thinkingLevel);
 		if (!quotaModelKey) return undefined;
 		const quotaModelCandidates = antigravityQuotaModelCandidates(quotaModelKey, thinkingLevel);
 
@@ -1103,7 +1103,7 @@ async function fetchZhipuQuota(apiKey: string, url: string): Promise<ZhipuQuotaR
 // Google Antigravity quota
 // ---------------------------------------------------------------------------
 
-export function resolveAntigravityQuotaModelKey(model: { id: string; name?: string | undefined }): string | undefined {
+export function resolveAntigravityQuotaModelKey(model: { id: string; name?: string | undefined }, thinkingLevel?: string): string | undefined {
 	const source = `${model.id} ${model.name ?? ""}`.toLowerCase();
 	const normalized = source.replace(/[_\s]+/gu, "-");
 
@@ -1115,6 +1115,14 @@ export function resolveAntigravityQuotaModelKey(model: { id: string; name?: stri
 	const flashLite = normalized.match(/gemini-3\.[15]-flash-lite/u);
 	if (flashLite) return flashLite[0];
 	if (normalized.includes("gemini-4-hydrogen-sonar")) return "gemini-4-hydrogen-sonar";
+	// Match the suite's tierRoute: Helium omits the generation number on the wire.
+	const gemini4 = normalized.match(/gemini-4-(hydrogen|helium)\b/u);
+	if (gemini4) {
+		const prefix = gemini4[1] === "helium" ? "gemini-helium" : "gemini-4-hydrogen";
+		const level = thinkingLevel?.toLowerCase();
+		const tier = level === "max" ? "high" : level === "medium" || level === "high" || level === "xhigh" ? level : "low";
+		return `${prefix}-${tier}`;
+	}
 	// Versioned flash generations get their own buckets; keep them ahead of the
 	// legacy gemini-3-flash alias so 3.5-3.8 don't collapse into it.
 	const versionedFlash = normalized.match(/gemini-3\.([5-8])-flash/u) ?? normalized.match(/\bg3\.([5-8])-flash\b/u);
@@ -1131,6 +1139,8 @@ export function resolveAntigravityQuotaModelKey(model: { id: string; name?: stri
 }
 
 function antigravityQuotaModelCandidates(quotaModelKey: string, thinkingLevel?: string): string[] {
+	const tiered = quotaModelKey.match(/^(gemini-4-hydrogen|gemini-helium)-(x?high)$/u);
+	if (tiered) return [quotaModelKey, `${tiered[1]}-tiered-${tiered[2]}`];
 	const candidates = quotaModelKey === "gemini-3.8-flash" ? ["gemini-3.8-flash-tiered", quotaModelKey] : [quotaModelKey];
 	const level = thinkingLevel?.toLowerCase();
 	const tier = level === "high" || level === "xhigh" || level === "max"
@@ -1354,6 +1364,10 @@ const GOOGLE_ACCOUNT_QUOTA_WINDOWS = [
 	{ label: "G3.7 Flash", quotaModelKey: "gemini-3.7-flash" },
 	{ label: "G3.8 Flash", quotaModelKey: "gemini-3.8-flash" },
 	{ label: "G3 Pro", quotaModelKey: "gemini-3.1-pro-low" },
+	...["Low", "Medium", "High", "XHigh"].flatMap((tier) => [
+		{ label: `G4 Hydrogen ${tier}`, quotaModelKey: `gemini-4-hydrogen-${tier.toLowerCase()}` },
+		{ label: `G4 Helium ${tier}`, quotaModelKey: `gemini-helium-${tier.toLowerCase()}` },
+	]),
 ] as const;
 
 async function queryGoogleAntigravityAccountUsage(now: number): Promise<AccountUsageReport["googleAccounts"]> {

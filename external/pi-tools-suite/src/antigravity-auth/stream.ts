@@ -59,32 +59,18 @@ function isCapacityWave(status: number | undefined, body: string): boolean {
 	return [500, 502, 503, 504].includes(status ?? 0) && (lower.includes("unavailable") || lower.includes("try again") || lower.includes("busy"));
 }
 
-function isFailoverCandidate(status: number | undefined, body: string): boolean {
-	if (isLimitFailoverCandidate(status, body)) return true;
-	return isCapacityWave(status, body);
+type Failure = "capacity" | "limit" | "ambiguous" | "other";
+
+function classifyFailure(status: number, body: string): Failure {
+	if (status === 401 || status === 403) return "other";
+	if (isCapacityWave(status, body)) return "capacity";
+	if (/quota[ _-]?(exhausted|exceeded|limit|failure)|rate[ _-]?limit/i.test(body)) return "limit";
+	if (status === 429 || /resource[ _]exhausted/i.test(body)) return "ambiguous";
+	return "other";
 }
 
-function isLimitFailoverCandidate(status: number | undefined, body: string): boolean {
-	if (status === 429) return true;
-	const lower = body.toLowerCase();
-	return lower.includes("quota_exhausted")
-		|| lower.includes("quota exhausted")
-		|| lower.includes("quota exceeded")
-		|| lower.includes("resource_exhausted")
-		|| lower.includes("resource exhausted")
-		|| lower.includes("rate limit")
-		|| lower.includes("rate_limit");
-}
-
-function shouldTryNextEndpoint(status: number | undefined, body: string): boolean {
-	// A quota exhaustion is final for this account, so the next endpoint would
-	// answer the same; a capacity wave may differ per endpoint and is worth a try.
-	if (isLimitFailoverCandidate(status, body) && !isCapacityWave(status, body)) return false;
-	return isCapacityWave(status, body) || [404, 500, 502, 503, 504].includes(status ?? 0);
-}
-
-const CAPACITY_RETRY_DELAYS_MS = [5_000, 10_000, 20_000];
-// Test seam: tests pass [0, 0, 0] to keep the retry path deterministic and fast.
+const CAPACITY_RETRY_DELAYS_MS = [5_000, 10_000, 20_000, 25_000];
+// Tests override the schedule with zero delays.
 const CAPACITY_RETRY_DELAYS_ENV = "PI_TOOLS_SUITE_ANTIGRAVITY_CAPACITY_RETRY_DELAYS_MS";
 
 function capacityRetryDelays(): number[] {
@@ -111,10 +97,10 @@ async function sendAntigravityRequest(
 	requestHeaders: Record<string, string>,
 	model: AntigravityModel,
 	options?: SimpleStreamOptions,
-): Promise<{ response: Response; lastError: string; priorEndpointCapacityWave: boolean }> {
+): Promise<{ response: Response; lastError: string; failure: Failure }> {
 	let response: Response | undefined;
 	let lastError = "";
-	let priorEndpointCapacityWave = false;
+	let failure: Failure = "other";
 	const headerStyle = getModelHeaderStyle(model);
 	const endpoints = headerStyle === "gemini-cli" ? [ENDPOINT_PROD] : STREAM_ENDPOINTS;
 	for (const endpoint of endpoints) {
@@ -150,14 +136,13 @@ async function sendAntigravityRequest(
 		await options?.onResponse?.({ status: response.status, headers: Object.fromEntries(response.headers.entries()) }, model);
 		if (response.ok) break;
 		lastError = await response.text().catch(() => response?.statusText ?? "");
-		if (!shouldTryNextEndpoint(response.status, lastError)) break;
-		// The prod endpoint repeats a capacity wave as a bare 429 RESOURCE_EXHAUSTED
-		// that is indistinguishable from a spent quota; remember that the endpoint
-		// we are leaving already blamed capacity.
-		if (isCapacityWave(response.status, lastError)) priorEndpointCapacityWave = true;
+		const current = classifyFailure(response.status, lastError);
+		// Prod can mask a daily capacity failure with a generic RESOURCE_EXHAUSTED.
+		if (current !== "ambiguous" || failure !== "capacity") failure = current;
+		if (failure !== "capacity" && !(failure === "other" && [404, 500, 502, 503, 504].includes(response.status))) break;
 	}
 	if (!response) throw new Error("Antigravity request failed: no response");
-	return { response, lastError, priorEndpointCapacityWave };
+	return { response, lastError, failure };
 }
 
 function updateUsage(output: AssistantMessage, model: AntigravityModel, metadata: NonNullable<AntigravityChunk["response"]>["usageMetadata"]): void {
@@ -238,33 +223,36 @@ export function streamAntigravity(model: AntigravityModel, context: TranscriptCo
 			let requestApiKey = decodedApiKey.access;
 			let response: Response | undefined;
 			let lastError = "";
-			let allAccountsExhausted = false;
-			let lastFailureWasCapacityWave = false;
 			const retryDelays = capacityRetryDelays();
-			let capacityWaveRetries = 0;
+			let retries = 0;
+			let sawCapacity = false;
+			let sawAmbiguous = false;
 			while (true) {
 				const result = await sendAntigravityRequest(payload, requestApiKey, requestHeaders, model, options);
 				response = result.response;
 				lastError = result.lastError;
-				if (response.ok) break;
-				if (options?.signal?.aborted) break;
-				const quotaExhausted = isLimitFailoverCandidate(response.status, lastError) && !result.priorEndpointCapacityWave;
-				const capacityWave = isCapacityWave(response.status, lastError) || result.priorEndpointCapacityWave;
-				lastFailureWasCapacityWave = capacityWave && !quotaExhausted;
-				// A capacity wave is Google-side and shared by all accounts: retry the
-				// same account with backoff instead of burning the account rotation.
-				if (lastFailureWasCapacityWave && capacityWaveRetries < retryDelays.length) {
-					const delay = retryDelays[capacityWaveRetries];
-					capacityWaveRetries += 1;
-					suiteDiagnostics.report("warn", "auth", "antigravity-capacity-retry", undefined, { attempt: capacityWaveRetries, delayMs: delay, model: model.id, status: response.status });
+				if (response.ok || options?.signal?.aborted || result.failure === "other") break;
+				if (result.failure !== "ambiguous") sawCapacity = result.failure === "capacity";
+				sawAmbiguous ||= result.failure === "ambiguous";
+				// A later bare 429 doesn't invalidate a previous capacity signal.
+				// Without that signal allow only one speculative retry across accounts.
+				const probeAmbiguous = result.failure === "ambiguous" && retries === 0;
+				if (retries < retryDelays.length && (sawCapacity || probeAmbiguous)) {
+					const delay = retryDelays[retries++];
+					suiteDiagnostics.report("warn", "auth", "antigravity-capacity-retry", undefined, { attempt: retries, delayMs: delay, model: model.id, status: response.status });
 					await sleepOrAbort(delay, options?.signal);
 					continue;
 				}
-				if (!isFailoverCandidate(response.status, lastError) || options?.signal?.aborted) break;
+				const route = `model=${model.id} route=${payload.model} status=${response.status}`;
+				if (sawCapacity) {
+					throw new Error(`ANTIGRAVITY_ROUTE_BUSY ${route}: Google reports no free capacity for this route. Retry later or choose another thinking level.`);
+				}
 				const nextCredential = await refreshNextFailoverCredential(attemptedAccountIndices);
 				if (!nextCredential) {
-					allAccountsExhausted = true;
-					break;
+					if (sawAmbiguous) {
+						throw new Error(`ANTIGRAVITY_ROUTE_UNAVAILABLE ${route}: Google returned RESOURCE_EXHAUSTED. This may be temporary overload or a usage limit. Retry later or check /usage.`);
+					}
+					throw new Error(`${ALL_ACCOUNTS_EXHAUSTED_MARKER} ${route}: Google reported a quota or rate limit on all configured accounts: ${lastError}`);
 				}
 				const decodedNext = decodeApiKey(nextCredential.apiKey);
 				requestApiKey = decodedNext.access;
@@ -278,17 +266,7 @@ export function streamAntigravity(model: AntigravityModel, context: TranscriptCo
 					status: response.status,
 				});
 			}
-			if (!response?.ok) {
-				const status = response?.status ?? "no response";
-				if (allAccountsExhausted) {
-					// Keep the marker: async-subagents switch to a fallback model on it.
-					const cause = lastFailureWasCapacityWave
-						? `Google reports no free capacity for this route right now (shared by all accounts; account quota is not consumed): ${lastError}`
-						: `all configured Antigravity accounts are exhausted for this model: ${lastError}`;
-					throw new Error(`${ALL_ACCOUNTS_EXHAUSTED_MARKER} model=${model.id} status=${status}: ${cause}`);
-				}
-				throw new Error(`Antigravity request failed (${status}): ${lastError}`);
-			}
+			if (!response.ok) throw new Error(`Antigravity request failed (${response.status}): ${lastError}`);
 			if (!response.body) throw new Error("Antigravity response did not include a stream body");
 
 			for await (const chunk of readSse(response.body, options?.signal)) {

@@ -168,6 +168,27 @@ describe.serial("Antigravity account rotation", () => {
 		expect(request.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "high", includeThoughts: true });
 	});
 
+	test.serial("identifies Pix only for the stock Pi opening line, preserving subsequent instructions", async () => {
+		const { buildPayload } = await import("../src/antigravity-auth/payload.js");
+		const stock = "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.";
+		const pix = "You are a coding assistant in Pix, powered by the pi coding agent harness. Help users inspect files, run commands, and modify code.";
+		const sent = (systemPrompt: string) => {
+			const context = normalizeContext({ systemPrompt, messages: [{ role: "user", content: "hi", timestamp: 1 }] });
+			const payload = buildPayload(antigravityModelStub("antigravity-gemini-4-hydrogen"), context);
+			return (payload.request as { systemInstruction: { parts: Array<{ text: string }> } }).systemInstruction.parts[0]?.text;
+		};
+		const profile = process.env.PIX_CONFIG_PROFILE;
+		try {
+			process.env.PIX_CONFIG_PROFILE = "desktop";
+			expect(sent(stock)).toBe(pix);
+			expect(sent(`${stock}\n\nRules\n${stock}`)).toBe(`${pix}\n\nRules\n${stock}`);
+			expect(sent(`${stock} Custom`)).toBe(`${stock} Custom`);
+		} finally {
+			if (profile === undefined) delete process.env.PIX_CONFIG_PROFILE;
+			else process.env.PIX_CONFIG_PROFILE = profile;
+		}
+	});
+
 	test.serial("replays the current system prompt and tools from the Pi transcript", async () => {
 		const { buildPayload } = await import("../src/antigravity-auth/payload.js");
 		const tool = (name: string) => ({
@@ -582,7 +603,7 @@ describe.serial("Antigravity account rotation", () => {
 		expect(JSON.parse(fs.readFileSync(path.join(agentDir, "auth.json"), "utf-8")).antigravity.activeIndex).toBe(0);
 	});
 
-	test.serial("still rotates without retrying when both endpoints report a spent quota", async () => {
+	test.serial("retries a bare 429 once then rotates without claiming quota exhaustion", async () => {
 		const agentDir = tempDir();
 		process.env.PI_TOOLS_SUITE_ANTIGRAVITY_CAPACITY_RETRY_DELAYS_MS = "0,0,0";
 		writeJson(path.join(agentDir, "auth.json"), { antigravity: antigravityCredential() });
@@ -606,16 +627,34 @@ describe.serial("Antigravity account rotation", () => {
 		const result = await runSimpleStream(provider, model);
 
 		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toContain("ANTIGRAVITY_ALL_ACCOUNTS_EXHAUSTED");
-		expect(result.errorMessage).toContain("all configured Antigravity accounts are exhausted");
-		expect(result.errorMessage).not.toContain("no free capacity");
-		// A 429 is not retried on the same account and does not fall through to the
-		// second endpoint: one request per account.
-		expect(streamAuthorizations).toEqual(["Bearer access-0", "Bearer access-1"]);
+		expect(result.errorMessage).not.toContain("ANTIGRAVITY_ALL_ACCOUNTS_EXHAUSTED");
+		expect(result.errorMessage).toContain("ANTIGRAVITY_ROUTE_UNAVAILABLE");
+		expect(result.errorMessage).toContain("check /usage");
+		expect(streamAuthorizations).toEqual(["Bearer access-0", "Bearer access-0", "Bearer access-1"]);
 		expect(tokenRefreshes).toEqual(["refresh-1"]);
 	});
 
-	test.serial("reports a capacity wave as overloaded route, not as exhausted quota, after retries and rotation", async () => {
+	test.serial("preserves capacity across bare 429s, but never masks a terminal 403", async () => {
+		const agentDir = tempDir();
+		process.env.PI_TOOLS_SUITE_ANTIGRAVITY_CAPACITY_RETRY_DELAYS_MS = "0,0";
+		writeJson(path.join(agentDir, "auth.json"), { antigravity: antigravityCredential() });
+		const { provider, model } = await loadProvider(agentDir);
+		for (const terminal of [429, 403]) {
+			let calls = 0;
+			(globalThis as any).fetch = async () => {
+				calls++;
+				if (calls === 1) return new Response("MODEL_CAPACITY_EXHAUSTED", { status: 429 });
+				if (calls === 2) return new Response("RESOURCE_EXHAUSTED", { status: 429 });
+				return new Response(terminal === 403 ? "VALIDATION_REQUIRED" : "RESOURCE_EXHAUSTED", { status: terminal });
+			};
+			const result = await runSimpleStream(provider, model);
+			expect(result.errorMessage).toContain(terminal === 403 ? "VALIDATION_REQUIRED" : "ANTIGRAVITY_ROUTE_BUSY");
+			expect(result.errorMessage).not.toContain("ALL_ACCOUNTS_EXHAUSTED");
+			expect(calls).toBe(terminal === 403 ? 3 : 4);
+		}
+	});
+
+	test.serial("reports a capacity wave without rotating accounts after backoff", async () => {
 		const agentDir = tempDir();
 		process.env.PI_TOOLS_SUITE_ANTIGRAVITY_CAPACITY_RETRY_DELAYS_MS = "0,0,0";
 		writeJson(path.join(agentDir, "auth.json"), { antigravity: antigravityCredential() });
@@ -639,19 +678,12 @@ describe.serial("Antigravity account rotation", () => {
 		const result = await runSimpleStream(provider, model);
 
 		expect(result.stopReason).toBe("error");
-		// The marker stays: async-subagents switch to a fallback model when they see it.
-		expect(result.errorMessage).toContain("ANTIGRAVITY_ALL_ACCOUNTS_EXHAUSTED");
+		expect(result.errorMessage).toContain("ANTIGRAVITY_ROUTE_BUSY");
 		expect(result.errorMessage).toContain("no free capacity for this route");
-		expect(result.errorMessage).not.toContain("accounts are exhausted");
-		// Each attempt tries both endpoints (daily, prod) because a capacity wave may
-		// differ per endpoint. account 0: 1 attempt + 3 retries = 8 requests; account 1
-		// after rotation: 1 attempt = 2 requests, the retry budget is already spent.
-		expect(streamAuthorizations).toEqual([
-			...Array<string>(8).fill("Bearer access-0"),
-			...Array<string>(2).fill("Bearer access-1"),
-		]);
-		expect(tokenRefreshes).toEqual(["refresh-1"]);
-		expect(pi.messages.filter((message) => message.details?.kind === "switch")).toHaveLength(1);
+		expect(result.errorMessage).not.toContain("ALL_ACCOUNTS_EXHAUSTED");
+		expect(streamAuthorizations).toEqual(Array<string>(8).fill("Bearer access-0"));
+		expect(tokenRefreshes).toEqual([]);
+		expect(pi.messages.filter((message) => message.details?.kind === "switch")).toHaveLength(0);
 	});
 
 	test.serial("stops retrying a capacity wave when the request is aborted", async () => {
