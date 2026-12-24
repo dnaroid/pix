@@ -141,7 +141,24 @@ export function createModelConfigActions(
     }
   }
 
+  /** Keep the picker's per-model memory in step with direct status-bar changes. */
+  async function rememberAppliedThinking(configId: string, configOptions: readonly SessionConfigOption[]): Promise<void> {
+    if (configId !== "thought_level") return;
+    const { currentModel, currentThinking } = modelThinkingConfigState(configOptions);
+    if (!currentModel || currentModel.ref === AUTO_MODEL_REF) return;
+    await options.preferences.rememberThinkingPreference(currentModel.ref, currentThinking);
+  }
+
   async function setConfig(configOption: SessionConfigOption, value: string | boolean): Promise<void> {
+    if (options.draftSessionTabActive()) {
+      try {
+        draftConfig.applyConfigValue(configOption.id, String(value));
+        await rememberAppliedThinking(configOption.id, draftConfig.configOptions);
+      } catch (error) {
+        options.reportError(error);
+      }
+      return;
+    }
     const requestClient = options.client();
     const sessionId = options.activeSessionId();
     if (
@@ -159,6 +176,7 @@ export function createModelConfigActions(
         || !options.runtime.configChangeIsCurrent(sessionId, generation)
       ) return;
       options.runtime.setConfigOptions(sessionId, nextOptions);
+      await rememberAppliedThinking(configOption.id, nextOptions);
     } catch (error) {
       if (requestClient === options.client() && sessionId === options.activeSessionId()) options.reportError(error);
     } finally {

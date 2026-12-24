@@ -64,7 +64,7 @@
   let open = $state(false);
   let query = $state("");
   let selectedIndex = $state(0);
-  let popupPosition = $state({ left: 8, top: 32, width: 200, maxHeight: 240 });
+  let popupPosition = $state<{ left: number; top?: number; bottom?: number; width: number; maxHeight: number }>({ left: 8, top: 32, width: 200, maxHeight: 240 });
   const resolvedSize = $derived<PixSelectSize>(size ?? (compact ? "sm" : "md"));
   const currentOption = $derived(options.find((option) => option.value === value));
   const triggerLabel = $derived(currentOption?.label ?? placeholder ?? value);
@@ -90,7 +90,8 @@
     const width = Math.max(0, Math.min(Math.max(rect.width, popupMinWidth), window.innerWidth - 16));
     popupPosition = {
       left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
-      top: useAbove ? rect.top - maxHeight - 4 : rect.bottom + 4,
+      // Anchor the near edge, so a list shorter than maxHeight still touches its trigger.
+      ...(useAbove ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),
       width,
       maxHeight,
     };
@@ -234,7 +235,8 @@
       open
       class="fixed z-[70] m-0 max-w-none overflow-hidden rounded-md border border-border bg-popover p-0 text-popover-foreground shadow-md"
       style:left={`${popupPosition.left}px`}
-      style:top={`${popupPosition.top}px`}
+      style:top={popupPosition.top === undefined ? "auto" : `${popupPosition.top}px`}
+      style:bottom={popupPosition.bottom === undefined ? "auto" : `${popupPosition.bottom}px`}
       style:width={`${popupPosition.width}px`}
       style:max-height={`${popupPosition.maxHeight}px`}
       aria-label={ariaLabel}

@@ -45,7 +45,7 @@ Remember the user's last applied thinking level independently for each model in 
 
 ## Commit semantics
 
-- Durable `thinkingByModel` state changes only after the combined selection is successfully applied.
+- Durable `thinkingByModel` state changes only after the combined selection, or a level chosen in the Desktop status-bar thinking dropdown, is successfully applied.
 - TUI persists after a successful draft selection or successful runtime model/thinking command.
 - Desktop persists after a successful draft selection or after the runtime config options report the effective applied thinking level.
 - Escape/cancel does not persist merely highlighted or staged model/thinking changes.

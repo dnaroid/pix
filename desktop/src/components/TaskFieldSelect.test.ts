@@ -68,6 +68,7 @@ describe("Pix task dropdowns", () => {
       "querySelector<HTMLButtonElement>",
     ]) expect(selectorSource).toContain(control);
     expect(selectorSource).toContain("maxHeight");
+    expect(selectorSource).toContain("useAbove ? { bottom: window.innerHeight - rect.top + 4 }");
     expect(selectorSource).toContain('class="fixed z-[70]');
   });
 });

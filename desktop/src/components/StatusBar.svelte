@@ -127,6 +127,10 @@
   } = $props();
 
   const modelThinking = $derived(modelThinkingConfigState(configOptions));
+  // Auto has no thinking level of its own until the router chooses a tier.
+  const thinkingOption = $derived(modelThinking.currentModel && modelThinking.currentModel.ref !== AUTO_MODEL_REF
+    ? configOptions.find((option) => option.id === "thought_level" && option.type === "select")
+    : undefined);
 
   function configValues(option: SessionConfigOption): ConfigValue[] {
     if (option.type !== "select") return [];
@@ -165,12 +169,24 @@
         {/if}
         <span class="max-w-[220px] truncate font-medium text-foreground">{modelThinking.currentModel.name}</span>
         <FrontierModelBadge modelRef={modelThinking.currentModel.ref} />
-        {#if modelThinking.currentModel.ref !== AUTO_MODEL_REF}
-          <span class="text-muted-foreground/50">·</span>
-          <span class="text-muted-foreground">{modelThinking.currentThinking}</span>
-        {/if}
         <ChevronDown class="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
+      {#if thinkingOption}
+        <div class="shrink-0" data-thinking-switcher>
+          <TaskFieldSelect
+            value={modelThinking.currentThinking}
+            options={modelThinking.currentThinkingLevels.map((level) => ({ value: level, label: level }))}
+            ariaLabel="Thinking level"
+            size="xs"
+            variant="ghost"
+            triggerClass="text-muted-foreground!"
+            popupMinWidth={120}
+            nativeTooltips={false}
+            disabled={!canConfigure || changingConfig !== null || modelThinking.currentThinkingLevels.length < 2}
+            onChange={(level) => onSetConfig(thinkingOption, level)}
+          />
+        </div>
+      {/if}
     {:else if showSkeletons}
       <div
         class="flex h-6 min-w-0 items-center gap-1.5 px-1"
@@ -204,7 +220,7 @@
     {/key}
     {#each configOptions as option (option.id)}
       {#if option.id === "model" || option.id === "thought_level"}
-        <!-- Model + thinking are presented as one staged control above. -->
+        <!-- Model and thinking have dedicated controls above. -->
       {:else if option.type === "select"}
         <div class="flex min-w-0 items-center gap-1.5">
           <span class="text-muted-foreground/70 max-[760px]:hidden" aria-hidden="true">{option.name}</span>
