@@ -8,6 +8,8 @@ use tauri::Manager;
 pub(crate) struct CleanupReport {
     processed: usize,
     skipped: usize,
+    /// Logical bytes removed from successfully cleaned projects.
+    removed_bytes: u64,
     failures: Vec<CleanupFailure>,
 }
 
@@ -42,24 +44,26 @@ fn clean_known_projects(workspaces: &[String], home: &Path) -> CleanupReport {
             }
             let root = match fs::canonicalize(path) {
                 Ok(root) => root,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                 Err(error) => return Err(error.to_string()),
             };
             if root == home || !seen.insert(root.clone()) {
-                return Ok(false);
+                return Ok(None);
             }
             if !root.is_dir() {
                 return Err("Workspace is not a directory".to_owned());
             }
             if super::initialized_project_pi(&root)?.is_none() {
-                return Ok(false);
+                return Ok(None);
             }
-            super::clean_project_pi_from(&root)?;
-            Ok(true)
+            super::clean_project_pi_from(&root).map(Some)
         })();
         match result {
-            Ok(true) => report.processed += 1,
-            Ok(false) => report.skipped += 1,
+            Ok(Some(bytes)) => {
+                report.processed += 1;
+                report.removed_bytes = report.removed_bytes.saturating_add(bytes);
+            }
+            Ok(None) => report.skipped += 1,
             Err(error) => report.failures.push(CleanupFailure {
                 workspace: workspace.clone(),
                 error,
@@ -122,6 +126,7 @@ mod tests {
 
         assert_eq!(report.processed, 2);
         assert_eq!(report.skipped, 4);
+        assert_eq!(report.removed_bytes, 2 * "junk".len() as u64);
         assert_eq!(report.failures.len(), 1);
         assert_eq!(report.failures[0].workspace, invalid.to_str().unwrap());
         for root in [current, other] {

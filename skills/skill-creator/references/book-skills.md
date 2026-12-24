@@ -21,7 +21,7 @@ Settle these before reading anything. Ask only about what the conversation doesn
   book for a design critic) belongs in that skill as another group of digests. A book on a
   different domain (game AI vs. game design) gets its own skill.
 - **Job of the skill:** advise/critique, implement, or both. This sets the digest format (below).
-- **Language and location.** Draft in the project's `.pi/skills/<name>/`, then publish to the Registry as described in SKILL.md (add `--global` for other projects).
+- **Language and location.** Draft in the project's `.pi/skills/<name>/`, then publish to the Registry as described in SKILL.md (add `--global` to offer it to other projects; never place it in `~/.agents/skills/`).
 - **Duplicates.** A translated edition of a book you already distilled adds nothing. Check the
   title page before spending tokens on it.
 - **Overlap with neighbouring skills.** Note which installed skills cover adjacent areas so

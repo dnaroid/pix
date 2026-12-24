@@ -338,7 +338,7 @@ test("session/new advertises supported built-ins and pi runtime slash commands",
 				{ name: "settings", description: "Must not replace a Pix renderer command", source: "extension", sourceInfo: {} },
 				{ name: "followup", description: "Must not replace a built-in alias", source: "extension", sourceInfo: {} },
 				{ name: "thought", description: "Must not replace a built-in alias", source: "extension", sourceInfo: {} },
-				{ name: "/skill:pix", description: "Use Pix project guidance", source: "skill", sourceInfo: {} },
+				{ name: "/skill:pix", description: "Use Pix project guidance", source: "skill", sourceInfo: { scope: "user", path: "/skills/pix/SKILL.md" } },
 				{ name: "review", source: "prompt", sourceInfo: {} },
 			);
 			return fake;
@@ -375,7 +375,10 @@ test("session/new advertises supported built-ins and pi runtime slash commands",
 	assert.equal(commands.find((command) => command.name === "name")?._meta?.["pix.inputHint"], "[conversation name]");
 	assert.equal(commands.find((command) => command.name === "compact")?._meta?.["pix.commandSource"], "builtin");
 	assert.equal(commands.find((command) => command.name === "skill:pix")?.description, "Use Pix project guidance");
+	assert.equal(commands.find((command) => command.name === "skill:pix")?._meta?.["pix.skillScope"], "user");
+	assert.equal(commands.find((command) => command.name === "skill:pix")?._meta?.["pix.skillPath"], "/skills/pix/SKILL.md");
 	assert.equal(commands.find((command) => command.name === "review")?.description, "Prompt template");
+	assert.equal(commands.find((command) => command.name === "review")?._meta?.["pix.skillScope"], undefined);
 });
 
 test("command discovery drops updates after the session is closed", async () => {

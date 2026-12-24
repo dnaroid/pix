@@ -146,7 +146,15 @@ skill, a new skill is not finished until it is published and linked:
 
 - **Scope.** The default is Project: stored under `projects/<key>/skills/<name>` for this
   project. Add `--global` (`skills/<name>`) only when the user wants the skill available to
-  other projects; they still install it from the Registry in Pix Desktop.
+  other projects. Global means listed in the shared library, not loaded everywhere: each
+  project still installs it from the Registry in Pix Desktop.
+- **Never put a skill, copy or link in `~/.agents/skills/` or `~/.pi/agent/skills/`** unless
+  the user explicitly wants it loaded in every project. Everything there adds its description
+  to every session's prompt, and the user cannot turn it off per project. "Make it global" or
+  "for all my projects" is ambiguous: use `--global` and say that it is installed per project.
+  This also applies to install scripts you write: require a target directory instead of
+  defaulting to a global one. If `publish_skill.mjs` warns about an always-loaded copy, tell
+  the user and remove it only with their approval.
 - **Don't build the link by hand** with `cp`, `mv` or `ln -s`. The Registry records links in
   `.pi/registry.jsonc` and treats unrecorded ones as foreign.
 - **Editing a linked skill.** Edit files in place through `.pi/skills/<name>/`; this changes

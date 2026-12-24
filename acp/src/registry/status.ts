@@ -3,7 +3,7 @@ import { runGit } from "./git.js";
 import { openRegistryLibrary } from "./library/open.js";
 import { RegistryExecutor } from "./context.js";
 import { ProjectContext, hasTrackableFiles, pathExists, projectArtifactDisplayName, projectArtifactLocalPath, projectArtifactRegistryPath, projectCwd, resourceKey } from "./paths.js";
-import { PROJECT_DIR, ProjectArtifact, ProjectArtifactStatus, ProjectScope, ProjectStatusBundle, RegistryRuntime, RegistryStatus, RegistryStatusKind, RegistryUiAction, RegistryUiItem, RegistryUiSnapshot } from "./model.js";
+import { PROJECT_DIR, SKILL_FILE, type ResourceEntry, ProjectArtifact, ProjectArtifactStatus, ProjectScope, ProjectStatusBundle, RegistryRuntime, RegistryStatus, RegistryStatusKind, RegistryUiAction, RegistryUiItem, RegistryUiSnapshot } from "./model.js";
 import { hashResource, scanRegistry } from "./resource-files.js";
 import { scanProjectResources } from "./linked-resources.js";
 import { readProvenance } from "./provenance.js";
@@ -287,6 +287,14 @@ function statusLabel(kind: RegistryStatusKind): string {
 	}
 }
 
+/** `path` is the copy the project uses; `originalPath` prefers the library publication. */
+function definitionPaths({ local, remote }: RegistryStatus): Pick<RegistryUiItem, "path" | "originalPath"> {
+	const file = (entry: ResourceEntry) => entry.type === "skill" ? join(entry.path, SKILL_FILE) : entry.path;
+	const used = local ?? remote;
+	const original = remote ?? local;
+	return used && original ? { path: file(used), originalPath: file(original) } : {};
+}
+
 export function registryUiItems(
 	statuses: RegistryStatus[],
 	projectStatus?: ProjectStatusBundle,
@@ -307,6 +315,7 @@ export function registryUiItems(
 			remote: Boolean(status.remote),
 			...(status.remote ? { publicationScope: status.remote.publicationScope ?? "global" } : {}),
 			tags: (status.local ?? status.remote)?.tags ?? [],
+			...definitionPaths(status),
 			actions: reusableUiActions(status, remoteConfigured),
 		})),
 		...(projectStatus?.statuses ?? []).map((status): RegistryUiItem => ({

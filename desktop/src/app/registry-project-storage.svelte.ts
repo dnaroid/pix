@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createDiagnosticLogger, createFailureStreakReporter } from "../lib/diagnostic-logging";
 import { confirmDesktopDeletion } from "../lib/confirm-deletion";
-import { buildRecentProjects, isAbsoluteProjectPath } from "../lib/recent-projects";
+import { formatBytes } from "../lib/format-bytes";
+import { buildRecentProjects, isAbsoluteProjectPath, projectName, projectParentPath } from "../lib/recent-projects";
 import { toasts } from "./toasts.svelte";
 
 type ProjectPiStorageSnapshot = {
@@ -13,6 +14,7 @@ type ProjectPiStorageSnapshot = {
 type KnownProjectCleanupReport = {
   processed: number;
   skipped: number;
+  removedBytes: number;
   failures: { workspace: string; error: string }[];
 };
 
@@ -151,7 +153,7 @@ export function createRegistryProjectStorage(options: RegistryProjectStorageOpti
     const workspaces = targets();
 
     const confirmed = await confirmDesktopDeletion(
-      `Remove generated .pi data from the initialized Pix projects listed below? Scratch output in artifacts/ and subagents/ and non-canonical entries can be removed. Canonical project state and owned-launch records are preserved. Missing and uninitialized projects are skipped.\n\n${workspaces.join("\n")}`,
+      `Remove generated .pi data from the initialized Pix projects listed below? Scratch output in artifacts/ and subagents/ and non-canonical entries can be removed. Canonical project state and owned-launch records are preserved. Missing and uninitialized projects are skipped.\n\n${projectLabels(workspaces).join(", ")}`,
       { title: "Clean .pi in known projects?", okLabel: "Clean projects" },
     );
     if (!confirmed || requestLifecycle !== lifecycleGeneration || workspace !== options.workspace()
@@ -160,13 +162,14 @@ export function createRegistryProjectStorage(options: RegistryProjectStorageOpti
     batchCleaning = true;
     options.setErrorMessage(null);
     try {
-      const { processed, skipped, failures } = await invoke<KnownProjectCleanupReport>("clean_known_projects_pi", { workspaces });
-      const message = `.pi cleanup: ${processed} processed, ${skipped} skipped, ${failures.length} failed.`;
+      const { processed, skipped, removedBytes, failures } = await invoke<KnownProjectCleanupReport>("clean_known_projects_pi", { workspaces });
+      const message = `.pi cleanup: ${formatBytes(removedBytes)} removed, ${processed} processed, ${skipped} skipped, ${failures.length} failed.`;
       if (failures.length) {
         for (const { workspace, error } of failures) {
           diagnostics.warn("registry:known-project-cleanup", `${workspace}: ${error}`);
         }
-        toasts.warning({ message, source: "Registry", detail: failures.map(({ workspace, error }) => `${workspace}: ${error}`).join("; ") });
+        const labels = projectLabels(failures.map(({ workspace }) => workspace));
+        toasts.warning({ message, source: "Registry", detail: failures.map(({ error }, index) => `${labels[index]}: ${error}`).join("; ") });
       } else {
         toasts[processed ? "success" : "info"]({ message, source: "Registry" });
       }
@@ -221,6 +224,14 @@ export function createRegistryProjectStorage(options: RegistryProjectStorageOpti
     autoCleanProject,
     reset,
   };
+}
+
+/** Project names only; same-named projects also show their parent folder. */
+function projectLabels(workspaces: readonly string[]): string[] {
+  const names = workspaces.map(projectName);
+  return names.map((name, index) => names.indexOf(name) === names.lastIndexOf(name)
+    ? name
+    : `${name} (${projectParentPath(workspaces[index]!)})`);
 }
 
 async function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { iconButtonClass } from "../lib/icon-button";
   import { onDestroy, tick } from "svelte";
+  import History from "@lucide/svelte/icons/history";
   import EllipsisVertical from "@lucide/svelte/icons/ellipsis-vertical";
   import CloudOff from "@lucide/svelte/icons/cloud-off";
   import Globe from "@lucide/svelte/icons/globe";
@@ -14,13 +15,15 @@
   import Download from "@lucide/svelte/icons/download";
   import Upload from "@lucide/svelte/icons/upload";
   import GitMerge from "@lucide/svelte/icons/git-merge";
+  import FileText from "@lucide/svelte/icons/file-text";
+  import FolderOpen from "@lucide/svelte/icons/folder-open";
   import CheckCheck from "@lucide/svelte/icons/check-check";
   import { registryDiffAvailable, registryFriendlyActionLabel, registryScopeToggleDestination,
-    type RegistryItem, type RegistryItemAction } from "../lib/registry";
+    type RegistryFileAction, type RegistryItem, type RegistryItemAction } from "../lib/registry";
   import { registryCardActions, registryMenuPosition } from "../lib/registry-card-actions";
   import { isTypeaheadKey, menuFocusIndex, menuTypeaheadFocusIndex } from "../lib/keyboard-navigation";
 
-  let { item, remoteDisabled, actionId, projectKey, diffBusy, onAction, onDiff }: {
+  let { item, remoteDisabled, actionId, projectKey, diffBusy, onAction, onDiff, onFile, onHistory }: {
     item: RegistryItem;
     remoteDisabled: boolean;
     actionId: string | null;
@@ -28,8 +31,17 @@
     diffBusy: boolean;
     onAction: (action: RegistryItemAction) => void;
     onDiff: () => void;
+    onFile: (path: string, action: RegistryFileAction) => void;
+    onHistory?: () => void;
   } = $props();
+  type MenuCommand = RegistryItemAction | RegistryFileAction | "history";
   const actions = $derived(registryCardActions(item));
+  const menuCommands = $derived<MenuCommand[]>([
+    ...(item.path ? ["view" as const] : []),
+    ...(item.originalPath ? ["reveal" as const] : []),
+    ...(onHistory ? ["history" as const] : []),
+    ...actions.secondary,
+  ]);
   const actionIcons = {
     install: PackagePlus,
     update: Download,
@@ -42,10 +54,13 @@
     remove: Trash2,
     merge: GitMerge,
     "mark-merged": CheckCheck,
-  } satisfies Record<RegistryItemAction, typeof Upload>;
+    history: History,
+    view: FileText,
+    reveal: FolderOpen,
+  } satisfies Record<MenuCommand, typeof Upload>;
   const busy = $derived(remoteDisabled || actionId !== null);
-  const menuIdentity = $derived(JSON.stringify([item.id, item.name, item.publicationScope,
-    actions.secondary, actions.secondary.map((action) => registryFriendlyActionLabel(item, action)), busy, projectKey]));
+  const menuIdentity = $derived(JSON.stringify([item.id, item.name, item.publicationScope, item.path, item.originalPath,
+    menuCommands, menuCommands.map(commandLabel), busy, projectKey]));
   const setupHint = 'Project visibility needs a project key first — set one with "Set project key" in the Project sync section.';
   let open = $state(false);
   let trigger = $state<HTMLButtonElement | null>(null);
@@ -56,10 +71,26 @@
   let generation = 0;
   onDestroy(() => { generation += 1; });
 
-  function blocked(action: RegistryItemAction): boolean {
+  function commandLabel(command: MenuCommand): string {
+    if (command === "view") return `View ${item.path?.split(/[\\/]/).pop()}`;
+    if (command === "reveal") return "Show original in Finder";
+    return command === "history" ? "History" : registryFriendlyActionLabel(item, command);
+  }
+  function runCommand(command: MenuCommand): void {
+    close(true);
+    if (command === "view") { if (item.path) onFile(item.path, command); }
+    else if (command === "reveal") { if (item.originalPath) onFile(item.originalPath, command); }
+    else if (command === "history") onHistory?.();
+    else onAction(command);
+  }
+  function blocked(action: MenuCommand): boolean {
     return action === "toggle-scope" && registryScopeToggleDestination(item) === "project" && !projectKey;
   }
-  function tone(action: RegistryItemAction): string {
+  /** Reading a local file is safe while Registry is busy or offline. */
+  function unavailable(command: MenuCommand): boolean {
+    return command !== "view" && command !== "reveal" && (busy || blocked(command));
+  }
+  function tone(action: MenuCommand): string {
     if (action === "remove" || (action === "make-local" && item.statusLabel !== "LINK: OK")) return "text-tool-error hover:bg-tool-error/10";
     if (action === "uninstall" || (item.status === "untracked-local" && (action === "push" || action === "pull")))
       return "text-tool-warning hover:bg-tool-warning/10";
@@ -76,7 +107,7 @@
     return [...(menu?.querySelectorAll<HTMLButtonElement>("[role='menuitem']") ?? [])];
   }
   function navigationItems() {
-    return actions.secondary.map((action) => ({ label: registryFriendlyActionLabel(item, action), disabled: busy || blocked(action) }));
+    return menuCommands.map((action) => ({ label: commandLabel(action), disabled: unavailable(action) }));
   }
   async function show(last = false): Promise<void> {
     const request = ++generation;
@@ -168,12 +199,12 @@
       {:else}<Upload class="h-3.5 w-3.5" aria-hidden="true" />{/if}
     </button>
   {/if}
-  {#if actions.secondary.length}
+  {#if menuCommands.length}
     <button bind:this={trigger} class={iconButtonClass("sm", "popover")}
       type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`More actions: ${item.name}`} title={`More actions: ${item.name}`}
       onclick={() => open ? close(true) : void show()}
       onkeydown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); void show(event.key === "ArrowUp"); } }}>
-      {#if actions.secondary.some((action) => actionId === `${item.id}:${action}`)}
+      {#if menuCommands.some((action) => actionId === `${item.id}:${action}`)}
         <RefreshCw class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
       {:else}<EllipsisVertical class="h-3.5 w-3.5" aria-hidden="true" />{/if}
     </button>
@@ -184,14 +215,14 @@
     class="fixed z-50 w-60 overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
     style:max-width="calc(100vw - 1rem)" style:max-height="calc(100vh - 1rem)" style:left={`${position?.left ?? 0}px`} style:top={`${position?.top ?? 0}px`}
     style:visibility={position ? "visible" : "hidden"}>
-    {#each actions.secondary as action}
+    {#each menuCommands as action (action)}
       {@const Icon = action === "toggle-scope" && registryScopeToggleDestination(item) === "global" ? Globe : actionIcons[action]}
-      <button role="menuitem" tabindex="-1" type="button" disabled={busy || blocked(action)}
+      <button role="menuitem" tabindex="-1" type="button" disabled={unavailable(action)}
         class={["flex min-h-7 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40", tone(action)]}
-        title={blocked(action) ? setupHint : registryFriendlyActionLabel(item, action)}
-        onclick={() => { close(true); onAction(action); }}>
+        title={blocked(action) ? setupHint : commandLabel(action)}
+        onclick={() => runCommand(action)}>
         <Icon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        {registryFriendlyActionLabel(item, action)}
+        {commandLabel(action)}
         {#if blocked(action)}<span class="sr-only"> — {setupHint}</span>{/if}
       </button>
     {/each}

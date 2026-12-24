@@ -300,7 +300,8 @@ describe("manual bulk project resource sync", () => {
     await vi.advanceTimersByTimeAsync(900);
     expect(f.store.backgroundSyncState.phase).toBe("syncing");
     expect(f.store.actionId).toBeNull();
-    expect(f.store.activity).toContain("background");
+    // Automatic sync must not insert a banner that shifts the panel.
+    expect(f.store.activity).toBeNull();
     const pending = f.store.runAction({ action: "push-project-resources" }, "push-project-resources");
     expect(f.store.actionId).toBe("push-project-resources");
     expect(f.store.activity).toContain("queued");

@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     type RegistryActionRequest,
-    type RegistryDiffIntent,
+    type RegistryDiffIntent, type RegistryFileAction,
     type RegistryDiffState,
     type RegistryDiffTarget,
     type RegistryItem,
@@ -40,6 +40,7 @@
     onAction,
     onOpenProjectArtifact,
     onDiff,
+    onFile,
     onCloseDiff,
     onConfirmReview,
   }: {
@@ -65,6 +66,7 @@
     onAction: (request: RegistryActionRequest, actionId: string) => void;
     onOpenProjectArtifact: (artifact: RegistryProjectArtifact) => void;
     onDiff: (item: RegistryItem, intent?: RegistryDiffIntent) => void;
+    onFile: (path: string, action: RegistryFileAction) => void;
     onCloseDiff: () => void;
     onConfirmReview: (writeConflictMarkers?: boolean) => void;
   } = $props();
@@ -117,7 +119,7 @@
     />
   {:else}
     <RegistryProjectStatus
-      storageBusy={activity !== null}
+      storageBusy={activity !== null || backgroundSync.phase === "syncing"}
       {snapshot}
       {backgroundSync}
       {projectInitialized}
@@ -145,6 +147,7 @@
       {diff}
       {onAction}
       onDiff={openItemDiff}
+      {onFile}
     />
   {/if}
 </section>

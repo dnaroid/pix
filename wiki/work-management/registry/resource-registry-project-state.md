@@ -450,13 +450,17 @@ JSONC/task overlay import or fallback.
 - The Registry housekeeping menu also offers **Clean .pi in known projects…**,
   independent of remote Registry setup and the current project's storage meter.
   The destructive confirmation lists the current project and Pix Desktop's
-  recent projects, including projects in other folders. The action never
+  recent projects by name, including projects in other folders; same-named
+  projects also show their parent folder. Failure details in the notification
+  use the same names, while diagnostics keep full paths. The action never
   discovers projects by scanning the disk. If the project list or active
   workspace changes during confirmation, nothing is deleted. Only initialized
   projects are cleaned, using the same Manual Clean rules. Missing and
   uninitialized projects, duplicate canonical workspace paths and the home
   directory are skipped. A failure in one project does not stop the rest;
-  the notification reports processed, skipped and failed counts.
+  the notification reports the total logical size removed from successfully
+  cleaned projects, plus processed, skipped and failed counts. Bytes removed
+  before a project's cleanup failed are not included.
 - Registry cleanup is allowlist-based and never resets project state. The
   canonical top-level project directories are `agents/`, `artifacts/`,
   `file-history/`, `plans/`, `search/`, `workspace.jsonc.lock/`, `registry.jsonc.lock/`, `skills/`,

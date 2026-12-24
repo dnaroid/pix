@@ -83,7 +83,7 @@ describe("registry session state", () => {
     expect(marked.local).toBe(false);
     expect(marked.actions).toEqual(["toggle-scope", "remove"]);
     expect(registryCatalogSection(marked)).toBe("installed");
-    expect(registryFriendlyStatusLabel(marked)).toBe("In context");
+    expect(registryFriendlyStatusLabel(marked)).toBe("Loaded");
     expect(skill.actions).toContain("install"); // Never mutate the cached snapshot.
     expect(registryItemsWithContext([skill], [
       { ...commands[0]!, name: "skill:pdf-extra" },
@@ -114,7 +114,7 @@ describe("registry session state", () => {
     expect(items[0]).toMatchObject({ description: "Registry PDF", remote: true, actions: ["toggle-scope", "remove"] });
     for (const item of items.slice(1)) {
       expect(item).toMatchObject({ local: false, remote: false, inContext: true, actions: [] });
-      expect(registryFriendlyStatusLabel(item)).toBe("In context");
+      expect(registryFriendlyStatusLabel(item)).toBe("Loaded");
       expect(registryDiffAvailable(item)).toBe(false);
     }
     expect(items[1]?.description).toBe("Session /skill:context7");
@@ -122,6 +122,35 @@ describe("registry session state", () => {
     expect(registryItemsWithContext([pdf], [])).toEqual([{ ...pdf, inContext: false }]);
     expect(registryItemsWithContext([pdf], [command("skill:other-session")]).map((item) => item.name))
       .toEqual(["pdf", "other-session"]);
+  });
+
+  it("keeps definition paths and uses the session file when there is no project copy", () => {
+    const pdf = { id: "skill:pdf", type: "skill", name: "pdf", status: "not-installed", statusLabel: "NOT INSTALLED",
+      icon: "·", local: false, remote: true, actions: [], path: "/library/pdf/SKILL.md", originalPath: "/library/pdf/SKILL.md" };
+    const parse = (item: unknown) => registrySnapshotFromSessionState({ sessionId: "s", channel: REGISTRY_STATE_CHANNEL,
+      data: { version: 1, configured: true, branch: "main", checkedAt: "now", items: [item] } })?.items[0];
+    const item = parse(pdf)!;
+    expect(item).toMatchObject({ path: pdf.path, originalPath: pdf.originalPath });
+    expect(parse({ ...pdf, path: 42 })).toBeUndefined();
+    const command = (name: string) => ({ name: `skill:${name}`, description: name,
+      _meta: { "pix.commandSource": "skill", "pix.skillPath": `/user/${name}/SKILL.md` } });
+    const [loaded, external] = registryItemsWithContext([item], [command("pdf"), command("other")]);
+    expect(loaded).toMatchObject({ path: "/user/pdf/SKILL.md", originalPath: "/library/pdf/SKILL.md" });
+    expect(external).toMatchObject({ path: "/user/other/SKILL.md", originalPath: "/user/other/SKILL.md" });
+    const copy = { ...item, local: true, path: "/project/pdf/SKILL.md" };
+    expect(registryItemsWithContext([copy], [command("pdf")])[0]?.path).toBe("/project/pdf/SKILL.md");
+  });
+
+  it("marks user-scope skills as always loaded unless a project copy or link owns the status", () => {
+    const pdf: RegistryItem = { id: "skill:pdf", type: "skill", name: "pdf", status: "not-installed",
+      statusLabel: "NOT INSTALLED", icon: "·", local: false, remote: true, actions: [] };
+    const commands = [{ name: "skill:pdf", description: "PDF",
+      _meta: { "pix.commandSource": "skill", "pix.skillScope": "user" } }];
+    const label = (item: RegistryItem) => registryFriendlyStatusLabel(registryItemsWithContext([item], commands)[0]!);
+    expect(label(pdf)).toBe("Always loaded");
+    expect(label({ ...pdf, local: true, status: "local-changes" })).toBe("Local changes");
+    expect(label({ ...pdf, statusLabel: "LINK: BROKEN" })).toBe("Broken link");
+    expect(label({ ...pdf, local: true, statusLabel: "LINK: OK" })).toBe("Installed");
   });
 
   it("adds session-only skills without a Registry snapshot and ignores other command sources", () => {

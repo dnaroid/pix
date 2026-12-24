@@ -22,6 +22,9 @@ export type RegistryStatus =
 
 export type RegistryItemAction = "install" | "update" | "push" | "pull" | "uninstall" | "remove" | "make-local" | "tags" | "toggle-scope" | "merge" | "mark-merged";
 
+/** Read-only access to a definition file: in-app Preview or selection in Finder. */
+export type RegistryFileAction = "view" | "reveal";
+
 export interface RegistryItem {
   readonly agentModel?: { readonly original: string; readonly override?: string; readonly parentAware: boolean };
   readonly id: string;
@@ -35,8 +38,14 @@ export interface RegistryItem {
   readonly tags?: readonly string[];
   readonly local: boolean;
   readonly inContext?: boolean;
+  /** Global user skill: available in every project without a project copy. */
+  readonly alwaysLoaded?: boolean;
   readonly remote: boolean;
   readonly publicationScope?: RegistryPublicationScope;
+  /** Absolute definition file (SKILL.md or agent Markdown) in use here. */
+  readonly path?: string;
+  /** Absolute definition file in the library, or `path` when unpublished. */
+  readonly originalPath?: string;
   readonly actions: RegistryItemAction[];
 }
 
@@ -184,6 +193,15 @@ export function registryCatalogSection(item: RegistryItem): RegistryCatalogSecti
   return undefined;
 }
 
+function isUserSkill(command: AvailableCommand | undefined): boolean {
+  return command?._meta?.["pix.skillScope"] === "user";
+}
+
+function skillPath(command: AvailableCommand | undefined): string | undefined {
+  const path = command?._meta?.["pix.skillPath"];
+  return typeof path === "string" && path ? path : undefined;
+}
+
 /** Merge all session skills, including those with no Registry-managed copy. */
 export function registryItemsWithContext(
   items: readonly RegistryItem[],
@@ -197,9 +215,14 @@ export function registryItemsWithContext(
   }
   const catalog: RegistryItem[] = items.map((item) => {
     const inContext = item.type === "skill" && skills.has(item.name);
+    // Without a project copy the session uses its own file, not the publication.
+    const sessionPath = inContext && !item.local ? skillPath(skills.get(item.name)) : undefined;
     return {
       ...item,
       inContext,
+      ...(sessionPath ? { path: sessionPath, originalPath: item.originalPath ?? sessionPath } : {}),
+      ...(inContext && !item.local && !item.statusLabel.startsWith("LINK:") && isUserSkill(skills.get(item.name))
+        ? { alwaysLoaded: true } : {}),
       actions: inContext ? item.actions.filter((action) =>
         action !== "install" && (item.local || (action !== "update" && action !== "make-local"))
       ) : item.actions,
@@ -208,6 +231,7 @@ export function registryItemsWithContext(
   const catalogSkills = new Set(items.filter((item) => item.type === "skill").map((item) => item.name));
   for (const [name, command] of skills) {
     if (catalogSkills.has(name)) continue;
+    const path = skillPath(command);
     catalog.push({
       id: `skill:${name}`,
       type: "skill",
@@ -219,6 +243,8 @@ export function registryItemsWithContext(
       local: false,
       remote: false,
       inContext: true,
+      ...(path ? { path, originalPath: path } : {}),
+      ...(isUserSkill(command) ? { alwaysLoaded: true } : {}),
       actions: [],
     });
   }
@@ -317,13 +343,14 @@ export function registryActionLabel(action: RegistryItemAction): string {
 
 export function registryFriendlyStatusLabel(item: RegistryItem): string {
   if (item.statusLabel.startsWith("LINK:")) {
-    if (item.statusLabel === "LINK: OK") return "Linked";
+    if (item.statusLabel === "LINK: OK") return "Installed";
     if (item.statusLabel === "LINK: BROKEN") return "Broken link";
     return "Link conflict";
   }
-  if (item.inContext && !item.local) return "In context";
+  if (item.alwaysLoaded) return "Always loaded";
+  if (item.inContext && !item.local) return "Loaded";
   switch (item.status) {
-    case "up-to-date": return "Synced";
+    case "up-to-date": return item.type === "project" ? "Synced" : "Installed";
     case "update-available": return "Update available";
     case "local-changes": return "Local changes";
     case "diverged": return "Conflict";
@@ -336,10 +363,16 @@ export function registryFriendlyStatusLabel(item: RegistryItem): string {
   }
 }
 
+/** The Installed / Available tab already says this, so catalog cards omit it. */
+export function registryStatusImpliedByTab(item: RegistryItem): boolean {
+  return ["Installed", "Available"].includes(registryFriendlyStatusLabel(item));
+}
+
 export function registryFriendlyStatusDescription(item: RegistryItem): string {
   if (item.statusLabel.startsWith("LINK:")) return item.statusLabel === "LINK: OK"
-    ? "Edits change the shared library. Reload skills with /reload; agents update on next spawn."
+    ? "Linked to the shared library: edits change it for every linked project. Reload skills with /reload; agents update on next spawn."
     : `${item.statusLabel}. Check the project path. Registry will not overwrite a conflicting link.`;
+  if (item.alwaysLoaded) return `Global user skill, available in every project.${item.remote ? "" : " Not managed by Registry."}`;
   if (item.inContext && !item.local) return "Available to the active session; no project installation is needed.";
   switch (item.status) {
     case "up-to-date": return "Installed here and matches the registry.";
@@ -511,6 +544,7 @@ function parseRegistryItem(value: unknown): RegistryItem | undefined {
     && (typeof value.publicationScope !== "string" || !PUBLICATION_SCOPES.has(value.publicationScope as RegistryPublicationScope))) {
     return undefined;
   }
+  if ([value.path, value.originalPath].some((path) => path !== undefined && (typeof path !== "string" || !path))) return undefined;
   if (value.artifact !== undefined && (typeof value.artifact !== "string" || !PROJECT_ARTIFACTS.has(value.artifact as RegistryProjectArtifact))) {
     return undefined;
   }
@@ -537,6 +571,8 @@ function parseRegistryItem(value: unknown): RegistryItem | undefined {
     local: value.local,
     remote: value.remote,
     ...(typeof value.publicationScope === "string" ? { publicationScope: value.publicationScope as RegistryPublicationScope } : {}),
+    ...(typeof value.path === "string" ? { path: value.path } : {}),
+    ...(typeof value.originalPath === "string" ? { originalPath: value.originalPath } : {}),
     actions,
   };
 }

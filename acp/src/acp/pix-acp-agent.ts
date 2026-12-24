@@ -352,7 +352,7 @@ import {
 	type DeferredToolResult,
 } from "./session-replay.js";
 import { scanSessionSkillReads } from "./session-skill-reads.js";
-import { expandSkillCommands, leadingSkillCommands } from "./skill-commands.js";
+import { expandSkillCommands, leadingSkillCommands, skillCommandPath, skillCommandScope } from "./skill-commands.js";
 import { loadTuiTabSnapshot, type TuiTabSnapshot } from "./tui-tabs.js";
 import { cancelledResponse, fromElicitationResponse, isQuestionElicitation, toElicitationRequest } from "./ui-request-bridge.js";
 import {
@@ -4426,10 +4426,16 @@ export class PixAcpAgent {
 				) continue;
 				names.add(key);
 				if (command.source === "extension") runtimeExtensionCommands.add(key);
+				const skillScope = skillCommandScope(command);
+				const skillPath = skillCommandPath(command);
 				availableCommands.push({
 					name,
 					description: command.description ?? runtimeCommandDescription(command.source),
-					_meta: { "pix.commandSource": command.source },
+					_meta: {
+						"pix.commandSource": command.source,
+						...(skillScope ? { "pix.skillScope": skillScope } : {}),
+						...(skillPath ? { "pix.skillPath": skillPath } : {}),
+					},
 				});
 			}
 		} catch (error) {

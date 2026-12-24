@@ -364,7 +364,6 @@ export function createRegistryStore(options: RegistryStoreOptions) {
       if (waitingForSync) return "Action queued — waiting for background registry sync to finish.";
       if (actionId === "pull-resources") return "Pulling registry updates…";
       if (actionId === "push-resources") return "Pushing resource changes…";
-      if (syncInFlight()) return "Registry is syncing in the background. Selected actions will wait for it to finish.";
       return null;
     },
     get backgroundSyncState() { return backgroundSyncState; },

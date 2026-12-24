@@ -233,6 +233,10 @@ export interface RegistryUiItem {
 	readonly local: boolean;
 	readonly remote: boolean;
 	readonly publicationScope?: PublicationScope;
+	/** Absolute definition file (SKILL.md or agent Markdown) the project uses. */
+	readonly path?: string;
+	/** Absolute definition file in the library, or the project copy when unpublished. */
+	readonly originalPath?: string;
 	readonly actions: readonly RegistryUiAction[];
 }
 

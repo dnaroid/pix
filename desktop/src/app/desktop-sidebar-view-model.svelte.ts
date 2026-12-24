@@ -287,6 +287,9 @@ export function createDesktopSidebarViewModel(options: {
     onRegistryCleanKnownProjects: () => void options.registry.cleanKnownProjects(options.projectWorkspace.readRecentProjects),
     onRegistryAction: (request, actionId) => void options.registry.runAction(request, actionId),
     onRegistryDiff: options.registry.openDiff,
+    onRegistryFile: (path, action) => void (action === "view"
+      ? options.preview.openLocalFile(path)
+      : options.projectWorkspace.revealFile(path)),
     onRegistryCloseDiff: options.registry.closeDiff,
     onRegistryConfirmReview: options.registry.confirmReview,
     onRegistryProjectChange: options.registry.observeProjectChange,

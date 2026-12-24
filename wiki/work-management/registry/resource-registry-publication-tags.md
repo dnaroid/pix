@@ -16,16 +16,16 @@ status: active
   **Available** (remote copies absent locally) tabs. Cards independently show
   publication and synchronization/conflict state through icons and accessible
   labels/tooltips: Local only, Published · Project, or Published · Global.
-- Catalog entries show a colored skill/agent icon and name; description;
-  an optional separate tag-chip row (three visible tags plus an overflow count);
-  then status/publication icons on the left with action buttons on the right.
-  Missing descriptions still reserve the second row; long text truncates with
-  full-value tooltips. Entries are separated by
+- Catalog entries are compact. The first row holds a colored skill/agent icon and
+  name, then status, publication icon and action buttons on the right. The second
+  row holds the description, one tag and an overflow count; it is omitted when
+  both are missing. Installed agents add a one-line model selector whose tooltip
+  explains its scope. Long text truncates with full-value tooltips. Entries are separated by
   spacing, not colored divider lines. Project-sync rows are unchanged.
 - Resource cards keep at most two direct commands: the routine Install / Update /
   Push / Pull action, plus Compare when a two-sided diff is available. Other
   commands are in a labeled **More actions** (`⋮`) menu, with an icon beside each label: alternate conflict
-  resolution, tags, Global/Project visibility, unpublication and deletion.
+  resolution, **View SKILL.md** (or the agent's file), **Show original in Finder**, History (published resources), tags, Global/Project visibility, unpublication and deletion.
   Synced/context-only rows can therefore show only `⋮`. Menu commands retain
   existing busy/setup guards and confirmations; a missing project key disables
   **Make project** with a setup hint. The menu is not clipped by the catalog's
@@ -34,19 +34,34 @@ status: active
   Keyboard traversal uses the shared menu contract; Escape and Tab return focus
   to the invoker (Tab then proceeds normally). Pending open/focus work is canceled
   by dismissal or teardown.
+- **View** opens the definition file used here in Preview: the project copy or
+  link target, otherwise the active session's file, otherwise the publication.
+  **Show original in Finder** selects the library file, or the used file when the
+  resource is not published. Both stay enabled while Registry is busy or offline.
+  Paths come from the snapshot items (`path`, `originalPath`) and, for session
+  skills, `pix.skillPath` in the command's `_meta`.
 - Skills exposed by the ready active session's skill commands are marked
-  **In context** and included in Installed even without a project copy (for
+  **Loaded** (for project copies, in the status tooltip) and included in Installed even without a project copy (for
   example, globally loaded skills). Matching uses exact skill names and the
   command source, not descriptions or ordinary same-named commands. These
-  skills offer no Install or missing-copy Update / Make local action. Updates
+  skills offer no Install, batch link selection or missing-copy Update / Make
+  local action. Updates
   to an existing project copy remain available. Context availability never
   implies project ownership: tags, uninstall and diff still require a local
   project copy. Switching sessions, reload or loss of readiness recomputes the
   marks; without a ready session the ordinary Registry catalog is unchanged.
-- Session-only skills with neither a project copy nor a Registry publication
+- Global user skills (SDK scope `user`, for example `~/.agents/skills`) load in
+  every project. Without a project copy or link they show a pin and **Always
+  loaded** instead of **Loaded**, and no **External** badge; the tooltip says
+  when Registry does not manage them. ACP sends the scope as `pix.skillScope`
+  in the skill command's `_meta`.
+- Cards omit the status icon and label when the tab already implies them:
+  healthy project copies and links in Installed, and not-installed resources in
+  Available. The name's tooltip keeps the status and tells copies from links.
+- Other session-only skills with neither a project copy nor a Registry publication
   carry an **External** badge beside their name, with the tooltip
   **Available to the active session; not managed by Registry.** They retain
-  **In context** as their availability status, but have no Registry actions or
+  **Loaded** as their availability status, but have no Registry actions or
   publication icon. Project copies and Registry publications do not carry this
   badge.
 - Registry UI is Desktop-only. ACP handles filesystem/Git operations directly,
@@ -69,7 +84,9 @@ status: active
   runs the same `push` action from a built Pix checkout, without Desktop, so new
   skills end up in the library with a managed project link. `--global` also runs
   `toggle-scope`. It refuses overwrites, and exits 1 when the skill was published
-  but could not be linked (for example, `.pi/skills` is not ignored by Git).
+  but could not be linked (for example, `.pi/skills` is not ignored by Git). It also
+  prints a `WARNING` (exit code unchanged, nothing removed) when a same-named copy exists in
+  `~/.agents/skills` or `~/.pi/agent/skills`, because those load in every project.
 - **Installed** offers **Pull all** and **Push all** with workspace-wide counts
   independent of search and type filters. Only bulk actions with a nonzero count
   are shown. Pull updates installed skills and
@@ -279,7 +296,7 @@ status: active
   under **Batch results**. After a batch with a successful skill `link` or
   `unlink`, Desktop shows a notice to run `/reload`; it does not reload skills.
 - Desktop shows library link state with friendly labels: `LINK: OK` as
-  **Linked** and `LINK: BROKEN` as **Broken link**, with the project path as the
+  **Installed** (only in the name's tooltip) and `LINK: BROKEN` as **Broken link**, with the project path as the
   hint. Registry does not overwrite a conflicting link.
 - `pix/registry/diff`
   takes `mode: compare|merge` and `type: "project"` with `artifact`; its file

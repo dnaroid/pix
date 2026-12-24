@@ -1006,6 +1006,9 @@ test("publishes installed local resources before a Marketplace remote is configu
 		assert.equal(entry.local, true);
 		assert.equal(entry.remote, false);
 		assert.deepEqual(entry.actions, ["tags", "uninstall"]);
+		assert.ok(entry.path && fs.statSync(entry.path).isFile());
+		assert.equal(path.basename(entry.path), entry.type === "skill" ? "SKILL.md" : "local-agent.md");
+		assert.equal(entry.originalPath, entry.path);
 	}
 });
 
@@ -1021,7 +1024,9 @@ test("Registry catalog refresh does not initialize missing .pi or demand a proje
 	assert.equal(snapshot.projectKey, undefined);
 	assert.equal(snapshot.projectIssue, undefined);
 	assert.equal(snapshot.error, undefined);
-	assert.ok(snapshot.items.some((entry) => entry.type === "skill" && entry.name === "demo"));
+	const published = snapshot.items.find((entry) => entry.type === "skill" && entry.name === "demo");
+	assert.ok(published?.originalPath && fs.statSync(published.originalPath).isFile());
+	assert.equal(published.path, published.originalPath);
 	assert.equal(fs.existsSync(path.join(project, ".pi")), false);
 	const afterRefresh = await collectRegistryUiSnapshot(registryExecutor, project);
 	assert.equal(afterRefresh.projectIssue, undefined);

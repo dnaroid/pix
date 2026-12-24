@@ -1,6 +1,7 @@
 <script lang="ts">
   import { iconButtonClass } from "../lib/icon-button";
   import { confirmDesktopDeletion } from "../lib/confirm-deletion";
+  import { formatBytes } from "../lib/format-bytes";
   import { confirmDesktopAction } from "../lib/confirm-action";
   import GitMerge from "@lucide/svelte/icons/git-merge";
   import CircleArrowDown from "@lucide/svelte/icons/circle-arrow-down";
@@ -125,16 +126,7 @@
   function formatPiSize(bytes: number | null | undefined): string {
     if (bytes === undefined) return "Unavailable";
     if (bytes === null) return "Not present";
-    if (bytes < 1024) return `${bytes} B`;
-    const units = ["KiB", "MiB", "GiB", "TiB"];
-    let value = bytes / 1024;
-    let unit = units[0];
-    for (let index = 1; index < units.length && value >= 1024; index += 1) {
-      value /= 1024;
-      unit = units[index];
-    }
-    const digits = value >= 100 ? 0 : value >= 10 ? 1 : 2;
-    return `${value.toFixed(digits)} ${unit}`;
+    return formatBytes(bytes);
   }
 
   function storageSummary(): string {

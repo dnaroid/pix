@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRegistryStore } from "./registry.svelte";
 import type { RegistryItem } from "../lib/registry";
 
-const { invoke, confirmDesktopDeletion, warningToast } = vi.hoisted(() => ({
-  invoke: vi.fn(), confirmDesktopDeletion: vi.fn(), warningToast: vi.fn(),
+const { invoke, confirmDesktopDeletion, warningToast, successToast } = vi.hoisted(() => ({
+  invoke: vi.fn(), confirmDesktopDeletion: vi.fn(), warningToast: vi.fn(), successToast: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("../lib/confirm-deletion", () => ({ confirmDesktopDeletion }));
-vi.mock("./toasts.svelte", () => ({ toasts: { warning: warningToast } }));
+vi.mock("./toasts.svelte", () => ({ toasts: { warning: warningToast, success: successToast } }));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -46,6 +46,7 @@ beforeEach(() => {
   invoke.mockReset();
   confirmDesktopDeletion.mockReset();
   warningToast.mockReset();
+  successToast.mockReset();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -63,7 +64,7 @@ describe("Registry cleanup of known projects", () => {
 
     const cleanup = store.cleanKnownProjects(() => ["/different/other", "/project", "relative"]);
     await started.promise;
-    expect(confirmDesktopDeletion).toHaveBeenCalledWith(expect.stringContaining("/project\n/different/other"), expect.anything());
+    expect(confirmDesktopDeletion).toHaveBeenCalledWith(expect.stringMatching(/\n\nproject, other$/), expect.anything());
     expect(invoke).toHaveBeenCalledWith("clean_known_projects_pi", { workspaces: ["/project", "/different/other"] });
     setWorkspace("/third");
     expect(store.actionId).toBe("cleanup-known-projects");
@@ -71,7 +72,7 @@ describe("Registry cleanup of known projects", () => {
     await store.cleanKnownProjects(() => []);
     expect(confirmDesktopDeletion).toHaveBeenCalledTimes(1);
 
-    batch.resolve({ processed: 1, skipped: 0, failures: [{ workspace: "/different/other", error: "denied" }] });
+    batch.resolve({ processed: 1, skipped: 0, removedBytes: 1536, failures: [{ workspace: "/different/other", error: "denied" }] });
     await cleanup;
     expect(store.actionId).toBeNull();
     expect(invoke).toHaveBeenCalledWith("project_pi_storage", { workspace: "/third" });
@@ -79,9 +80,30 @@ describe("Registry cleanup of known projects", () => {
       diagnostic: "registry:known-project-cleanup: /different/other: denied",
     }));
     expect(warningToast).toHaveBeenCalledWith(expect.objectContaining({
-      message: ".pi cleanup: 1 processed, 0 skipped, 1 failed.",
-      detail: "/different/other: denied",
+      message: ".pi cleanup: 1.50 KiB removed, 1 processed, 0 skipped, 1 failed.",
+      detail: "other: denied",
     }));
+  });
+
+  it("adds the parent folder only to same-named projects in the confirmation", async () => {
+    const { store } = fixture();
+    confirmDesktopDeletion.mockResolvedValue(false);
+    await store.cleanKnownProjects(() => ["/a/app", "/b/app"]);
+    expect(confirmDesktopDeletion).toHaveBeenCalledWith(expect.stringMatching(/\n\nproject, app \(\/a\), app \(\/b\)$/), expect.anything());
+  });
+
+  it("reports the total removed size on success", async () => {
+    const { store } = fixture();
+    confirmDesktopDeletion.mockResolvedValue(true);
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "clean_known_projects_pi") return { processed: 2, skipped: 1, removedBytes: 5 * 1024 ** 2, failures: [] };
+      if (command === "project_pi_storage") return { totalBytes: 0, cleanupBytes: 0, cleanupAvailable: false };
+    });
+    await store.cleanKnownProjects(() => ["/other"]);
+    expect(successToast).toHaveBeenCalledWith({
+      message: ".pi cleanup: 5.00 MiB removed, 2 processed, 1 skipped, 0 failed.",
+      source: "Registry",
+    });
   });
 
   it.each(["cancel", "workspace change", "history change"])("does not start cleanup after %s", async (reason) => {

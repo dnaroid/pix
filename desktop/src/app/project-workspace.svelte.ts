@@ -147,6 +147,15 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
     }
   }
 
+  /** Select any absolute file in Finder, including files outside the project. */
+  async function revealFile(path: string): Promise<void> {
+    try {
+      await invoke("preview_file_action", { path, action: "reveal" });
+    } catch (error) {
+      options.reportError(error);
+    }
+  }
+
   function restore(): {
     workspace: string;
     projects: string[];
@@ -369,6 +378,7 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
     forget,
     relocate,
     openInFinder,
+    revealFile,
     restore,
     refreshColors,
     saveColor,

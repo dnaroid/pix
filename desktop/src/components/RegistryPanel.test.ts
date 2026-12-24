@@ -17,7 +17,7 @@ describe("RegistryPanel orchestrator", () => {
     expect(sidebarSource).toContain("activity={registryActivity}");
     expect(panelSource).toContain('role="status"');
     expect(panelSource).toContain("{activity}</p>");
-    expect(panelSource).toContain("storageBusy={activity !== null}");
+    expect(panelSource).toContain('storageBusy={activity !== null || backgroundSync.phase === "syncing"}');
     expect(actionsSource).toContain("menuIdentity;");
     expect(actionsSource).not.toContain("item; busy; projectKey;");
   });
@@ -131,7 +131,7 @@ describe("RegistryCatalog", () => {
     expect(catalogSource).toContain("contextCommands));");
     expect(catalogSource).toContain("item.inContext && !item.local");
     expect(catalogSource).toContain("item.inContext && item.local");
-    expect(catalogSource).toContain('title="Available to the active session">In context</span>');
+    expect(catalogSource).toContain("Available to the active session.");
     expect(sidebarSource).toContain("contextCommands={registryContextCommands}");
     expect(sidebarViewModelSource).toContain("registryContextCommands: options.contextCommands?.() ?? []");
     expect(navigationSource).toContain("options.state.runtimeReady && options.state.sessionId");
@@ -152,13 +152,12 @@ describe("RegistryCatalog", () => {
     expect(catalogSource).toContain("Shared registry is not connected");
   });
 
-  it("displays tags as chips in their own row, separate from publication", () => {
+  it("displays a tag and overflow count separate from publication", () => {
     expect(catalogSource).toContain("item.tags?.length");
-    expect(catalogSource).toContain('data-registry-row="tags"');
     expect(catalogSource).toContain("visibleTags(item)");
     expect(catalogSource).toContain("hiddenTagCount(item)");
     expect(catalogSource).toContain("<RegistryItemActions");
-    expect(actionsSource).toContain("{#each actions.secondary as action}");
+    expect(actionsSource).toContain("{#each menuCommands as action (action)}");
   });
 
   it("shows publication scope as a compact icon with a descriptive tooltip", () => {
@@ -190,7 +189,7 @@ describe("RegistryCatalog", () => {
 
   it("reuses the shared RegistryStatusIcon instead of duplicating the status switch", () => {
     expect(catalogSource).toContain("<RegistryStatusIcon");
-    expect(catalogSource).toContain("registryStatusTone(item.status, item.inContext && !item.local)");
+    expect(catalogSource).toContain("statusTone(item)");
   });
 });
 
@@ -217,46 +216,36 @@ describe("registry lib status tone", () => {
 describe("RegistryPanel catalog row layout", () => {
   const catalogRow = catalogSource.match(/<article\b[\s\S]*?<\/article>/)?.[0] ?? "";
   const titleRow = catalogRow.split('data-registry-row="title"')[1]?.split('data-registry-row="description"')[0] ?? "";
-  const descriptionRow = catalogRow.split('data-registry-row="description"')[1]?.split(/data-registry-row="(?:tags|footer)"/)[0] ?? "";
-  const footerRow = catalogRow.split('data-registry-row="footer"')[1] ?? "";
+  const descriptionRow = catalogRow.split('data-registry-row="description"')[1]?.split("<RegistryAgentModel")[0] ?? "";
 
-  it("orders title/type, description, optional tags, and status/actions into rows", () => {
-    expect(catalogRow).toBeTruthy();
+  it("fits identity, status and actions in one row with description and tags below", () => {
     expect(catalogRow.match(/data-registry-row="[^"]+"/g)).toEqual([
       'data-registry-row="title"',
       'data-registry-row="description"',
-      'data-registry-row="tags"',
-      'data-registry-row="footer"',
     ]);
     expect(titleRow).toContain("{item.name}");
-    expect(titleRow).not.toContain("registryFriendlyStatusLabel");
-    // Only the batch-selection toggle may sit beside the title; item actions stay in the footer.
-    expect(titleRow.match(/<button\b/g) ?? []).toHaveLength(1);
+    expect(titleRow).toContain("{registryFriendlyStatusLabel(item)}");
+    expect(titleRow).toContain("title={statusTitle(item)}");
+    expect(titleRow).toContain("title={publicationTitle(item)}");
     expect(titleRow).toContain("onclick={() => toggle(item.id, option)}");
-    expect(titleRow).not.toContain("runItemAction");
+    expect(titleRow).toContain("onAction={(action) => runItemAction(item, action)}");
+    expect(titleRow).toContain("onHistory={historyAvailable(item)");
     expect(descriptionRow).toContain("{item.description}");
-    expect(descriptionRow).not.toContain("visibleTags(item)");
-    expect(footerRow).toContain("{registryFriendlyStatusLabel(item)}");
-    expect(footerRow).toContain("publicationIcon(item)");
-    expect(footerRow).toContain('title={publicationTitle(item)}');
-    expect(footerRow).toContain("onDiff={() => onDiff(item)}");
-    expect(footerRow).toContain("onAction={(action) => runItemAction(item, action)}");
+    expect(descriptionRow).toContain("visibleTags(item)");
+  });
+
+  it("omits an empty description row and keeps labels truncatable beside fixed controls", () => {
+    expect(catalogRow).toContain("{#if item.description || item.tags?.length}");
+    expect(descriptionRow).toContain('class="min-w-0 flex-1 truncate"');
+    expect(titleRow).toContain("min-w-0 truncate text-xs font-medium");
+    expect(actionsSource).toContain('class="flex shrink-0 items-center gap-0.5"');
+    expect(actionsSource).toContain("aria-label={`More actions: ${item.name}`}");
   });
 
   it("uses item spacing rather than status-colored divider lines", () => {
-    expect(catalogSource).toContain('<div class="min-w-0 space-y-2">');
+    expect(catalogSource).toContain('<div class="min-w-0 space-y-1">');
     expect(catalogRow).not.toContain("border-l-");
     expect(catalogSource).not.toContain("statusBorderTone");
-  });
-
-  it("reserves the description row and keeps labels truncatable beside fixed controls", () => {
-    expect(catalogRow).toContain("min-h-3.5 min-w-0");
-    expect(descriptionRow).toContain('class="min-w-0 flex-1 truncate"');
-    expect(footerRow).toContain("min-w-0 truncate text-xs font-semibold");
-    expect(footerRow).toContain('title={statusTitle(item)}');
-    expect(footerRow).toContain("<RegistryItemActions");
-    expect(actionsSource).toContain('class="flex shrink-0 items-center gap-0.5"');
-    expect(actionsSource).toContain("aria-label={`More actions: ${item.name}`}");
   });
 });
 
@@ -264,13 +253,14 @@ describe("RegistryPanel publication scope toggle", () => {
   it("offers the backend-provided visibility toggle in the labeled overflow menu", () => {
     expect(actionsSource).toContain('action === "toggle-scope"');
     expect(actionsSource).toContain("registryScopeToggleDestination(item)");
-    expect(actionsSource).toContain("{registryFriendlyActionLabel(item, action)}");
+    expect(actionsSource).toContain("{commandLabel(action)}");
   });
 
   it("blocks moving a publication to project scope until a project key exists", () => {
     expect(catalogSource).toContain("projectKey={snapshot?.projectKey}");
     expect(actionsSource).toContain("!projectKey");
-    expect(actionsSource).toContain("disabled={busy || blocked(action)}");
+    expect(actionsSource).toContain('disabled={unavailable(action)}');
+    expect(actionsSource).toContain('command !== "view" && command !== "reveal" && (busy || blocked(command))');
     expect(actionsSource).toContain('set one with "Set project key" in the Project sync section');
   });
 });
@@ -329,12 +319,12 @@ describe("Registry resource-card overflow", () => {
     expect(actionsSource).toContain('icons/ellipsis-vertical');
     expect(actionsSource).toContain('<EllipsisVertical ');
     expect(actionsSource).not.toContain('<Ellipsis ');
-    expect(actionsSource).toContain('satisfies Record<RegistryItemAction, typeof Upload>');
+    expect(actionsSource).toContain('satisfies Record<MenuCommand, typeof Upload>');
     expect(actionsSource).toContain('"toggle-scope": FolderGit2');
     expect(actionsSource).toContain('? Globe : actionIcons[action]');
     const menu = actionsSource.split('{#if open}')[1]!;
     expect(menu).toContain('<Icon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />');
-    expect(menu.indexOf('<Icon ')).toBeLessThan(menu.indexOf('{registryFriendlyActionLabel(item, action)}'));
+    expect(menu.indexOf('<Icon ')).toBeLessThan(menu.indexOf('{commandLabel(action)}'));
   });
   it("renders only the selected primary plus Compare outside the labeled menu", () => {
     const direct = actionsSource.split("{#if open}")[0]!;
@@ -343,8 +333,8 @@ describe("Registry resource-card overflow", () => {
     expect(direct).not.toContain("{#each item.actions");
     expect(actionsSource).toContain('aria-haspopup="menu" aria-expanded={open}');
     expect(actionsSource).toContain('role="menuitem" tabindex="-1"');
-    expect(actionsSource).toContain("{#each actions.secondary as action}");
-    expect(actionsSource).toContain("close(true); onAction(action);");
+    expect(actionsSource).toContain("{#each menuCommands as action (action)}");
+    expect(actionsSource).toContain("onclick={() => runCommand(action)}");
   });
   it("uses shared menu navigation and restores invoker focus without trapping Tab", () => {
     expect(actionsSource).toContain("menuFocusIndex(navigationItems()");

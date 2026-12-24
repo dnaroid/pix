@@ -72,6 +72,18 @@ describe("project shortcut actions", () => {
     await store.openInFinder("/missing");
     expect(reportError).toHaveBeenCalledWith(error);
   });
+
+  it("selects an absolute file outside the project in Finder and reports failures", async () => {
+    const reportError = vi.fn();
+    const store = createProjectWorkspaceStore({ workspace: () => "/active", reportError });
+    tauri.invoke.mockResolvedValue(undefined);
+    await store.revealFile("/library/pdf/SKILL.md");
+    expect(tauri.invoke).toHaveBeenCalledWith("preview_file_action", { path: "/library/pdf/SKILL.md", action: "reveal" });
+    const error = new Error("missing file");
+    tauri.invoke.mockRejectedValueOnce(error);
+    await store.revealFile("/missing");
+    expect(reportError).toHaveBeenCalledWith(error);
+  });
 });
 
 describe("project workspace startup restore", () => {

@@ -11,6 +11,7 @@
   import GraduationCap from "@lucide/svelte/icons/graduation-cap";
   import HardDrive from "@lucide/svelte/icons/hard-drive";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+  import Pin from "@lucide/svelte/icons/pin";
   import Search from "@lucide/svelte/icons/search";
   import Settings from "@lucide/svelte/icons/settings";
   import X from "@lucide/svelte/icons/x";
@@ -22,11 +23,12 @@
     registryFriendlyStatusLabel,
     registryItemsWithContext,
     registryPublicationScope,
+    registryStatusImpliedByTab,
     registryStatusTone,
     searchRegistryItems,
     type RegistryActionRequest,
     type RegistryCatalogSection,
-    type RegistryDiffIntent,
+    type RegistryDiffIntent, type RegistryFileAction,
     type RegistryDiffState,
     type RegistryItem,
     type RegistryItemAction,
@@ -41,7 +43,7 @@
   import type { AvailableCommand } from "@agentclientprotocol/sdk";
   import type { Component } from "svelte";
 
-  const VISIBLE_TAGS = 3;
+  const VISIBLE_TAGS = 1;
 
   type RegistryFilter = "all" | Exclude<RegistryResourceType, "project">;
 
@@ -55,6 +57,7 @@
     diff,
     onAction,
     onDiff,
+    onFile,
   }: {
     snapshot: RegistrySnapshot | undefined;
     contextCommands?: readonly AvailableCommand[];
@@ -65,6 +68,7 @@
     diff: RegistryDiffState | undefined;
     onAction: (request: RegistryActionRequest, actionId: string) => void;
     onDiff: (item: RegistryItem, intent?: RegistryDiffIntent) => void;
+    onFile: (path: string, action: RegistryFileAction) => void;
   } = $props();
 
   const registryFilterOptions = [
@@ -160,8 +164,13 @@
       && !diff.target.intent;
   }
 
+  function statusTone(item: RegistryItem): string {
+    return item.alwaysLoaded ? "text-primary" : registryStatusTone(item.status, item.inContext && !item.local);
+  }
+
   function statusTitle(item: RegistryItem): string {
-    return `${registryFriendlyStatusLabel(item)} — ${registryFriendlyStatusDescription(item)}`;
+    const context = item.inContext && item.local ? " Available to the active session." : "";
+    return `${registryFriendlyStatusLabel(item)} — ${registryFriendlyStatusDescription(item)}${context}`;
   }
 
   function publicationTitle(item: RegistryItem): string {
@@ -169,6 +178,10 @@
     return registryPublicationScope(item) === "project"
       ? "Published to the shared Git registry for this project only"
       : "Published to the shared Git registry for every project";
+  }
+
+  function historyAvailable(item: RegistryItem): boolean {
+    return item.remote && snapshot?.configured === true;
   }
 
   function historyAction(item: RegistryItem, revision?: string, restore = false) {
@@ -193,7 +206,7 @@
     const action = history?.preview?.diff ? "restore"
       : item.statusLabel === "LINK: OK" ? "unlink"
       : item.local && item.status === "local-only" ? "publish"
-      : snapshot.linksEnabled && item.remote && ["not-installed", "missing-local"].includes(item.status) ? "link" : undefined;
+      : snapshot.linksEnabled && item.remote && !(item.inContext && !item.local) && ["not-installed", "missing-local"].includes(item.status) ? "link" : undefined;
     if (!action) return;
     const scope = action === "publish" ? "project" : registryPublicationScope(item);
     if (scope === "project" && !snapshot.projectKey) return;
@@ -349,11 +362,11 @@
     {:else if visibleItems.length === 0}
       <div class={emptyStateClass}>{emptyCatalogLabel()}</div>
     {:else}
-      <div class="min-w-0 space-y-2">
+      <div class="min-w-0 space-y-1">
         {#each visibleItems as item (item.id)}
         {@const option = candidate(item)}
-        <article class="min-w-0 space-y-1.5 rounded-md bg-panel-strong/40 p-2.5 transition-colors hover:bg-panel-hover">
-          <div class="flex min-w-0 items-center gap-1.5" data-registry-row="title">
+        <article class="min-w-0 space-y-0.5 rounded-md bg-panel-strong/40 px-2 py-1 transition-colors hover:bg-panel-hover">
+          <div class="flex min-h-6 min-w-0 items-center gap-1.5" data-registry-row="title">
             {#if option}
               <button type="button" class="grid h-5 w-5 shrink-0 place-items-center rounded border border-input text-xs hover:bg-panel-hover aria-pressed:bg-panel-selected focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40"
                 aria-label={`Select ${item.name} for ${option.action}`} title={`Select for ${option.action}`}
@@ -366,38 +379,22 @@
                 <TypeIcon class="h-3.5 w-3.5" aria-hidden="true" />
               </span>
             {/each}
-            <strong class="min-w-0 truncate text-xs font-medium text-foreground" title={item.name}>{item.name}</strong>
-            {#if item.inContext && !item.local && !item.remote}
+            <strong class="min-w-0 truncate text-xs font-medium text-foreground" title={registryStatusImpliedByTab(item) ? `${item.name}: ${statusTitle(item)}` : item.name}>{item.name}</strong>
+            {#if item.inContext && !item.alwaysLoaded && !item.local && !item.remote}
               <span class="shrink-0 rounded-full bg-muted/40 px-1.5 py-px text-xs text-muted-foreground" title="Available to the active session; not managed by Registry.">External</span>
             {/if}
-          </div>
-          <p class="flex min-h-3.5 min-w-0 items-center gap-1.5 text-xs leading-3.5 text-muted-foreground/80" data-registry-row="description">
-            {#if item.description}<span class="min-w-0 flex-1 truncate" title={item.description}>{item.description}</span>{/if}
-          </p>
-          {#if item.tags?.length}
-            <div class="flex min-w-0 flex-wrap items-center gap-1" data-registry-row="tags">
-              {#each visibleTags(item) as tag}
-                <span class="shrink-0 rounded-full bg-muted/40 px-1.5 py-px text-xs text-muted-foreground">#{tag}</span>
-              {/each}
-              {#if hiddenTagCount(item) > 0}
-                <span class="shrink-0 rounded-full bg-muted/40 px-1.5 py-px text-xs text-muted-foreground" title={item.tags.join(", ")}>+{hiddenTagCount(item)}</span>
-              {/if}
-            </div>
-          {/if}
-          <RegistryAgentModel {item} models={agentModels} disabled={loading || actionId !== null} {onAction} />
-          <div class="flex min-w-0 items-center justify-between gap-2" data-registry-row="footer">
-            <div class="flex min-w-0 items-center gap-1.5">
-              <span
-                class={["grid h-3.5 w-3.5 shrink-0 place-items-center", registryStatusTone(item.status, item.inContext && !item.local)]}
-                title={statusTitle(item)}
-                aria-label={statusTitle(item)}
-                role="img"
-              >
-                <RegistryStatusIcon status={item.status} synced={item.inContext && !item.local} />
-              </span>
-              <span class={["min-w-0 truncate text-xs font-semibold", registryStatusTone(item.status, item.inContext && !item.local)]} title={statusTitle(item)}>{registryFriendlyStatusLabel(item)}</span>
-              {#if item.inContext && item.local}
-                <span class="shrink-0 text-xs font-medium text-tool-success" title="Available to the active session">In context</span>
+            <div class="ml-auto flex min-w-0 items-center gap-1.5">
+              {#if !registryStatusImpliedByTab(item)}
+                <span
+                  class={["grid h-3.5 w-3.5 shrink-0 place-items-center", statusTone(item)]}
+                  title={statusTitle(item)}
+                  aria-label={statusTitle(item)}
+                  role="img"
+                >
+                  {#if item.alwaysLoaded}<Pin class="h-3.5 w-3.5" aria-hidden="true" />
+                  {:else}<RegistryStatusIcon status={item.status} synced={item.inContext && !item.local} />{/if}
+                </span>
+                <span class={["min-w-0 truncate text-xs font-medium", statusTone(item)]} title={statusTitle(item)}>{registryFriendlyStatusLabel(item)}</span>
               {/if}
               {#if item.local || item.remote}
                 {#each [publicationIcon(item)] as PublicationIcon}
@@ -407,16 +404,29 @@
                 {/each}
               {/if}
             </div>
-            {#if registryDiffAvailable(item) || item.actions.length > 0}
+            {#if registryDiffAvailable(item) || item.actions.length > 0 || item.path || historyAvailable(item)}
               <RegistryItemActions {item} {remoteDisabled} {actionId} projectKey={snapshot?.projectKey}
                 diffBusy={diffLoadingFor(item)} onAction={(action) => runItemAction(item, action)}
-                onDiff={() => onDiff(item)} />
+                onDiff={() => onDiff(item)} {onFile}
+                onHistory={historyAvailable(item) ? () => historyAction(item) : undefined} />
             {/if}
           </div>
-          {#if item.remote && snapshot?.configured}
+          {#if item.description || item.tags?.length}
+            <div class="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground" data-registry-row="description">
+              <span class="min-w-0 flex-1 truncate" title={item.description}>{item.description}</span>
+              {#each visibleTags(item) as tag}
+                <span class="max-w-28 shrink-0 truncate" title={`#${tag}`}>#{tag}</span>
+              {/each}
+              {#if hiddenTagCount(item) > 0}
+                <span class="shrink-0" title={item.tags?.join(", ")}>+{hiddenTagCount(item)}</span>
+              {/if}
+            </div>
+          {/if}
+          <RegistryAgentModel {item} models={agentModels} disabled={loading || actionId !== null} {onAction} />
+          {#if snapshot && historyAvailable(item)}
             {@const history = snapshot.history}
-            <div class="space-y-1 text-xs">
-              {#if history?.id === item.id && closed !== history}
+            {#if history?.id === item.id && closed !== history}
+              <div class="space-y-1 text-xs">
                 <button type="button" class="rounded px-1 py-1 hover:bg-panel-hover" onclick={() => closed = history}>Close history</button>
                 <p class="break-all font-mono text-muted-foreground">{history.path}</p>
                 <div class="max-h-36 overflow-auto">
@@ -444,11 +454,8 @@
                     <p class="text-muted-foreground">Matches the current publication.</p>
                   {/if}
                 {/if}
-              {:else}
-                <button type="button" disabled={remoteBusy} class="rounded px-1 py-1 text-muted-foreground hover:bg-panel-hover hover:text-foreground disabled:opacity-50"
-                  onclick={() => historyAction(item)}>{actionId === item.id + ":history" ? "Loading…" : "History"}</button>
-              {/if}
-            </div>
+              </div>
+            {/if}
           {/if}
         </article>
         {/each}

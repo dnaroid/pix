@@ -47,7 +47,7 @@
   import type { ProjectDocumentsSnapshot } from "../lib/project-documents";
   import {
     type RegistryActionRequest,
-    type RegistryDiffIntent,
+    type RegistryDiffIntent, type RegistryFileAction,
     type RegistryDiffState,
     type RegistryItem,
     type RegistryProjectArtifact,
@@ -244,6 +244,7 @@
     onRegistryCleanKnownProjects,
     onRegistryAction,
     onRegistryDiff,
+    onRegistryFile,
     onRegistryCloseDiff,
     onRegistryConfirmReview,
     onRegistryProjectChange,
@@ -374,6 +375,7 @@
     onRegistryCleanKnownProjects: () => void;
     onRegistryAction: (request: RegistryActionRequest, actionId: string) => void;
     onRegistryDiff: (item: RegistryItem, intent?: RegistryDiffIntent) => void;
+    onRegistryFile: (path: string, action: RegistryFileAction) => void;
     onRegistryCloseDiff: () => void;
     onRegistryConfirmReview: (writeConflictMarkers?: boolean) => void;
     onRegistryProjectChange: (artifact: RegistryProjectArtifact, reload: boolean) => void;
@@ -1334,6 +1336,7 @@
             onAction={onRegistryAction}
             onOpenProjectArtifact={openRegistryProjectArtifact}
             onDiff={onRegistryDiff}
+            onFile={onRegistryFile}
             onCloseDiff={onRegistryCloseDiff}
             onConfirmReview={onRegistryConfirmReview}
           />
