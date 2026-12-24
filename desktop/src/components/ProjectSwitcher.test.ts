@@ -142,9 +142,9 @@ describe("ProjectSwitcher project opening actions", () => {
     expect(switcherSource).toContain("if (open && externalTrigger === invoker) return close(true);");
     expect(switcherSource).toMatch(/handleWindowClick[\s\S]*?if \(outside\(event\.target\)\) close\(\);/);
   });
-  it("anchors the rail-opened menu beside the rail when the titlebar badge is hidden", () => {
+  it("anchors the rail-opened menu below the titlebar when the badge is hidden", () => {
     expect(switcherSource).toContain("{#if !hideTrigger}");
-    expect(switcherSource).toContain("anchor = hideTrigger ? { left: rect.right + 4, top: rect.top } : undefined;");
+    expect(switcherSource).toContain("top: rect.bottom + 4");
     expect(switcherSource).toContain('anchor ? "fixed z-[100]"');
   });
 });

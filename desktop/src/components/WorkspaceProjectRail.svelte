@@ -4,13 +4,20 @@
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import { projectAbbreviation, projectFolderHue } from "../lib/recent-projects";
-  import { projectRailLayout, projectSignals, type ProjectRail, type ProjectSummary } from "../app/project-rail";
+  import { navigateToolbar, projectRailLayout, projectSignals, type ProjectRail, type ProjectSummary } from "../app/project-rail";
   import { createSidebarMenuController } from "./sidebar-indicator-menu-controller.svelte";
 
-  let { rail, layout, onNavigate, entry }: {
-    rail: ProjectRail; layout: ReturnType<typeof projectRailLayout>; entry: string; onNavigate: (event: KeyboardEvent) => void;
-  } = $props();
+  let { rail, width }: { rail: ProjectRail; width: number } = $props();
   const items = $derived(rail.items);
+  const layout = $derived(projectRailLayout(items, width));
+  let toolbar: HTMLElement;
+  let focused = $state("");
+  const entry = $derived(focused === "add" || layout.visible.some(item => String(item.owner.id) === focused)
+    ? focused : String(layout.visible.find(item => item.selected)?.owner.id ?? layout.visible[0]?.owner.id ?? "add"));
+
+  function onNavigate(event: KeyboardEvent) {
+    navigateToolbar(Array.from(toolbar.querySelectorAll<HTMLButtonElement>("[data-project-item]")), event, "horizontal");
+  }
   const action = $derived(layout.overflow ? "All open projects and Add project" + (layout.attention ? ", hidden project needs attention" : "") + (layout.running ? ", hidden project is working" : "") : "Add project");
   let target = $state.raw<ProjectSummary["owner"]>();
   let actionButton: HTMLButtonElement;
@@ -28,8 +35,8 @@
     return [
       { label: "Show pending question", disabled: !item.waiting, run: () => rail.select(owner, question) },
       { label: "Icon and color…", run: () => rail.customize(owner) },
-      { label: "Move up", disabled: !index, run: () => rail.move(owner, index - 1) },
-      { label: "Move down", disabled: index === items.length - 1, run: () => rail.move(owner, index + 1) },
+      { label: "Move left", disabled: !index, run: () => rail.move(owner, index - 1) },
+      { label: "Move right", disabled: index === items.length - 1, run: () => rail.move(owner, index + 1) },
       { label: "Close project", run: () => rail.close(owner) },
     ];
   });
@@ -63,13 +70,14 @@
   <span class="working" aria-hidden="true"><LoaderCircle class="size-3 animate-spin text-tool-info motion-reduce:animate-none" strokeWidth={3} /></span>
 {/snippet}
 
+<div bind:this={toolbar} class="flex shrink-0 items-center border-r border-border" role="toolbar" aria-label="Projects" aria-orientation="horizontal">
 {#each layout.visible as item (item.owner)}
   {@const { owner, selected } = item}
   {@const signal = projectSignals(item)}
   <button type="button" class="project-button" data-attention={signal.attention}
     data-project-item tabindex={entry === String(owner.id) ? 0 : -1} aria-pressed={selected} title={signal.label} aria-label={signal.label}
     aria-haspopup="menu" onclick={event => rail.select(owner, signal.session, event.detail === 0)} onkeydown={event => keydown(event, item)}
-    oncontextmenu={event => open(event, item)}
+    onfocus={() => focused = String(owner.id)} oncontextmenu={event => open(event, item)}
     draggable="true"
     ondragstart={event => { dragging = owner; event.dataTransfer?.setData("application/x-pix-project", String(owner.id)); }}
     ondragover={event => { if (dragging) event.preventDefault(); }}
@@ -87,13 +95,13 @@
 <button bind:this={actionButton} class="project-button text-muted-foreground" type="button" data-attention={layout.attention} data-project-item tabindex={entry === "add" ? 0 : -1}
   aria-label={action} title={action} aria-haspopup={items.length ? "menu" : undefined}
   aria-expanded={layout.overflow ? !!menu.state.tab && !target : undefined}
-  onkeydown={onNavigate} onclick={event => layout.overflow ? open(event) : rail.add(actionButton)}>
+  onfocus={() => focused = "add"} onkeydown={onNavigate} onclick={event => layout.overflow ? open(event) : rail.add(actionButton)}>
   <span class="project-icon size-7 place-items-center">
     {#if layout.overflow}<Ellipsis size={16} aria-hidden="true" />{:else}<Plus size={16} aria-hidden="true" />{/if}
     {#if layout.running}{@render working()}{/if}
   </span>
 </button>
-<div class="my-1 h-px w-4 shrink-0 bg-sidebar-border"></div>
+</div>
 {#if menu.state.position}
   <div bind:this={menu.state.element} class="fixed z-[100] max-h-[calc(100vh-1rem)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
     style:left={`${menu.state.position.left}px`} style:top={`${menu.state.position.top}px`}
@@ -107,13 +115,10 @@
 {/if}
 
 <style>
-  /* The selected row matches the active panel button: full-height left border on the canvas color. */
   .project-button {
-    /* Explicit height: WebKit does not center button grid content when only flex-basis sets the row size. */
-    position: relative; isolation: isolate; display: grid; place-items: center; width: 100%; height: 36px; flex: none;
-    border-left: 2px solid transparent;
+    position: relative; isolation: isolate; display: grid; place-items: center; width: 36px; height: 100%; flex: none;
   }
-  .project-button[aria-pressed="true"] { border-left-color: var(--primary); background-color: var(--background); }
+  .project-button[aria-pressed="true"] { box-shadow: inset 0 2px var(--primary); background-color: var(--background); }
   .project-button:hover { background-color: var(--chrome-hover); color: var(--foreground); }
   .project-icon { position: relative; display: grid; }
   .working {

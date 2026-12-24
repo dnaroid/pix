@@ -161,3 +161,5 @@ describe("WorkbenchTabs desktop interaction", () => {
     expect(source).not.toContain('h-[7px] w-[7px] shrink-0 rounded-full border');
   });
 });
+    expect(titlebarSource).toContain("<WorkspaceProjectRail ");
+    expect(titlebarSource.indexOf("<WorkspaceProjectRail ")).toBeLessThan(titlebarSource.indexOf("<WorkbenchTabs "));

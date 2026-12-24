@@ -26,7 +26,10 @@ without blocking desktop interactions.
 - The window title bar does not contain a project selector. Instead, immediately
   after the platform/native-control inset it shows a compact non-interactive
   colored square with a two-letter abbreviation for the active project before
-  the workbench tabs. The square fill follows the same project identity color as
+  the workbench tabs. When the multi-project rail is shown, the badge is hidden
+  and the horizontal project rail occupies that leading titlebar position (see
+  [workspace navigation](../workbench/desktop-workspace-navigation.md#project-rail)).
+  The square fill follows the same project identity color as
   the status-bar project name and recent-project badges, including
   `.pi/workspace.jsonc` overrides and
   the deterministic full-path fallback hue. On macOS the webview still extends

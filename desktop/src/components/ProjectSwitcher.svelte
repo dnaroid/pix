@@ -153,7 +153,7 @@
     if (open && externalTrigger === invoker) return close(true);
     externalTrigger = invoker;
     const rect = invoker.getBoundingClientRect();
-    anchor = hideTrigger ? { left: rect.right + 4, top: rect.top } : undefined;
+    anchor = hideTrigger ? { left: Math.max(8, Math.min(rect.left, window.innerWidth - 328)), top: rect.bottom + 4 } : undefined;
     if (!open) toggle();
   }
 

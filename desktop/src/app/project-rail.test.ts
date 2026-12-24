@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { WindowProjects } from "./window-projects.svelte";
-import { navigateToolbar, projectRailLayout, projectSignals, toolbarOrder, type ProjectSummary } from "./project-rail";
+import { navigateToolbar, projectRailLayout, projectSignals, type ProjectSummary } from "./project-rail";
 
 function fixture(count: number) {
   const projects = new WindowProjects();
@@ -11,38 +11,27 @@ function fixture(count: number) {
   return { projects, items };
 }
 
-it.each([380, 820])("keeps the active project, order, hidden questions and one toolbar at window height %i", height => {
+it.each([480, 720, 1440])("keeps the active project, order, hidden questions and room for tabs at titlebar width %i", width => {
   for (const count of [1, 5, 15]) {
     const { items } = fixture(count);
-    const available = height - 36 - 28;
-    const { visible, attention, running, overflow } = projectRailLayout(items, available);
+    const { visible, attention, running, overflow } = projectRailLayout(items, width);
     expect(visible.at(-1)).toBe(items.at(-1));
     expect(visible).toEqual(items.slice(-visible.length));
-    expect(visible.length * 36 + 41).toBeLessThanOrEqual((available - 12) / 3);
-    expect(visible).toHaveLength(Math.min(count, height === 380 ? 1 : 5));
+    expect(visible.length * 36 + 37).toBeLessThanOrEqual(width / 3);
+    expect(visible).toHaveLength(Math.min(count, width === 480 ? 3 : width === 720 ? 5 : 12));
     expect(overflow).toBe(count > visible.length);
     expect(attention).toBe(overflow ? "input" : undefined);
     expect(running).toBe(false);
-    for (const logs of [false, true]) {
-      const panels = ["project", "wiki", ...(logs ? ["logs"] : []), "settings"];
-      const order = toolbarOrder(visible, panels);
-      const focus = vi.fn();
-      const scroll = vi.fn();
-      const elements = order.map(id => ({ focus: () => focus(id), scrollIntoView: scroll })) as unknown as HTMLElement[];
-      const key = (id: string, key: string) => navigateToolbar(elements, {
-        currentTarget: elements[order.indexOf(id)], key, preventDefault: vi.fn(),
-      } as unknown as KeyboardEvent);
-      key("project", "ArrowUp");
-      key("add", "ArrowDown");
-      key("add", "End");
-      key("settings", "ArrowUp");
-      key("settings", "Home");
-      key("wiki", "Enter");
-      key("wiki", " ");
-      expect(focus.mock.calls.flat()).toEqual(["add", "project", "settings", logs ? "logs" : "wiki", String(visible[0]!.owner.id)]);
-      expect(scroll).toHaveBeenCalledTimes(5);
-    }
   }
+});
+
+it.each(["horizontal", "vertical"] as const)("navigates the %s toolbar independently", orientation => {
+  const focus = vi.fn();
+  const elements = [0, 1, 2].map(id => ({ focus: () => focus(id), scrollIntoView: vi.fn() })) as unknown as HTMLElement[];
+  for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter", " "]) {
+    navigateToolbar(elements, { currentTarget: elements[0], key, preventDefault: vi.fn() } as unknown as KeyboardEvent, orientation);
+  }
+  expect(focus.mock.calls.flat()).toEqual([2, 1, 0, 2]);
 });
 
 it("retains all reasons, prioritizes questions, and distinguishes matching names", () => {
@@ -66,9 +55,9 @@ it("opens the session behind the shown attention", () => {
 });
 
 it("reports work and the strongest attention of overflowed projects only", () => {
-  const { items } = fixture(4);
+  const { items } = fixture(5);
   const idle = items.map(item => ({ ...item, waiting: false }));
-  const layout = (changes: Partial<ProjectSummary>[]) => projectRailLayout(idle.map((item, i) => ({ ...item, ...changes[i] })), 380 - 64);
+  const layout = (changes: Partial<ProjectSummary>[]) => projectRailLayout(idle.map((item, i) => ({ ...item, ...changes[i] })), 480);
   expect(layout([{}, {}, {}, { running: true, waiting: true }])).toMatchObject({ attention: undefined, running: false });
   expect(layout([{ completed: true }, { running: true }])).toMatchObject({ attention: "finished", running: true });
   expect(layout([{ completed: true }, { waiting: true }])).toMatchObject({ attention: "input", running: false });

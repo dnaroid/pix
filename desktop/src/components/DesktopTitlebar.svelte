@@ -8,7 +8,8 @@
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import type { DesktopBuildStatus } from "../app/desktop-watch-restart.svelte";
   import { getContext, type ComponentProps } from "svelte";
-  import { PROJECT_RAIL } from "../app/project-rail";
+  import WorkspaceProjectRail from "./WorkspaceProjectRail.svelte";
+  import { PROJECT_RAIL, type ProjectRail } from "../app/project-rail";
   import ProjectSwitcher from "./ProjectSwitcher.svelte";
   import SessionSelector from "./SessionSelector.svelte";
   import WorkbenchTabs from "./WorkbenchTabs.svelte";
@@ -36,8 +37,9 @@
   } = $props();
 
   let switcher = $state.raw<ReturnType<typeof ProjectSwitcher>>();
-  // The project rail shows the project identity; the titlebar keeps only its menu.
-  const projectRail = getContext(PROJECT_RAIL) !== undefined;
+  const rail = getContext<ProjectRail | undefined>(PROJECT_RAIL);
+  const projectRail = rail !== undefined;
+  let width = $state(0);
   export function openProjects(trigger: HTMLElement) {
     switcher?.openFrom(trigger);
   }
@@ -54,12 +56,16 @@
 </script>
 
 <header
+  bind:clientWidth={width}
   use:titlebarRegionDrag
   class="flex min-w-0 select-none items-stretch border-b border-border bg-window-titlebar text-chrome-foreground"
   data-tauri-drag-region
 >
   <div use:titlebarRegionDrag class={["shrink-0", isMacOS ? "w-[76px]" : "w-3"]} data-tauri-drag-region></div>
 
+  {#if rail}
+    <WorkspaceProjectRail {rail} {width} />
+  {/if}
   {#if projectSwitcher?.workspace}
     <ProjectSwitcher bind:this={switcher} {...projectSwitcher} variant="titlebar" hideTrigger={projectRail} />
   {/if}

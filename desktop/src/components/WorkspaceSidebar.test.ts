@@ -86,7 +86,7 @@ describe("WorkspaceSidebar project sizing", () => {
 
   it("lets any sidebar view grow until the main workspace reaches its minimum width", () => {
     expect(layoutControllerSource).toContain("const MIN_MAIN_WORKSPACE_WIDTH = 280");
-    expect(layoutControllerSource).toContain("viewportWidth - ACTIVITY_BAR - MIN_MAIN_WORKSPACE_WIDTH");
+    expect(layoutControllerSource).toContain("viewportWidth - ACTIVITY_BAR_WIDTH - MIN_MAIN_WORKSPACE_WIDTH");
     expect(layoutControllerSource).not.toContain("DEFAULT_MAX_WIDTH");
     expect(layoutControllerSource).not.toContain("SCRIPTS_MAX_WIDTH");
     expect(layoutControllerSource).toContain("SEARCH_MIN_WIDTH");
@@ -96,7 +96,8 @@ describe("WorkspaceSidebar project sizing", () => {
   it("treats the Activity Bar as one vertical keyboard toolbar", () => {
     expect(activityBarSource).toContain('role="toolbar"');
     expect(activityBarSource).toContain('aria-orientation="vertical"');
-    expect(activityBarSource).toContain("[data-project-item], [data-sidebar-tab]");
+    expect(activityBarSource).toContain("[data-sidebar-tab]");
+    expect(activityBarSource).not.toContain("WorkspaceProjectRail");
     expect(activityBarSource).toContain('navigateToolbar(buttons(), event)');
   });
 

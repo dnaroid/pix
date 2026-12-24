@@ -385,11 +385,15 @@ establish compatibility requirements.
 - `window-project-runtimes.svelte.ts` owns one runtime per opening. Switching
   replaces the keyed `ProjectView`, not the shared connection or the project
   runtime. Drafts, unsaved Preview edits and reading positions stay in memory.
-- Projects occupy the top of the activity toolbar, which is 40 px wide so 28 px
-  project icons fit in 36 px rows. The available
-  height determines the number of visible projects, including the selected
-  project. When necessary an overflow menu lists all projects and Add; its
-  trigger indicates hidden attention and hidden work. Panels scroll separately above Settings.
+- The project rail is a horizontal toolbar in the Desktop titlebar, placed after
+  the macOS traffic-light inset and before the workbench tabs. Each project
+  button is 36 px wide with a 28 px icon. The visible count is limited to one
+  third of the titlebar width, reserving one 36 px action button; at minimum
+  capacity the rail still shows one project plus the action. The selected
+  project stays visible. When necessary an overflow menu lists all projects and
+  Add; its trigger indicates hidden attention and hidden work.
+- The separate Activity Bar is a 30 px vertical column that contains only
+  workspace views; it holds no project buttons.
 - Attention means a project whose sessions wait for user input, or a
   non-selected project with finished work you have not viewed yet. Its whole
   row flashes, the icon gets a 2 px ring and pulses in scale (1.1 s cycle).
@@ -399,16 +403,16 @@ establish compatibility requirements.
 - A project with at least one running session shows a small spinner at the
   icon's lower right corner, including the selected project. It can appear
   together with attention and is static under `prefers-reduced-motion`.
-- The selected project uses the active panel button's treatment: a 2 px primary
-  left border over the full row height and the `background` color. The rail carries the project identity, so the titlebar
+- The selected project has a 2 px primary indicator along the top edge of its
+  button and the `background` color. The rail carries the project identity, so the titlebar
   project badge is hidden while the rail is shown.
-- Rail entries use the same keyboard composite model: Arrow/Home/End move
-  focus, and an entry's Enter/Space/click selects its project. When the entry
+- Rail entries use the same keyboard composite model: Left/Right and Home/End
+  move focus, and an entry's Enter/Space/click selects its project. When the entry
   shows attention, the same action (also from the overflow menu) opens the
   session behind it: the first pending question, otherwise the unread session
   that finished first. A question without a session only selects the project.
-- Add opens the existing titlebar `ProjectSwitcher` menu, anchored beside the
-  rail, for recent projects or a folder choice. An empty window uses the folder
+- Add opens the existing titlebar `ProjectSwitcher` menu, anchored below the
+  Add button, for recent projects or a folder choice. An empty window uses the folder
   chooser directly.
 - A project context menu (right-click, Context Menu key or Shift+F10) offers
   the pending question, Icon and color… (shows the project and opens its

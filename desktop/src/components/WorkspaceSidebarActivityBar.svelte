@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { getContext } from "svelte";
-  import WorkspaceProjectRail from "./WorkspaceProjectRail.svelte";
-  import { PROJECT_RAIL, PROJECT_RAIL_WIDTH, projectRailLayout, navigateToolbar, toolbarOrder, type ProjectRail } from "../app/project-rail";
+  import { navigateToolbar } from "../app/project-rail";
   import Blocks from "@lucide/svelte/icons/blocks";
   import BookOpen from "@lucide/svelte/icons/book-open";
   import ChartColumn from "@lucide/svelte/icons/chart-column";
@@ -56,20 +54,16 @@
   let activityBar = $state<HTMLElement | null>(null);
   const visibleTabs = $derived(SIDEBAR_TABS.filter(tab => tab !== "logs" || logsEnabled));
 
-  const rail = getContext<ProjectRail | undefined>(PROJECT_RAIL);
-  let height = $state(0);
   let focused = $state("");
-  const layout = $derived(rail ? projectRailLayout(rail.items, height) : undefined);
-  const order = $derived(toolbarOrder(layout?.visible, visibleTabs));
-  const entry = $derived(order.includes(focused) ? focused : visibleTabs.includes(activeTab) ? activeTab : "project");
+  const entry = $derived(visibleTabs.find(tab => tab === focused) ?? activeTab);
 
   function buttons() {
-    return Array.from(activityBar?.querySelectorAll<HTMLButtonElement>("[data-project-item], [data-sidebar-tab]") ?? []);
+    return Array.from(activityBar?.querySelectorAll<HTMLButtonElement>("[data-sidebar-tab]") ?? []);
   }
 
   function remember(event: FocusEvent) {
     const index = buttons().indexOf(event.target as HTMLButtonElement);
-    if (index >= 0) focused = order[index]!;
+    if (index >= 0) focused = visibleTabs[index]!;
   }
 
   function navigate(event: KeyboardEvent) {
@@ -103,17 +97,12 @@
 
 <div
   bind:this={activityBar}
-  bind:clientHeight={height}
   onfocusin={remember}
-  style:width={rail ? `${PROJECT_RAIL_WIDTH}px` : undefined}
   class="flex h-full w-[30px] shrink-0 flex-col items-center border-r border-sidebar-border bg-[var(--workspace-chrome-background)] pt-1 pb-2"
   role="toolbar"
   aria-label="Workspace views"
   aria-orientation="vertical"
 >
-  {#if rail && layout}
-    <WorkspaceProjectRail {rail} {layout} {entry} onNavigate={navigate} />
-  {/if}
   <div class="min-h-0 w-full flex-1 overflow-y-auto [scrollbar-width:none]">
   <button
     class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("project") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}

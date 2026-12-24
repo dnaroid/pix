@@ -13,14 +13,11 @@ const MIN_MAIN_WORKSPACE_WIDTH = 280;
 
 interface WorkspaceSidebarLayoutControllerOptions {
   readonly activeTab: () => SidebarIndicatorTab;
-  /** Multi-project mode widens the rail; defaults to the compact 30px rail. */
-  readonly activityBarWidth?: number;
 }
 
 export function createWorkspaceSidebarLayoutController(options: WorkspaceSidebarLayoutControllerOptions) {
   const WIDTH_KEY = windowLayoutKey("taskSidebarWidth");
   const COLLAPSED_KEY = windowLayoutKey("taskSidebarCollapsed");
-  const ACTIVITY_BAR = options.activityBarWidth ?? ACTIVITY_BAR_WIDTH;
   let collapsed = $state(false);
   let projectSwitcherMinimumWidth = $state(MIN_WIDTH);
   let sidebarWidth = $state(DEFAULT_WIDTH);
@@ -34,11 +31,11 @@ export function createWorkspaceSidebarLayoutController(options: WorkspaceSidebar
   const activeMinWidth = $derived(sidebarMinWidth(options.activeTab()));
   const activeMaxWidth = $derived(Math.max(
     activeMinWidth,
-    viewportWidth - ACTIVITY_BAR - MIN_MAIN_WORKSPACE_WIDTH,
+    viewportWidth - ACTIVITY_BAR_WIDTH - MIN_MAIN_WORKSPACE_WIDTH,
   ));
   const expandedWidth = $derived(clampWidth(sidebarWidth, activeMinWidth, activeMaxWidth));
-  const renderedWidth = $derived(ACTIVITY_BAR + (collapsed ? 0 : expandedWidth));
-  const renderedMinWidth = $derived(ACTIVITY_BAR + (collapsed ? 0 : activeMinWidth));
+  const renderedWidth = $derived(ACTIVITY_BAR_WIDTH + (collapsed ? 0 : expandedWidth));
+  const renderedMinWidth = $derived(ACTIVITY_BAR_WIDTH + (collapsed ? 0 : activeMinWidth));
 
   function mount(savedCollapsed?: boolean): () => void {
     const updateViewportWidth = (): void => {

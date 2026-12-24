@@ -91,7 +91,6 @@
   import ProjectSwitcher from "./ProjectSwitcher.svelte";
   import SettingsPanel from "./SettingsPanel.svelte";
   import WorkspaceSidebarActivityBar from "./WorkspaceSidebarActivityBar.svelte";
-  import { PROJECT_RAIL, PROJECT_RAIL_WIDTH } from "../app/project-rail";
   import { createRegistryPlansView } from "./registry-plans-view.svelte";
   import { createWorkspaceSidebarLayoutController } from "./workspace-sidebar-layout-controller.svelte";
   import { createWorkspaceSidebarProjectSettingsController } from "./workspace-sidebar-project-settings-controller.svelte";
@@ -428,7 +427,6 @@
   const searchIndexController = $derived(searchIndexOwner.controller);
   const layoutController = createWorkspaceSidebarLayoutController({
     activeTab: () => activeTab,
-    activityBarWidth: getContext(PROJECT_RAIL) ? PROJECT_RAIL_WIDTH : undefined,
   });
   const projectSettingsController = createWorkspaceSidebarProjectSettingsController({
     workspace: () => workspace,

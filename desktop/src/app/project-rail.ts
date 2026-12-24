@@ -3,8 +3,6 @@ import { projectName } from "../lib/recent-projects";
 import type { WindowProject } from "./window-projects.svelte";
 
 export const PROJECT_RAIL = Symbol("project-rail");
-/** The activity rail widens in multi-project mode so 28px project icons fit. */
-export const PROJECT_RAIL_WIDTH = 40;
 
 export type ProjectSummary = {
   owner: WindowProject;
@@ -56,9 +54,9 @@ export function projectSignals(item: ProjectSummary) {
   };
 }
 
-// Reserve a 36px action, 5px divider and at least one 36px project.
-export function projectRailLayout(items: readonly ProjectSummary[], height: number) {
-  const capacity = Math.max(1, Math.floor(((height - 12) / 3 - 41) / 36));
+// Keep two thirds of the titlebar for tabs and window controls, except at minimum capacity.
+export function projectRailLayout(items: readonly ProjectSummary[], width: number) {
+  const capacity = Math.max(1, Math.floor((width / 3 - 1) / 36) - 1);
   const active = items.findIndex(item => item.selected);
   const start = Math.max(0, active - capacity + 1);
   const visible = items.slice(start, start + capacity);
@@ -69,13 +67,9 @@ export function projectRailLayout(items: readonly ProjectSummary[], height: numb
   return { visible, overflow, attention, running: hidden.some(item => item.running) };
 }
 
-export function toolbarOrder(visible: readonly ProjectSummary[] | undefined, panels: readonly string[]) {
-  return visible ? [...visible.map(item => String(item.owner.id)), "add", ...panels] : panels;
-}
-
-export function navigateToolbar(elements: readonly HTMLElement[], event: KeyboardEvent) {
+export function navigateToolbar(elements: readonly HTMLElement[], event: KeyboardEvent, orientation: "horizontal" | "vertical" = "vertical") {
   const index = elements.indexOf(event.currentTarget as HTMLElement);
-  const next = linearFocusIndex(index, event.key, elements.length, "vertical", true);
+  const next = linearFocusIndex(index, event.key, elements.length, orientation, true);
   if (next === null) return;
   event.preventDefault();
   elements[next]?.focus({ preventScroll: true });
