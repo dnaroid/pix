@@ -8,7 +8,7 @@ import { planOwners } from "../lib/project-task-plans";
 import { projectTaskDisplayLabel } from "../lib/project-tasks";
 import type { SubagentSessionNavigation } from "./desktop-subagent-navigation";
 import { createSessionStepNavigation } from "./session-step-navigation";
-import { workspaceRelativePath } from "../lib/background-jobs";
+import { openBackgroundJobLog } from "./background-job-log";
 import { loadedSessionSkills } from "../lib/session-skills";
 
 export function createDesktopShellViewModelServices(
@@ -137,11 +137,7 @@ export function createDesktopShellViewModelServices(
     quotaWait: options.quotaWait,
     headsUp: options.headsUp,
     backgroundJobs: options.backgroundJobs,
-    openBackgroundJobLog: (path) => {
-      const relative = workspaceRelativePath(options.workspace(), path);
-      if (relative) void options.project.preview.openProjectFile(relative, "push");
-      else void options.project.preview.openLocalFile(path, "push");
-    },
+    openBackgroundJobLog: (path) => openBackgroundJobLog(options, path),
     openObserverSettings: options.openObserverSettings,
     subagentViewerState: subagentNavigation?.viewerState,
     openSubagentSession: subagentNavigation

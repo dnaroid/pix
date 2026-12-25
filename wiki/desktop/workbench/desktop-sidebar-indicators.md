@@ -21,7 +21,7 @@ Make the Workspace Activity Bar a compact live health/status rail. Warning and e
 
 ## Scope
 
-- Centralize Activity Bar indicator policy for Project, Work (Tasks and Plans), Source Control, Registry, Launch Commands, Search indexes, Usage, Language Servers, and Settings. Wiki and optional Logs are also rail destinations; their presence does not imply an indicator.
+- Centralize Activity Bar indicator policy for Project, Work (Tasks and Plans), Source Control, Registry, Launch Commands, Search indexes, Usage, Language Servers, and Settings. Wiki, Processes and optional Logs are also rail destinations; their presence does not imply an indicator.
 - Use a cheap workspace poll for filesystem/config/local-Git/runtime state that exists outside the currently mounted panel, plus a separate sparse remote-Git freshness probe that never turns the fast poll into network work.
 - Reuse already-pushed remote Registry state and backend terminal events; detect local Registry dirtiness inside the shared indicator service without running Registry Git/network work. Search indexes reuse their workspace-owned read-only monitor.
 - Distinguish persistent conditions from unseen failure events.
@@ -51,8 +51,8 @@ Make the Workspace Activity Bar a compact live health/status rail. Warning and e
 - The currently remembered workspace view owns the toolbar's roving Tab stop,
   including when its panel is collapsed.
 - ArrowUp/ArrowDown move focus in rendered order: Project, Wiki, Work,
-  Source Control, Registry, Launch Commands, Search indexes, Usage, Language
-  Servers, optional Logs, and Settings; Home/End move to the bounds and
+  Source Control, Registry, Launch Commands, Processes, Search indexes, Usage,
+  Language Servers, optional Logs, and Settings; Home/End move to the bounds and
   movement wraps at the rail ends.
 - Moving keyboard focus does not activate or expand a view. Enter/Space/click
   retains the existing `selectTab` behavior, including collapsing the current

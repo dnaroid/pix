@@ -79,6 +79,7 @@ mod project_file_history;
 mod project_file_search;
 mod project_icon;
 mod project_onboarding;
+mod project_processes;
 mod project_relocation;
 mod project_storage;
 mod project_tasks_sqlite;
@@ -9090,6 +9091,9 @@ pub fn run() {
             package_terminal_stop_workspace,
             package_terminal_activity,
             package_terminal_assign_launch,
+            project_processes::project_processes,
+            project_processes::project_process_stop,
+            project_processes::app_icon::project_process_app_icon,
             local_file_exists,
             local_path_kind,
             project_relocation::project_identity,

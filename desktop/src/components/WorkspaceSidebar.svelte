@@ -70,6 +70,8 @@
   import RegistryPanel from "./RegistryPanel.svelte";
   import SearchIndexPanel from "./SearchIndexPanel.svelte";
   import LspPanel from "./LspPanel.svelte";
+  import ProcessesPanel from "./ProcessesPanel.svelte";
+  import type { ProjectBackgroundJob } from "../lib/project-processes";
   import UsagePanel, { type UsagePanelHandle } from "./usage/UsagePanel.svelte";
   import type { UsageSessionTarget } from "../lib/usage-stats";
   import LogsPanel from "./LogsPanel.svelte";
@@ -131,6 +133,7 @@
     git: "Source Control",
     registry: "Registry",
     scripts: "Launch Commands",
+    processes: "Processes",
     search: "Search Indexes",
     usage: "Usage",
     lsp: "Language Servers",
@@ -143,6 +146,9 @@
     lspClient,
     lspSessionId,
     providerStatuses = [],
+    backgroundJobs = [],
+    onStopBackgroundJob = () => {},
+    onOpenBackgroundJobLog = () => {},
     settingsConfigOptions,
     visibleModelRefs,
     rememberedThinkingByModel = {},
@@ -269,6 +275,9 @@
     lspClient: AcpClient | null;
     lspSessionId: string | null;
     providerStatuses?: readonly RuntimeStatus[];
+    backgroundJobs?: readonly ProjectBackgroundJob[];
+    onStopBackgroundJob?: (sessionId: string, jobId: string) => void | Promise<void>;
+    onOpenBackgroundJobLog?: (path: string) => void;
     settingsConfigOptions: SessionConfigOption[];
     visibleModelRefs?: readonly string[];
     rememberedThinkingByModel?: Readonly<Record<string, string>>;
@@ -415,6 +424,7 @@
     }
   });
   let usagePanel = $state<UsagePanelHandle | null>(null);
+  let processesPanel = $state<{ refresh: () => void } | null>(null);
   const usageRefresh = $derived(usagePanel?.refreshState() ?? { busy: false, disabled: true });
   let settingsPanel = $state<SettingsPanelHandle | null>(null);
   let projectExplorer = $state<{ revealPath: (path: string) => Promise<void> } | null>(null);
@@ -595,6 +605,13 @@
     if (activeTab !== tab || layoutController.collapsed) selectTab(tab);
   }
 
+  /** The terminal may belong to a workbench pane this list has not loaded yet. */
+  function openProcessTerminal(terminalId: string): void {
+    revealIndicatorTab("scripts");
+    void launchController.selectTerminal(terminalId);
+    if (!launchController.terminals.some(({ id }) => id === terminalId)) launchController.refresh();
+  }
+
   let wikiPanel = $state<{ create: (kind: "new-file" | "new-directory") => void; exportHtml: () => void; showInFiles: () => void; refresh: () => void; openChecks: () => void } | null>(null);
   export async function openWikiChecks(): Promise<void> {
     const target = workspace;
@@ -728,7 +745,7 @@
   function isSidebarTab(value: string | null): value is SidebarTab {
     // Restore selection before the async preference resolves; the preference
     // gates mounting and demotes to Tasks if the loaded value is disabled.
-    return value === "project" || value === "wiki" || value === "tasks" || value === "git" || value === "registry" || value === "scripts" || value === "search" || value === "usage" || value === "lsp" || value === "settings" || value === "logs";
+    return value === "project" || value === "wiki" || value === "tasks" || value === "git" || value === "registry" || value === "scripts" || value === "processes" || value === "search" || value === "usage" || value === "lsp" || value === "settings" || value === "logs";
   }
 
   function setActiveTab(tab: SidebarTab): void {
@@ -1104,6 +1121,13 @@
             onclick={() => launchController.refresh()}
             disabled={!workspace}
           ><RefreshCw class="h-3.5 w-3.5" aria-hidden="true" /></button>
+        {:else if activeTab === "processes"}
+          <button
+            class={iconButtonClass("sm", "chrome", { extra: "ml-auto" })}
+            type="button" title="Refresh processes" aria-label="Refresh processes"
+            onclick={() => processesPanel?.refresh()}
+            disabled={!workspace}
+          ><RefreshCw class="h-3.5 w-3.5" aria-hidden="true" /></button>
         {:else if activeTab === "wiki"}
           <div class="ml-auto flex shrink-0 items-center gap-0.5">
           <button class={iconButtonClass("sm", "chrome")} type="button" title="New page" aria-label="New page" disabled={!wikiReady} onclick={() => wikiPanel?.create("new-file")}><FilePlus class="h-3.5 w-3.5" aria-hidden="true" /></button>
@@ -1343,6 +1367,10 @@
       {:else if activeTab === "scripts"}
         <div id="workspace-scripts-panel" class="grid min-h-0 min-w-0 overflow-hidden" aria-label="Launch Commands">
           <PackageScriptsPanel {workspace} controller={launchController} bind:terminalView={launchTerminalView} />
+        </div>
+      {:else if activeTab === "processes"}
+        <div id="workspace-processes-panel" class="grid min-h-0 min-w-0 overflow-hidden" aria-label="Processes">
+          <ProcessesPanel bind:this={processesPanel} {workspace} jobs={backgroundJobs} onOpenTerminal={openProcessTerminal} onStopJob={onStopBackgroundJob} onOpenJobLog={onOpenBackgroundJobLog} />
         </div>
       {:else if activeTab === "search"}
         <div id="workspace-search-index-panel" class="grid min-h-0 min-w-0 overflow-hidden" aria-label="Search indexes">

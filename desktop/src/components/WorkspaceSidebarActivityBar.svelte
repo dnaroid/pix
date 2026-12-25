@@ -1,5 +1,6 @@
 <script lang="ts">
   import { navigateToolbar } from "../app/project-rail";
+  import Activity from "@lucide/svelte/icons/activity";
   import Blocks from "@lucide/svelte/icons/blocks";
   import BookOpen from "@lucide/svelte/icons/book-open";
   import ChartColumn from "@lucide/svelte/icons/chart-column";
@@ -26,6 +27,7 @@
     "git",
     "registry",
     "scripts",
+    "processes",
     "search",
     "usage",
     "lsp",
@@ -194,6 +196,16 @@
     aria-haspopup={indicators.scripts || scriptsHaveActions ? "menu" : undefined}
     onclick={() => onSelect("scripts")}
   ><Play class={["h-5 w-5", sidebarIconTone(indicators.scripts)]} aria-hidden="true" /></button>
+  <button
+    class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("processes") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
+    type="button" data-sidebar-tab tabindex={entry === "processes" ? 0 : -1}
+    title={activityTitle("processes", activeTab === "processes" && !collapsed ? "Hide Processes" : "Processes")}
+    aria-label={activityLabel("processes", "Project processes")} aria-controls="workspace-processes-panel"
+    aria-pressed={activeTab === "processes" && !collapsed}
+    onkeydown={(event) => handleKeydown(event, "processes")}
+    oncontextmenu={(event) => onIndicatorContext(event, "processes")}
+    onclick={() => onSelect("processes")}
+  ><Activity class={["h-5 w-5", sidebarIconTone(indicators.processes)]} aria-hidden="true" /></button>
   <button
     class={["relative grid h-10 w-full place-items-center border-l-2 hover:bg-chrome-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", selected("search") ? "border-l-primary bg-background text-foreground" : "border-l-transparent text-muted-foreground"]}
     type="button"

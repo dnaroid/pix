@@ -12,6 +12,7 @@ Project surfaces, Wiki, menus, windows, lifecycle warnings and navigation. Requi
 - [Desktop inactive-window pointer behavior](desktop-inactive-hover.md) — active
 - [Desktop menu keyboard navigation](desktop-menu-navigation.md) — active
 - [Desktop modal dialog lifecycle](desktop-modal-dialogs.md) — active
+- [Desktop Processes panel](desktop-processes-panel.md) — active
 - [Desktop project switcher and identity color](desktop-project-titlebar.md)
 - [Desktop project relocation](desktop-project-relocation.md) — active
 - [Desktop project Wiki](desktop-project-wiki.md) — active

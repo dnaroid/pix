@@ -40,6 +40,7 @@ The left Activity Bar exposes:
   review and safe repository tools;
 - **Registry** — private Git-backed skills/agents/project-state synchronization;
 - **Launch Commands** — saved launch commands, project package scripts and interactive terminals;
+- **Processes** — processes of the active project started by Pix (terminals, background jobs, language servers) and other processes in the project folder;
 - **Search indexes** — local and semantic search-store status by source;
 - **Usage** — Pix session usage across this project or all projects, with
   selectable time period and cost, token and call metrics;

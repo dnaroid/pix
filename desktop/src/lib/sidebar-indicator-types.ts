@@ -10,6 +10,7 @@ export type SidebarIndicatorTab =
   | "git"
   | "registry"
   | "scripts"
+  | "processes"
   | "search"
   | "usage"
   | "lsp"

@@ -117,6 +117,8 @@ all layers.
   job actions and id. Native details/summary keyboard toggling is preserved.
   The popover also provides Kill for live jobs, Open log (Desktop preview),
   Stop all and Stop orphans.
+  The Desktop Processes sidebar view also lists live jobs with Open log and
+  Stop background job actions.
   Controls send `/background-jobs …` to the ready runtime. Each command is
   deduplicated while pending, and errors from stale requests are dropped.
 

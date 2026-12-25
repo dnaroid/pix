@@ -32,6 +32,7 @@ fn stale_stop_does_not_close_replacement_stdin() {
     let queue = Arc::new(acp_queue::Queue::<StdinCommand>::new(16, 1));
     let (stop_tx, stop_rx) = mpsc::channel();
     *slot.running.lock().unwrap() = Some(RunningProcess {
+        pid: 0,
         generation: 2,
         stdin_tx: Some(queue.clone()),
         stop_tx,
@@ -193,6 +194,7 @@ fn startup_lock_does_not_block_send_or_stop_state_access() {
     let queue = Arc::new(acp_queue::Queue::new(100, 1));
     let (stop_tx, stop_rx) = mpsc::channel();
     *slot.running.lock().unwrap() = Some(RunningProcess {
+        pid: 0,
         generation: 1,
         stdin_tx: Some(queue.clone()),
         stop_tx,
@@ -219,6 +221,7 @@ fn cancellation_before_startup_publication_does_not_lose_stop() {
     let queue = Arc::new(acp_queue::Queue::new(100, 1));
     let (stop_tx, stop_rx) = mpsc::channel();
     let running = RunningProcess {
+        pid: 0,
         generation: 1,
         stdin_tx: Some(queue.clone()),
         stop_tx,
@@ -313,6 +316,7 @@ fn running_process(generation: u64, stdin: bool) -> (RunningProcess, ExitSignal)
     let (stop_tx, _stop_rx) = mpsc::channel();
     let exited: ExitSignal = Arc::new((Mutex::new(false), Condvar::new()));
     let process = RunningProcess {
+        pid: 0,
         generation,
         stdin_tx: stdin.then(|| Arc::new(acp_queue::Queue::new(16, 1))),
         stop_tx,

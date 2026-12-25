@@ -21,6 +21,8 @@ import type { createModelPreferencesStore } from "./model-preferences.svelte";
 import type { createProjectWorkspaceStore } from "./project-workspace.svelte";
 import type { createRegistryStore } from "./registry.svelte";
 import type { createSessionTabController } from "./session-tab-controller";
+import type { BackgroundJobsStore } from "./background-jobs.svelte";
+import type { ProjectBackgroundJob } from "../lib/project-processes";
 import type { createWorkspaceController } from "./workspace-controller";
 
 type SidebarProps = ComponentProps<typeof DesktopSidebar>["props"];
@@ -34,6 +36,10 @@ export function createDesktopSidebarViewModel(options: {
   client: () => AcpClient | null;
   lspSessionId: () => string | null;
   providerStatuses?: () => readonly RuntimeStatus[];
+  backgroundJobs?: BackgroundJobsStore;
+  /** The session runtime can accept a background-job command. */
+  sessionRuntimeReady?: (sessionId: string) => boolean;
+  openBackgroundJobLog?: (path: string) => void;
   configOptions: () => SessionConfigOption[];
   modelPreferences: ReturnType<typeof createModelPreferencesStore>;
   canUseSession: () => boolean;
@@ -112,6 +118,18 @@ export function createDesktopSidebarViewModel(options: {
     }
     return runs;
   });
+  const backgroundJobs = $derived.by<ProjectBackgroundJob[]>(() => {
+    const store = options.backgroundJobs;
+    if (!store) return [];
+    const titles = new Map(options.sessions().map((session) => [session.sessionId, session.title]));
+    const connected = options.client() !== null;
+    return store.live.map(({ sessionId, job }) => ({
+      sessionId, job,
+      sessionTitle: titles.get(sessionId) || "Untitled conversation",
+      canStop: connected && (options.sessionRuntimeReady?.(sessionId) ?? false),
+      stopping: store.isPending(sessionId, `/background-jobs kill ${job.id}`),
+    }));
+  });
   const onChooseWorkspace = () => void options.workspaceController.choose();
 
   const projectSwitcher = $derived.by<ProjectSwitcherProps>(() => ({
@@ -133,6 +151,9 @@ export function createDesktopSidebarViewModel(options: {
     lspClient: options.client(),
     lspSessionId: options.lspSessionId(),
     providerStatuses: options.providerStatuses?.() ?? [],
+    backgroundJobs,
+    onStopBackgroundJob: options.backgroundJobs?.kill,
+    onOpenBackgroundJobLog: options.openBackgroundJobLog,
     settingsConfigOptions: options.configOptions(),
     visibleModelRefs: options.modelPreferences.visibleModelRefs,
     rememberedThinkingByModel: options.modelPreferences.rememberedThinkingByModel,

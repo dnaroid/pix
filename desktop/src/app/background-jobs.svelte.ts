@@ -1,5 +1,5 @@
 import type { AcpClient } from "../lib/acp-client";
-import { backgroundJobsSnapshot, type BackgroundJobsSnapshot } from "../lib/background-jobs";
+import { backgroundJobsSnapshot, isLiveBackgroundJob, type BackgroundJob, type BackgroundJobsSnapshot } from "../lib/background-jobs";
 import type { SessionStateNotification } from "../lib/session-state";
 
 type BackgroundJobsStoreOptions = {
@@ -61,6 +61,11 @@ export function createBackgroundJobsStore(options: BackgroundJobsStoreOptions) {
 
   return {
     get running() { return [...snapshots.values()].some((snapshot) => snapshot.running > 0); },
+    /** Live jobs of every session that published a snapshot. */
+    get live(): { sessionId: string; job: BackgroundJob }[] {
+      return [...snapshots].flatMap(([sessionId, snapshot]) =>
+        snapshot.jobs.filter(isLiveBackgroundJob).map((job) => ({ sessionId, job })));
+    },
     state: (sessionId: string | null) => (sessionId ? snapshots.get(sessionId) : undefined),
     isPending: (sessionId: string | null, command: string) => !!sessionId && pending.has(`${sessionId}\u0000${command}`),
     handleSessionState,

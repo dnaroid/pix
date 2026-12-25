@@ -10,7 +10,7 @@ use serde::{
     Serialize,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt,
     io::{BufRead, BufReader, Read, Write},
     process::{ExitStatus, Stdio},
@@ -62,6 +62,7 @@ impl Default for ProcessSlot {
 
 struct RunningProcess {
     generation: u64,
+    pid: u32,
     stdin_tx: Option<Arc<acp_queue::Queue<StdinCommand>>>,
     stop_tx: mpsc::Sender<()>,
     exited: ExitSignal,
@@ -101,6 +102,37 @@ struct LinesPayload {
     window_label: String,
     generation: u64,
     lines: Vec<String>,
+}
+
+/// Live backend PIDs: the calling window's own one and those of every window.
+pub(super) fn backend_pids(
+    app: &AppHandle,
+    window_label: &str,
+) -> Result<(Option<u32>, HashSet<u32>), String> {
+    let slots: Vec<_> = app
+        .state::<AcpProcessState>()
+        .slots
+        .lock()
+        .map_err(|_| "ACP process state is poisoned".to_owned())?
+        .iter()
+        .map(|(label, slot)| (label == window_label, slot.clone()))
+        .collect();
+    let mut own = None;
+    let mut all = HashSet::new();
+    for (is_own, slot) in slots {
+        let running = slot
+            .running
+            .lock()
+            .map_err(|_| "ACP process state is poisoned".to_owned())?;
+        let Some(process) = running.as_ref() else {
+            continue;
+        };
+        all.insert(process.pid);
+        if is_own {
+            own = Some(process.pid);
+        }
+    }
+    Ok((own, all))
 }
 
 #[tauri::command]
@@ -178,6 +210,7 @@ fn start_process(app: AppHandle, window_label: String) -> Result<u64, String> {
         app.get_webview_window(&window_label).is_some(),
         RunningProcess {
             generation,
+            pid: child.id(),
             stdin_tx: Some(stdin_tx),
             stop_tx,
             exited: exited.clone(),

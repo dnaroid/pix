@@ -2,6 +2,7 @@ import { externalEditorLabel } from "../lib/desktop-config";
 import { desktopCommandShortcutLabel } from "../lib/desktop-commands";
 import { createDesktopSidebarViewModel } from "./desktop-sidebar-view-model.svelte";
 import { createDesktopTitlebarViewModel } from "./desktop-titlebar-view-model.svelte";
+import { openBackgroundJobLog } from "./background-job-log";
 import type { DesktopViewModelServicesOptions } from "./desktop-view-model-service-options";
 
 export function createDesktopNavigationViewModelServices(options: DesktopViewModelServicesOptions) {
@@ -38,6 +39,9 @@ export function createDesktopNavigationViewModelServices(options: DesktopViewMod
       if (draft) statuses.push(draft);
       return statuses;
     },
+    backgroundJobs: options.backgroundJobs,
+    sessionRuntimeReady: (sessionId) => options.sessions.runtime.isReady(sessionId),
+    openBackgroundJobLog: (path) => openBackgroundJobLog(options, path),
     contextCommands: () => options.state.runtimeReady && options.state.sessionId
       ? options.sessions.metadata.slashCommandsBySession.get(options.state.sessionId) ?? []
       : [],
