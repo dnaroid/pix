@@ -157,7 +157,7 @@ When loaded by Pix TUI or its Desktop-owned RPC process, the suite emits
 selected `suite:*` events through the same backend JSONL logger, with
 `module: "suite.<area>"`. Coverage includes module-load failures, DCP
 journal/progress/summarizer degradation, explicit search-index errors and
-incomplete passes, unexpected search-query failures, subagent launch and
+incomplete passes, unexpected search-query failures (including `suite:native-search-failed` and one-source `suite:native-source-failed`, with fixed text and storage codes only), subagent launch and
 handled-action failures, TODO/project-task persistence and operation errors,
 workspace grant failures, LSP broker startup, credential import/reload,
 provider/auth degradation, and web-search provider fallback. Expected

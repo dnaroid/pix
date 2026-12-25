@@ -1,7 +1,8 @@
 # 0066 — Consent-gated native repository embeddings without a history-index migration
 
 > Authorization/provider scope superseded by [0068](0068-global-semantic-configuration.md).
-> Native persistence and lifecycle rationale below remains applicable.
+> Retention of unreferenced vectors superseded by [0084](0084-delete-unused-repository-vectors.md).
+> Other native persistence and lifecycle rationale below remains applicable.
 
 - Status: accepted
 - Recorded: 2026-10-10

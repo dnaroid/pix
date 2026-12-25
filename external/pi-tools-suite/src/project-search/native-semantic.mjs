@@ -1,4 +1,5 @@
-import { chunkHit, checkStorage } from "./native-store.mjs";
+import { chunkHit, checkStorage, rollback } from "./native-store.mjs";
+import { documentInput } from "./native-vector-prune.mjs";
 import { openVectorStore } from "./native-vector-store.mjs";
 import { beginWrite, withProviderSlot } from "./source-work.mjs";
 import { readSafeFile } from "./native-scan.mjs";
@@ -25,8 +26,7 @@ function scopedChunks(store, request) {
   if (rows.length > 20000) throw new Error("Native chunk cap");
   return rows.map(row => {
     chunkHit(row, 0, request);
-    const text = `${row.path}\n${row.title}\n${row.content}`.slice(0, 8192);
-    return { row, text, digest: digest("document\0" + text) };
+    return { row, ...documentInput(row.path, row.title, row.content) };
   });
 }
 export function fuseRepositoryHits(lexical, semantic, request) {
@@ -97,7 +97,7 @@ async function semanticPass(store, request, generation, dependencies, documentOn
         if (dependencies.work) {
           await beginWrite(store.db, signal);
           try { dependencies.work.network(store.db); store.db.exec("COMMIT"); }
-          catch (error) { store.db.exec("ROLLBACK"); throw error; }
+          catch (error) { rollback(store.db); throw error; }
         }
         return (dependencies.embed ?? embedRepository)(inputs, config, key, AbortSignal.any([signal, controller.signal]));
       });

@@ -3,6 +3,7 @@ import { lstat, mkdir, open, realpath } from "node:fs/promises";
 import path from "node:path";
 import { sourcePath } from "./source-work.mjs";
 import { searchTokens, queryTerms, queryIdentifiers, preferDistinctFiles } from "./native-ranking.mjs";
+import { planVectorPrune, pruneVectors } from "./native-vector-prune.mjs";
 export { searchTokens } from "./native-ranking.mjs";
 
 export const MAX_DATABASE_BYTES = 256 * 1024 * 1024;
@@ -16,6 +17,12 @@ const definitions = new Map([
 const normalize = sql => sql.replace(/[\s;"`\[\]]/g, "").toLowerCase();
 const shadows = new Set(["data", "idx", "content", "docsize", "config"].map(s => `pix_native_fts_${s}`));
 const stampsSchema = "CREATE TABLE pix_native_stamps (path TEXT PRIMARY KEY, hash TEXT NOT NULL, stamp TEXT NOT NULL)";
+
+/** SQLite may already have rolled back (for example when the store is full). A second
+ * ROLLBACK then throws and would replace the error that explains the failure. */
+export function rollback(db) {
+  try { db.exec("ROLLBACK"); } catch { /* No transaction is left to roll back. */ }
+}
 
 async function safeDirectory(folder) {
   try { await mkdir(folder, { mode: 0o700 }); } catch (e) { if (e.code !== "EEXIST") throw e; }
@@ -93,7 +100,7 @@ export async function openStore(root, source = "code") {
         db.exec("UPDATE pix_native_meta SET version=2 WHERE singleton=1");
       }
       db.exec("COMMIT");
-    } catch (e) { db.exec("ROLLBACK"); throw e; }
+    } catch (e) { rollback(db); throw e; }
     const maxPages = Math.floor(MAX_DATABASE_BYTES / db.prepare("PRAGMA page_size").get().page_size);
     db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA max_page_count=${maxPages}`);
     await checkStorage(root, filename);
@@ -116,17 +123,22 @@ export function snapshot(store) {
     if (stamps.size > 10000) throw new Error("Native stamp cap");
     db.exec("COMMIT");
     return { ...meta, files, chunkCounts, stamps };
-  } catch (e) { db.exec("ROLLBACK"); throw e; }
+  } catch (e) { rollback(db); throw e; }
 }
 
-/** CAS protects against a slow scan replacing a newer completed generation. */
-export function publish(store, previous, scan) {
+/** CAS protects against a slow scan replacing a newer completed generation. Vectors the
+ * new snapshot does not use are deleted; `identity` names the configured embedding model. */
+export function publish(store, previous, scan, { identity } = {}) {
   const { db } = store;
+  const changed = previous.files.size !== scan.files.size || [...scan.files].some(([name, file]) => previous.files.get(name) !== file.hash);
+  const prune = planVectorPrune(db, previous, scan, { changed, identity });
   db.exec("BEGIN IMMEDIATE");
   try {
     validateNativeStore(db, store.root);
     const current = db.prepare("SELECT generation FROM pix_native_meta WHERE singleton=1").get().generation;
     if (current !== previous.generation) { db.exec("ROLLBACK"); return false; }
+    // Prune first: a store at its page limit needs the freed pages for the writes below.
+    if (prune) pruneVectors(db, prune);
     const removeChunks = db.prepare("DELETE FROM pix_native_chunks WHERE path=?");
     const removeFts = db.prepare("DELETE FROM pix_native_fts WHERE id IN (SELECT id FROM pix_native_chunks WHERE path=?)");
     const removeFile = db.prepare("DELETE FROM pix_native_files WHERE path=?");
@@ -149,14 +161,13 @@ export function publish(store, previous, scan) {
       }
     }
     if (db.prepare("SELECT COUNT(*) AS count FROM pix_native_chunks").get().count > 20000) throw new Error("Native index exceeds chunk cap");
-    const changed = previous.files.size !== scan.files.size || [...scan.files].some(([name, file]) => previous.files.get(name) !== file.hash);
     if (changed || !previous.completed_at) {
       db.prepare("UPDATE pix_native_meta SET generation=generation+?,completed_at=? WHERE singleton=1")
         .run(changed ? 1 : 0, new Date().toISOString());
     }
     db.exec("COMMIT");
     return true;
-  } catch (e) { db.exec("ROLLBACK"); throw e; }
+  } catch (e) { rollback(db); throw e; }
 }
 
 export function chunkHit(row, score, request) {
@@ -213,5 +224,5 @@ export function queryStore(store, request) {
       if (hits.length >= (request.limit || 10)) break;
     }
     return { hits, meta, capped: rows.length === 200 };
-  } catch (e) { if (db.inTransaction ?? true) { try { db.exec("ROLLBACK"); } catch {} } throw e; }
+  } catch (e) { rollback(db); throw e; }
 }

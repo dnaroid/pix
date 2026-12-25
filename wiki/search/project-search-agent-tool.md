@@ -284,6 +284,8 @@ saved-name vectors and require a second Continue to populate them.
   watermark; successful unchanged attempts are reused in memory meanwhile.
 - Native Code/Knowledge search failures report source-specific notices without
   suggesting that an external backend or repository-index setup is required.
+  A failure of one source keeps the other source's results. Notices and the
+  `suite:native-source-failed` log event carry only fixed text and storage codes.
   Semantic Tasks with no matching indexed vectors remain pending for manual
   indexing; a query never backfills task documents.
 - Commits search **HEAD ancestors**, not unrelated branches or all working-tree
@@ -389,6 +391,8 @@ saved-name vectors and require a second Continue to populate them.
 - Global semantic configuration applies across projects and sources (including eligible
   code/document chunks, paths/headings and queries) in Desktop/TUI/ACP and ordinary Pi.
   Removing/changing it suppresses stale work; incompatible paid vectors remain local-only.
+  For Code/Knowledge, a publication with a configured provider deletes vectors of other
+  identities ([decision 0084](../decisions/0084-delete-unused-repository-vectors.md)); without configuration, other-identity vectors of current chunks are kept.
   History stores remain separately owned; no legacy data is migrated except the
   compatible project-local schema-2 Settings-vector import described above.
 - No new full-transcript index, historical secret index or Git patch index is

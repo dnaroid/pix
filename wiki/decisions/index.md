@@ -72,6 +72,7 @@ Why consequential choices were made. Status and replacement metadata govern each
 - [0081 — Automatic propagation of clean Registry updates to known projects](0081-registry-clean-update-propagation.md) — superseded by [0083](0083-explicit-registry-propagation.md)
 - [0082 — Retire project supervision without replaying queued work](0082-retire-project-supervisor.md) — accepted
 - [0083 — Explicit Registry propagation](0083-explicit-registry-propagation.md) — accepted
+- [0084 — Delete repository vectors the current snapshot does not use](0084-delete-unused-repository-vectors.md) — accepted
 - [0062 — Accessibility-gated macOS dictation-key interception](0062-macos-dictation-key.md) — accepted
 - [0063 — Kernel-owned cross-process task-file exclusion](0063-task-file-kernel-lock.md) — superseded (historical; not implemented by the current task store)
 - [0064 — SQLite-only project tasks with restricted mutations](0064-sqlite-project-tasks.md) — accepted

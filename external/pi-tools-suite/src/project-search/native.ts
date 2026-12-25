@@ -11,6 +11,7 @@ export function searchNativeProject(root: string, request: NativeSearchRequest, 
   return runNative(root, request, signal, unavailable, value => {
     const result = value as NativeSearchResponse;
     if (!Array.isArray(result.hits) || result.hits.length > 100 || !Array.isArray(result.notices)
+      || (result.failures !== undefined && !Array.isArray(result.failures))
       || result.status?.backend !== "native" || typeof result.status.complete !== "boolean"
       || typeof result.status.stale !== "boolean") throw new Error("Invalid response");
     return result;

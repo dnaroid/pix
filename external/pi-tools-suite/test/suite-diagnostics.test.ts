@@ -199,3 +199,13 @@ test("search failure reasons are fixed categories and never carry the message", 
 	await tick();
 	expect(records.map((r) => r[2].reason)).toEqual(["busy", "locked"]);
 });
+
+test("storage codes are whitelisted and distinguish repeated failures", async () => {
+	const { records, sink } = capture();
+	const reporter = createSuiteDiagnostics({ enabled: () => true, loadSink: async () => sink });
+	for (const code of ["SQLITE_FULL", "SQLITE_FULL", "SQLITE_CORRUPT", "/Users/me/secret"]) {
+		reporter.report("warn", "search", "native-source-failed", "/workspace", { source: "code", code });
+	}
+	await tick();
+	expect(records.map((r) => r[2].code)).toEqual(["SQLITE_FULL", "SQLITE_CORRUPT", undefined]);
+});

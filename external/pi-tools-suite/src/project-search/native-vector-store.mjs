@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { checkStorage, MAX_DATABASE_BYTES } from "./native-store.mjs";
+import { checkStorage, MAX_DATABASE_BYTES, rollback } from "./native-store.mjs";
 import { validVector } from "./native-embedding-provider.mjs";
 import { sourcePath } from "./source-work.mjs";
 
@@ -42,7 +42,7 @@ export async function openVectorStore(root, source = "code", signal = new AbortC
       const meta = db.prepare("SELECT * FROM meta").all();
       if (meta.length !== 1 || meta[0].version !== 1 || meta[0].root !== root || meta[0].singleton !== 1) throw new Error("Unknown vector identity");
       db.exec("COMMIT");
-    } catch (error) { db.exec("ROLLBACK"); throw error; }
+    } catch (error) { rollback(db); throw error; }
     const pages = Math.floor(MAX_DATABASE_BYTES / db.prepare("PRAGMA page_size").get().page_size);
     db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA max_page_count=${pages}`);
     const read = db.prepare("SELECT vector FROM vectors WHERE identity=? AND digest=?");
@@ -71,7 +71,7 @@ export async function openVectorStore(root, source = "code", signal = new AbortC
           db.prepare("INSERT INTO leases VALUES(?,?,?)").run(identity, token, now + 60000);
           db.exec("COMMIT");
           return token;
-        } catch (error) { db.exec("ROLLBACK"); throw error; }
+        } catch (error) { rollback(db); throw error; }
       },
       renew(identity, token) {
         const now = Date.now(), current = lease.get(identity);
@@ -95,7 +95,7 @@ export async function openVectorStore(root, source = "code", signal = new AbortC
             insert.run(identity, entry.digest, bytes);
           }
           db.exec("COMMIT");
-        } catch (error) { db.exec("ROLLBACK"); throw error; }
+        } catch (error) { rollback(db); throw error; }
       },
       release(identity, token) { db.prepare("DELETE FROM leases WHERE identity=? AND token=?").run(identity, token); },
     };

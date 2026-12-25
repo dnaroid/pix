@@ -264,6 +264,19 @@ describe("project_search shared store lookup", () => {
     expect(JSON.stringify(result)).not.toContain("SECRET-CREDENTIAL");
   });
 
+  test("an unavailable native backend passes its own reason through to the caller", async () => {
+    const root = fixture();
+    const reason = "Native code search unavailable (SQLITE_CORRUPT); results are incomplete.";
+    const result = await searchProject(root, { query: "test", sources: ["code"], indexMode: "lexical" }, {
+      ...services,
+      native: async () => ({ hits: [], notices: [reason], failures: [{ source: "code", errorType: "Error", cause: "corrupt", code: "SQLITE_CORRUPT" }],
+        status: { backend: "native", complete: false, stale: true } }),
+    });
+    expect(result.hits).toEqual([]);
+    expect(result.notices).toContain(reason);
+    expect(result.notices.join(" ")).toContain("Native Code/Knowledge unavailable");
+  });
+
   test("the 60-second deadline settles even when a source ignores cancellation", async () => {
     const root = fixture();
     let expire!: () => void;

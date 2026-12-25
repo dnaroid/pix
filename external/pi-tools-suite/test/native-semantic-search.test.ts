@@ -161,21 +161,21 @@ describe("native semantic repository retrieval", () => {
     expect(provider.calls).toEqual([]);
   });
 
-  test("edits/deletions/renames invalidate current matches without erasing purchased vectors", async () => {
+  test("edits/deletions/renames invalidate current matches and delete vectors the snapshot no longer uses", async () => {
     const root = await fixture(), provider = fakeProvider();
     await put(root, "auth.ts", "renewCredentials");
     await searchNative(root, request(), provider);
     provider.calls.length = 0;
     await put(root, "auth.ts", "other unrelated text");
     expect((await searchNative(root, request(), provider)).hits).toEqual([]);
-    expect(provider.calls.flatMap(call => call.inputs)).toEqual(["auth.ts\nauth.ts\nother unrelated text"]);
+    expect(provider.calls.flatMap(call => call.inputs)).toEqual([request().query, "auth.ts\nauth.ts\nother unrelated text"]);
     await put(root, "auth.ts", "renewCredentials");
     await rename(join(root, "auth.ts"), join(root, "renamed.ts"));
     expect((await searchNative(root, request(), provider)).hits[0].path).toBe("renamed.ts");
     await rm(join(root, "renamed.ts"));
     expect((await searchNative(root, request(), provider)).hits).toEqual([]);
     const db = new Database(join(root, ".pi/search/code.sqlite"), { readonly: true });
-    try { expect((db.query("SELECT count(*) AS n FROM vectors").get() as any).n).toBe(4); }
+    try { expect((db.query("SELECT count(*) AS n FROM vectors").get() as any).n).toBe(0); }
     finally { db.close(); }
   });
 

@@ -110,7 +110,7 @@ describe("explicit native document indexing", () => {
     expect(cached(root)).toBe(130);
   });
 
-  test("edits, renames and deletions refresh document coverage without erasing paid vectors", async () => {
+  test("edits, renames and deletions refresh document coverage and delete unused vectors", async () => {
     const root = await fixture(), fake = provider();
     await put(root, "a.ts", "original");
     await put(root, "b.ts", "unchanged");
@@ -125,10 +125,10 @@ describe("explicit native document indexing", () => {
     fake.calls.length = 0;
     expect(await indexNative(root, request(), fake)).toEqual({ source: "code", complete: true, indexed: 1, total: 1 });
     expect(fake.calls).toEqual([]);
-    expect(cached(root)).toBe(4);
+    expect(cached(root)).toBe(1);
   });
 
-  test("changed model identities coexist and restoring compatible configuration reuses cache", async () => {
+  test("a changed model replaces the previous model's vectors, so restoring it embeds again", async () => {
     const root = await fixture(), fake = provider();
     await put(root, "a.ts", "needle");
     await indexNative(root, request(), fake);
@@ -136,11 +136,12 @@ describe("explicit native document indexing", () => {
     fake.calls.length = 0;
     expect((await indexNative(root, request(), fake)).complete).toBe(true);
     expect(fake.calls[0].model).toBe("fixture/new");
-    expect(cached(root)).toBe(2);
+    expect(cached(root)).toBe(1);
     await put(root, "../.config/pi/pi-tools-suite.jsonc", JSON.stringify({ search: { embedding: config } }));
     fake.calls.length = 0;
     expect((await indexNative(root, request(), fake)).complete).toBe(true);
-    expect(fake.calls).toEqual([]);
+    expect(fake.calls.map(call => call.model)).toEqual(["fixture/code"]);
+    expect(cached(root)).toBe(1);
   });
 
   test("empty source is verified only with valid saved configuration", async () => {

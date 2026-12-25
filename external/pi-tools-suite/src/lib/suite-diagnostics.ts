@@ -22,6 +22,10 @@ const ERROR_TYPES = new Set([
 const SOURCES = new Set(["code", "knowledge", "sessions", "tasks", "commits"]);
 const ACTIONS = new Set(["spawn", "status", "wait", "result", "stop", "cleanup", "configure", "off", "reset-history"]);
 const PHASES = new Set(["preflight", "resolve", "summary", "commit", "blocked", "degraded", "failed", "needs_continue", "candidate_failed"]);
+const STORAGE_CODES = new Set([
+	"SQLITE_BUSY", "SQLITE_LOCKED", "SQLITE_READONLY", "SQLITE_IOERR", "SQLITE_CORRUPT", "SQLITE_FULL",
+	"SQLITE_CANTOPEN", "SQLITE_NOTADB", "ENOENT", "EACCES", "EPERM", "EBUSY", "ENOSPC", "EMFILE", "ETIMEDOUT",
+]);
 const SCALAR_FIELDS = new Set(["count", "indexed", "total", "durationMs", "capacityGapTokens", "complete", "attempts", "skipped"]);
 const RETRY_CATEGORIES = new Set(["overloaded", "server_error", "unknown", "rate_limit", "billing_error", "authentication_failed", "invalid_request", "other"]);
 const RETRY_INTEGER_LIMITS = new Map<string, readonly [number, number]>([
@@ -161,13 +165,14 @@ export function createSuiteDiagnostics(options: Options = {}) {
 					|| (key === "action" && ACTIONS.has(value))
 					|| (key === "errorType" && ERROR_TYPES.has(value))
 					|| (key === "phase" && PHASES.has(value))
+					|| (key === "code" && STORAGE_CODES.has(value))
 				)) {
 					details[key] = value;
 				}
 			}
 			const sessionId = sessionIdFromContext(context);
 			if (level === "warn" || level === "error") {
-				const key = `${project ?? ""}\0${sessionId ?? ""}\0${module}\0${event}\0${details.source ?? ""}\0${details.action ?? ""}\0${details.errorType ?? ""}\0${details.reason ?? ""}\0${details.phase ?? ""}`;
+				const key = `${project ?? ""}\0${sessionId ?? ""}\0${module}\0${event}\0${details.source ?? ""}\0${details.action ?? ""}\0${details.errorType ?? ""}\0${details.reason ?? ""}\0${details.phase ?? ""}\0${details.code ?? ""}`;
 				const at = now();
 				const previous = recent.get(key);
 				if (previous && at - previous.at < REPEAT_WINDOW_MS && at >= previous.at) {

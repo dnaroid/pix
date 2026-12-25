@@ -39,6 +39,8 @@ export interface NativeSearchResponse {
   notices: string[];
   /** Benign selection limits, also retained in notices for existing callers. */
   limitNotices?: string[];
+  /** Sources that failed or could not refresh. Fixed categories for diagnostics, never raw errors. */
+  failures?: { source: "code" | "knowledge"; errorType: string; cause: string; code?: string }[];
   status: {
     backend: "native";
     complete: boolean;

@@ -67,6 +67,7 @@ errors, not invent or approve decisions.
 
 ## Records
 
+- [0084 — Delete repository vectors the current snapshot does not use](0084-delete-unused-repository-vectors.md)
 - [0082 — Retire project supervision without replaying queued work](0082-retire-project-supervisor.md)
 - [0079 — Opt-in tool search with project_search kept active](0079-opt-in-tool-search.md)
 - [0078 — Remove AST agent tools](0078-remove-ast-tools.md)

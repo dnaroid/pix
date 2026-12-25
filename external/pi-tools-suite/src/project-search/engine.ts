@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { findProjectRoot } from "../lib/project.js";
+import { diagnosticErrorType, suiteDiagnostics } from "../lib/suite-diagnostics.js";
 import { withTaskDatabase } from "../project-tasks/storage.js";
 import { validateTaskDocument, type ProjectTask } from "../project-tasks/schema.js";
 import { cachedProjectSemantics, type SemanticSearchOptions } from "./semantic.js";
@@ -423,6 +424,8 @@ async function searchCommits(root: string, query: string, queryTerms: readonly s
   return { hits, notices, records: commits };
 }
 
+const NATIVE_UNAVAILABLE = "Native Code/Knowledge unavailable; other local sources remain available.";
+
 async function searchRepository(root: string, query: string, kinds: ("code" | "knowledge")[], params: ProjectSearchParams,
   signal: AbortSignal, deps: ProjectSearchServices, federating: boolean,
   nativeContext: NativeRerankContext): Promise<{ hits: ProjectSearchHit[]; notices: string[] }> {
@@ -434,13 +437,19 @@ async function searchRepository(root: string, query: string, kinds: ("code" | "k
     }, signal);
     signal.throwIfAborted();
     const cap = params.maxFiles ?? (params.includeContent ? 1 : 3);
-    if (!response.status.generation && !response.status.complete) throw new Error("Native snapshot unavailable");
+    for (const { source, code } of response.failures ?? []) {
+      suiteDiagnostics.report("warn", "search", "native-source-failed", root, { source, ...(code ? { code } : {}) });
+    }
+    if (!response.status.generation && !response.status.complete) {
+      return { hits: [], notices: [NATIVE_UNAVAILABLE, ...response.notices] };
+    }
     Object.assign(nativeContext, response.rerankContext);
     const hits = federating ? response.hits : kinds.flatMap(kind => response.hits.filter(hit => hit.kind === kind).slice(0, cap));
     return { hits, notices: response.notices };
-  } catch {
+  } catch (error) {
     signal.throwIfAborted();
-    return { hits: [], notices: ["Native Code/Knowledge unavailable; other local sources remain available."] };
+    suiteDiagnostics.report("warn", "search", "native-search-failed", root, { errorType: diagnosticErrorType(error) });
+    return { hits: [], notices: [NATIVE_UNAVAILABLE] };
   }
 }
 

@@ -1,12 +1,13 @@
 import path from "node:path";
 import { lstat, realpath } from "node:fs/promises";
-import { openStore, snapshot, publish, queryStore, checkStorage } from "./native-store.mjs";
+import { openStore, snapshot, publish, queryStore, checkStorage, MAX_DATABASE_BYTES } from "./native-store.mjs";
 import { scanProject } from "./native-scan.mjs";
 import { searchSemantic, indexSemantic, fuseRepositoryHits, MAX_CHUNKS_PER_SEARCH } from "./native-semantic.mjs";
 import { repositoryEmbeddingSettings } from "./native-embedding-provider.mjs";
 import { SourceExtensionConfigurationError } from "./native-source-config.mjs";
 import { repositoryRerankerSettings, rerankNativeHits, MAX_RERANK_CANDIDATES } from "./native-reranker.mjs";
 import { verifyRerankerCandidates } from "./native-reranker-context.mjs";
+import { classifyIndexFailure } from "./search-logging.mjs";
 import { claimWork } from "./source-work.mjs";
 import { sourceEnabled, readSourcePolicy, requireSourceEnabled, withSourcePolicy } from "./source-policy.mjs";
 
@@ -36,17 +37,33 @@ async function canonicalRoot(root) {
   return root;
 }
 
-async function refreshSnapshot(store, signal) {
+/** Fixed text only: exception messages can contain paths or provider data. */
+function failureReason(failure) {
+  if (failure.code === "SQLITE_FULL") return `the index reached its ${MAX_DATABASE_BYTES / 1024 / 1024} MiB limit or the disk is full`;
+  return failure.code ?? "invalid request, unsafe storage or scan/query failure";
+}
+
+async function refreshSnapshot(store, dependencies) {
+  const { signal } = dependencies;
   signal?.throwIfAborted();
+  const identity = (await repositoryEmbeddingSettings(store.root))?.configs[store.source].identity;
   const previous = snapshot(store);
   const scan = await scanProject(store.root, previous, undefined, signal, store.source);
   await requireSourceEnabled(store.root, store.source, signal);
   signal?.throwIfAborted();
   await checkStorage(store.root, store.filename);
   signal?.throwIfAborted();
-  const published = scan.complete && publish(store, previous, scan);
+  let published = false, failure;
+  if (scan.complete) {
+    try { published = (dependencies.publish ?? publish)(store, previous, scan, { identity }); }
+    catch (error) {
+      failure = classifyIndexFailure(error);
+      // A full store keeps its previous snapshot, which is still worth searching.
+      if (failure.code !== "SQLITE_FULL") throw error;
+    }
+  }
   const changed = previous.files.size !== scan.files.size || [...scan.files].some(([name, file]) => previous.files.get(name) !== file.hash);
-  return { previous, scan, published, generation: previous.generation + (changed ? 1 : 0) };
+  return { scan, published, failure, generation: previous.generation + (changed ? 1 : 0) };
 }
 
 /** Explicit document-only drain; no query embedding or ranking.
@@ -63,8 +80,9 @@ export async function indexNative(root, request, dependencies = {}) {
     return unavailableIndex(request?.source === "knowledge" ? "knowledge" : "code");
   }
 }
-function unavailableIndex(source) {
-  return { source, complete: false, message: "Native indexing unavailable (invalid request, cancellation or unsafe storage); cached embeddings are retained." };
+function unavailableIndex(source, failure = {}) {
+  const reason = failure.code ? failureReason(failure) : "invalid request, cancellation or unsafe storage";
+  return { source, complete: false, message: `Native indexing unavailable (${reason}); cached embeddings are retained.` };
 }
 async function indexEnabledNative(root, request, dependencies) {
   let store;
@@ -81,7 +99,8 @@ async function indexEnabledNative(root, request, dependencies) {
     if (!await sourceEnabled(root, source)) return { source, complete: false, message: "Search source is disabled for this project" };
     store = await openStore(root, source);
     work = await claimWork(store.db, signal, { retry: true });
-    const { scan, published, generation } = await refreshSnapshot(store, signal);
+    const { scan, published, failure, generation } = await refreshSnapshot(store, { ...dependencies, signal });
+    if (failure) return unavailableIndex(source, failure);
     if (!published || store.db.prepare("SELECT generation FROM pix_native_meta WHERE singleton=1").get().generation !== generation) {
       return { source, complete: false, message: "Native snapshot freshness is unverified; retry indexing. " + scan.notices.join(" ") };
     }
@@ -97,7 +116,7 @@ async function indexEnabledNative(root, request, dependencies) {
       ...(result.notices.length ? { message: result.notices.join(" ") } : {}) };
   } catch (error) {
     if (error instanceof SourceExtensionConfigurationError) return { source, complete: false, message: error.message };
-    return unavailableIndex(source);
+    return unavailableIndex(source, classifyIndexFailure(error));
   } finally { if (work) await work.release(success).catch(() => {}); store?.close(); }
 }
 
@@ -155,6 +174,9 @@ async function retrieveSources(root, request, dependencies) {
   const results = await Promise.all(request.sources.map(source => searchSource(root, { ...request, sources: [source], limit: 100 }, { ...dependencies, uploadBudget })));
   const hits = results.flatMap(result => result.hits).sort((a, b) => b.score - a.score || a.path.localeCompare(b.path) || a.startLine - b.startLine);
   const seen = new Set();
+  const failures = results.flatMap(result => result.failures ?? []);
+  // A failed source has no snapshot; it must not make the healthy one look unavailable.
+  const base = results.find(result => result.status.generation) ?? results[0];
   const semantic = results.map(result => result.status.semantic).filter(Boolean);
   const combinedSemantic = semantic.length ? { ...semantic[0],
     complete: semantic.every(status => status.complete),
@@ -165,7 +187,8 @@ async function retrieveSources(root, request, dependencies) {
   return { hits: hits.filter(hit => { if (request.dedupeFile && seen.has(hit.path)) return false; seen.add(hit.path); return true; }).slice(0, request.limit ?? 10),
     notices: [...new Set(results.flatMap(result => result.notices))],
     limitNotices: [...new Set(results.flatMap(result => result.limitNotices))],
-    status: { ...results[0].status, ...(combinedSemantic ? { semantic: combinedSemantic } : {}), complete: results.every(result => result.status.complete), stale: results.some(result => result.status.stale),
+    ...(failures.length ? { failures } : {}),
+    status: { ...base.status, ...(combinedSemantic ? { semantic: combinedSemantic } : {}), complete: results.every(result => result.status.complete), stale: results.some(result => result.status.stale),
       completeForSelection: results.every(result => result.status.completeForSelection === true),
       scannedFiles: results.reduce((n, result) => n + (result.status.scannedFiles ?? 0), 0), updatedFiles: results.reduce((n, result) => n + (result.status.updatedFiles ?? 0), 0) } };
 }
@@ -185,10 +208,12 @@ async function searchSource(root, request, dependencies = {}) {
       limitNotices, status: { backend: "native", complete: true, completeForSelection: true, stale: false } };
     store = await openStore(root, request.sources[0]);
     if (request.mode !== "lexical") work = await claimWork(store.db, dependencies.signal ?? new AbortController().signal);
-    const { scan, published, generation } = await refreshSnapshot(store, dependencies.signal);
+    const { scan, published, failure, generation } = await refreshSnapshot(store, dependencies);
     notices.push(...scan.notices);
     let complete = !!published, completeForSelection = !!published;
-    if (scan.complete && !published) {
+    if (failure) {
+      notices.push(`Native ${store.source} index could not be updated (${failureReason(failure)}); results come from its previous snapshot.`);
+    } else if (scan.complete && !published) {
       notices.push("A newer native snapshot won the generation race; retry for verified freshness.");
     }
     const candidateRequest = request.mode === "lexical" ? request : { ...request, dedupeFile: false, limit: 100 };
@@ -219,7 +244,7 @@ async function searchSource(root, request, dependencies = {}) {
     const hits = usableSemantic
       ? fuseRepositoryHits(request.mode === "semantic" ? [] : result.hits, semantic.hits, request)
       : result.hits.filter((hit, index, all) => !request.dedupeFile || all.findIndex(other => other.path === hit.path) === index).slice(0, request.limit);
-    const response = { hits, notices, limitNotices, status: { backend: "native", complete, completeForSelection,
+    const response = { hits, notices, limitNotices, ...(failure ? { failures: [{ source: store.source, ...failure }] } : {}), status: { backend: "native", complete, completeForSelection,
       stale,
       semanticEnabled,
       mode: usableSemantic ? request.mode : "lexical", ...(semantic ? { semantic: semantic.status } : {}),
@@ -231,7 +256,9 @@ async function searchSource(root, request, dependencies = {}) {
     return response;
   } catch (error) {
     if (error instanceof SourceExtensionConfigurationError) notices.push(error.message);
-    return { hits: [], notices: [...notices, "Native search unavailable (invalid request, unsafe storage or scan/query failure); results are incomplete."], limitNotices,
+    const source = request.sources[0], failure = classifyIndexFailure(error);
+    return { hits: [], notices: [...notices, `Native ${source} search unavailable (${failureReason(failure)}); results are incomplete.`], limitNotices,
+      failures: [{ source, ...failure }],
       status: { backend: "native", complete: false, completeForSelection: false, stale: true } };
   } finally { if (work) await work.release(success).catch(() => {}); store?.close(); }
 }

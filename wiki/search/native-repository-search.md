@@ -230,9 +230,15 @@ source/provider configuration and performs no answer generation.
 - Cache identities include provider, endpoint, model, dimensions and prefixes. Document
   input hashes include paths/headings/content. Only current lexical-snapshot chunks may
   match: deleted/renamed/changed/ignored content cannot retain old references after refresh.
-  Unreferenced paid vectors are retained, not silently erased; model changes get separate
-  identities. The cache is bounded to 50,000 vectors and 256 MiB; exhaustion is visible and
-  never triggers destructive repair or automatic purchased-vector eviction.
+  Publishing a changed snapshot deletes, in the same transaction and before inserting rows,
+  every vector the new snapshot does not use, including cached query vectors. With a
+  configured provider, vectors of any other identity are deleted too, even when no file
+  changed; restoring an old model or old content embeds again. Without configuration,
+  vectors of current chunks are kept for every identity. An incomplete scan or a lost
+  generation race deletes nothing.
+  Each source database is bounded to 50,000 vectors and 256 MiB. If publication still
+  cannot fit, search returns the previous snapshot as stale with a notice naming the limit;
+  manual indexing stops and reports the same cause.
 - Expiring, token-owned per-identity leases prevent concurrent provider publishers.
   Native vector identity leases expire after 60 seconds and renew when less than
   30 seconds remain; expired or replaced tokens cannot renew or publish.
