@@ -290,8 +290,43 @@ describe("native semantic repository retrieval", () => {
       expect(() => a.put("model", token, [{ digest: "a", vector: [1, 0, 0] }], 3)).toThrow();
       a.release("model", token);
       b.put("model", replacement, [{ digest: "a", vector: [1, 0, 0] }], 3);
-      expect(a.get("model", "a", 3)).toEqual([1, 0, 0]);
+      expect(Array.from(a.get("model", "a", 3)!)).toEqual([1, 0, 0]);
     } finally { a.close(); b.close(); }
+  });
+
+  test("cached vectors decode exactly and damaged ones are rejected", async () => {
+    const root = await fixture(), vectors = await openVectorStore(root);
+    const db = new Database(join(root, ".pi/search/code.sqlite"));
+    const store = (values: number[]) => {
+      const bytes = Buffer.alloc(values.length * 4);
+      values.forEach((value, i) => bytes.writeFloatLE(value, i * 4));
+      db.prepare("INSERT OR REPLACE INTO vectors VALUES('model','a',?)").run(bytes);
+    };
+    try {
+      expect(vectors.get("model", "a", 3)).toBeUndefined();
+      // The smallest and largest float32 values must not underflow or overflow validation.
+      for (const values of [[0.1, -2.5, 0], [1.401298464324817e-45, 0, 0], [3.4028234663852886e38, -3.4028234663852886e38, 0]]) {
+        store(values);
+        expect(Array.from(vectors.get("model", "a", 3)!)).toEqual(values.map(Math.fround));
+      }
+      for (const values of [[0, 0, 0], [NaN, 1, 0], [Infinity, 1, 0], [1, 0], [1, 0, 0, 0]]) {
+        store(values);
+        expect(() => vectors.get("model", "a", 3)).toThrow("Invalid cached vector");
+      }
+    } finally { db.close(); vectors.close(); }
+  });
+
+  test("a damaged cached vector stops semantic search before any upload", async () => {
+    const root = await fixture(), provider = fakeProvider();
+    await put(root, "auth.ts", "renewCredentials");
+    await searchNative(root, request({ sources: ["code"] }), provider);
+    const db = new Database(join(root, ".pi/search/code.sqlite"));
+    try { db.prepare("UPDATE vectors SET vector=?").run(Buffer.alloc(12)); } finally { db.close(); }
+    provider.calls.length = 0;
+    const result = await searchNative(root, request({ sources: ["code"], query: "renewCredentials" }), provider);
+    expect(result.hits[0].path).toBe("auth.ts");
+    expect(result.status.semantic.state).toBe("unavailable");
+    expect(provider.calls).toEqual([]);
   });
 
   test("unsafe global configuration/cache paths fail closed without modifying their targets", async () => {

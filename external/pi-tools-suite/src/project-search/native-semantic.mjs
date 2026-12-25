@@ -1,4 +1,4 @@
-import { chunkHit, checkStorage, rollback } from "./native-store.mjs";
+import { assertChunk, chunkHit, checkStorage, rollback } from "./native-store.mjs";
 import { documentInput } from "./native-vector-prune.mjs";
 import { openVectorStore } from "./native-vector-store.mjs";
 import { beginWrite, withProviderSlot } from "./source-work.mjs";
@@ -25,7 +25,7 @@ function scopedChunks(store, request) {
   const rows = store.db.prepare(`SELECT * FROM pix_native_chunks WHERE ${where.join(" AND ")} ORDER BY path,start_line LIMIT 20001`).all(...params);
   if (rows.length > 20000) throw new Error("Native chunk cap");
   return rows.map(row => {
-    chunkHit(row, 0, request);
+    assertChunk(row);
     return { row, ...documentInput(row.path, row.title, row.content) };
   });
 }
@@ -57,7 +57,7 @@ async function semanticPass(store, request, generation, dependencies, documentOn
     status: { enabled: false, complete: false, state: "disabled" } };
   const caller = dependencies.signal ?? new AbortController().signal;
   const signal = documentOnly ? caller : AbortSignal.any([caller, AbortSignal.timeout(22000)]);
-  const started = Date.now(), notices = [], hits = [];
+  const started = Date.now(), notices = [], matches = [];
   let vectors, activeLease, indexed = 0, total = 0, uploaded = 0;
   const current = async () => {
     signal.throwIfAborted();
@@ -111,7 +111,7 @@ async function semanticPass(store, request, generation, dependencies, documentOn
     await current();
     const chunks = scopedChunks(store, request);
     total = chunks.length;
-    if (!total) return { hits, notices, status: { enabled: true, complete: true, state: "ready", indexed: 0, total: 0 } };
+    if (!total) return { hits: [], notices, status: { enabled: true, complete: true, state: "ready", indexed: 0, total: 0 } };
     vectors = await openVectorStore(store.root, store.source, signal);
     const key = await (dependencies.key ?? repositoryEmbeddingKey)();
     const activeKinds = request.sources.filter(kind => chunks.some(chunk => chunk.row.kind === kind));
@@ -125,7 +125,12 @@ async function semanticPass(store, request, generation, dependencies, documentOn
       const queryText = documentOnly ? undefined : config.queryPrefix + request.query;
       const queryDigest = documentOnly ? undefined : digest("query\0" + queryText);
       let queryVector = documentOnly ? undefined : vectors.get(config.identity, queryDigest, config.dimension);
-      const missing = selected.filter(chunk => !vectors.get(config.identity, chunk.digest, config.dimension));
+      // Read each cached vector once, before any upload, so a damaged cache fails without cost.
+      const cached = new Map(), missing = [];
+      for (const chunk of selected) {
+        const vector = vectors.get(config.identity, chunk.digest, config.dimension);
+        if (vector) cached.set(chunk.digest, vector); else missing.push(chunk);
+      }
       const canEmbed = config.provider !== "openrouter" || Boolean(key);
       let token;
       try {
@@ -154,14 +159,14 @@ async function semanticPass(store, request, generation, dependencies, documentOn
       } finally { activeLease = undefined; if (token) vectors.release(config.identity, token); }
       for (const chunk of selected) {
         signal.throwIfAborted();
-        const vector = vectors.get(config.identity, chunk.digest, config.dimension);
+        const vector = cached.get(chunk.digest) ?? vectors.get(config.identity, chunk.digest, config.dimension);
         if (!vector) continue;
         indexed++;
         if (documentOnly || !queryVector) continue;
         const similarity = cosine(queryVector, vector);
         if (!(similarity >= MIN_REPOSITORY_SIMILARITY)) continue;
         const score = similarity * (!request.includeTests && chunk.row.is_test ? 0.6 : 1);
-        hits.push(chunkHit(chunk.row, score, request));
+        matches.push({ row: chunk.row, score });
       }
       if (!documentOnly && !queryVector) notices.push("Semantic query embedding unavailable or another indexer is active; local results remain available.");
     }
@@ -170,8 +175,8 @@ async function semanticPass(store, request, generation, dependencies, documentOn
     if (!complete) notices.push(documentOnly
       ? `Native semantic coverage: ${indexed}/${total} scoped chunks. Check provider credentials or an active indexer, then retry; cached embeddings are retained.`
       : `Native semantic coverage: ${indexed}/${total} scoped chunks. Indexes up to 128 new chunks per search; search again to continue (requires configured provider credentials).`);
-    hits.sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : a.path > b.path ? 1 : a.startLine - b.startLine));
-    return { hits: hits.slice(0, 200), notices, status: { enabled: true, complete, state: complete ? "ready" : "partial", indexed, total } };
+    matches.sort((a, b) => b.score - a.score || (a.row.path < b.row.path ? -1 : a.row.path > b.row.path ? 1 : a.row.start_line - b.row.start_line));
+    return { hits: matches.slice(0, 200).map(({ row, score }) => chunkHit(row, score, request)), notices, status: { enabled: true, complete, state: complete ? "ready" : "partial", indexed, total } };
   } catch {
     return { hits: [], notices: [documentOnly
       ? "Native indexing unavailable, cancelled or context changed; cached embeddings are retained. Retry to verify current coverage."

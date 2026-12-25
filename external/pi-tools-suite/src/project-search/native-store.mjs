@@ -170,13 +170,17 @@ export function publish(store, previous, scan, { identity } = {}) {
   } catch (e) { rollback(db); throw e; }
 }
 
-export function chunkHit(row, score, request) {
+export function assertChunk(row) {
   if (typeof row.path !== "string" || row.path.length > 4096 || row.path.includes("\\") || row.path.includes("\0")
     || row.path.split("/").some(part => !part || part === "." || part === "..")
     || !["code", "knowledge"].includes(row.kind) || typeof row.id !== "string" || row.id.length > 8192
     || typeof row.content !== "string" || row.content.length > 8000 || typeof row.title !== "string" || row.title.length > 8000
     || !Number.isSafeInteger(row.start_line) || !Number.isSafeInteger(row.end_line)
     || row.start_line < 1 || row.end_line < row.start_line || row.end_line - row.start_line >= 60) throw new Error("Invalid native hit");
+}
+
+export function chunkHit(row, score, request) {
+  assertChunk(row);
   return { kind: row.kind, id: row.id, title: row.title, path: row.path,
     startLine: row.start_line, endLine: row.end_line,
     snippet: row.content.replace(/\s+/gu, " ").trim().slice(0, 500), score,

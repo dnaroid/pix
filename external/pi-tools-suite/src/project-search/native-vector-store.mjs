@@ -14,6 +14,18 @@ const definitions = VECTOR_DEFINITIONS;
 const normalize = sql => sql.replace(/[\s;"`\[\]]/g, "").toLowerCase();
 const MAX_VECTORS = 50000;
 
+/** Views the stored little-endian floats without copying; every supported platform is little-endian. */
+function decodeVector(blob, dimension) {
+  if (blob.byteLength !== dimension * 4) throw new Error("Invalid cached vector");
+  const bytes = blob.byteOffset % 4 ? new Uint8Array(blob) : blob;
+  const vector = new Float32Array(bytes.buffer, bytes.byteOffset, dimension);
+  // Finite and positive only when every value is finite and at least one is not zero.
+  let norm = 0;
+  for (let i = 0; i < dimension; i++) norm += vector[i] * vector[i];
+  if (!(norm > 0 && norm < Infinity)) throw new Error("Invalid cached vector");
+  return vector;
+}
+
 /** Optional vectors in the current source database; no import of obsolete stores.
  * Expiring leases serialize provider work without holding SQLite locks over HTTP. */
 export async function openVectorStore(root, source = "code", signal = new AbortController().signal) {
@@ -53,12 +65,7 @@ export async function openVectorStore(root, source = "code", signal = new AbortC
       close: () => db.close(),
       get(identity, digest, dimension) {
         const row = read.get(identity, digest);
-        if (!row) return;
-        const bytes = Buffer.from(row.vector);
-        if (bytes.length !== dimension * 4) throw new Error("Invalid cached vector");
-        const vector = Array.from({ length: dimension }, (_, i) => bytes.readFloatLE(i * 4));
-        if (!validVector(vector, dimension)) throw new Error("Invalid cached vector");
-        return vector;
+        return row ? decodeVector(row.vector, dimension) : undefined;
       },
       acquire(identity) {
         db.exec("BEGIN IMMEDIATE");
