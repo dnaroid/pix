@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import switcherSource from "./ProjectSwitcher.svelte?raw";
 import contextSource from "./ProjectSwitcherContextMenu.svelte?raw";
+import railSource from "./WorkspaceProjectRail.svelte?raw";
 
 describe("ProjectSwitcher project opening actions", () => {
   it("exposes project-specific removal and Finder actions with keyboard dismissal", () => {
@@ -141,6 +142,10 @@ describe("ProjectSwitcher project opening actions", () => {
     expect(switcherSource).toContain("!externalTrigger?.contains(target)");
     expect(switcherSource).toContain("if (open && externalTrigger === invoker) return close(true);");
     expect(switcherSource).toMatch(/handleWindowClick[\s\S]*?if \(outside\(event\.target\)\) close\(\);/);
+  });
+  it("keeps the overflow Add click out of the switcher's window dismissal handler", () => {
+    expect(railSource).toContain("menu.close(true); command.run(event);");
+    expect(railSource).toMatch(/label: "Add project…"[^}]*event\.stopPropagation\(\);\s*rail\.add\(actionButton\);/);
   });
   it("anchors the rail-opened menu below the titlebar when the badge is hidden", () => {
     expect(switcherSource).toContain("{#if !hideTrigger}");

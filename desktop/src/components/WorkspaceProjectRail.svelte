@@ -22,10 +22,14 @@
   let target = $state.raw<ProjectSummary["owner"]>();
   let actionButton: HTMLButtonElement;
   let dragging: ProjectSummary["owner"] | undefined;
-  type Command = { label: string; disabled?: boolean; run: () => void };
+  type Command = { label: string; disabled?: boolean; run: (event: MouseEvent) => void };
   const commands = $derived.by<Command[]>(() => {
     if (!target) return [
-      { label: "Add project…", run: () => rail.add(actionButton) },
+      { label: "Add project…", run: (event) => {
+        // The menu item is outside the switcher's anchor, so its opening click would dismiss it.
+        event.stopPropagation();
+        rail.add(actionButton);
+      } },
       ...items.map(item => ({ label: projectSignals(item).label, run: () => rail.select(item.owner, projectSignals(item).session, true) })),
     ];
     const index = items.findIndex(item => item.owner === target);
@@ -109,7 +113,7 @@
     {#each commands as command}
       <button class="block min-h-7 w-full rounded-sm px-2 py-1 text-left text-xs break-all hover:bg-panel-hover focus-visible:bg-panel-hover focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40"
         type="button" role="menuitem" tabindex="-1" disabled={command.disabled}
-        onclick={() => { menu.close(true); command.run(); }}>{command.label}</button>
+        onclick={event => { menu.close(true); command.run(event); }}>{command.label}</button>
     {/each}
   </div>
 {/if}
