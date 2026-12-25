@@ -59,6 +59,16 @@ activity tracking apply to future configured LSPs without per-language rules.
 Servers can perform background work while considered idle; only Pix operations
 extend retention. Closing a panel neither cancels nor resets an idle timer.
 
+## Amendment — 2026-12-25 (configurable per-server idle timeout)
+
+The user approved a configurable timeout, with Godot set to 4 minutes on
+2026-12-25. Decision item 3's 15-minute value is now the default: each
+`lsp.servers[]` entry may set `idleTimeoutMs` (clamped to 1000..2147483647 ms;
+omitted or non-finite uses 900000). The timeout is per server ID, not a global
+setting, and applies to a running server only after recreation. Items 1, 2, 4
+and 5 are unchanged; the bundled gdscript template uses 240000 ms. The original
+15-minute rationale above is retained.
+
 ## Revisit triggers
 
 Revisit if measured restart cost warrants a different timeout or configuration,

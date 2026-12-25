@@ -545,7 +545,7 @@ Project-local overrides can be added in `.pi/pi-tools-suite.jsonc`; pi-tools-sui
 
 ### Popular language-server examples
 
-Copy the entries you need into `lsp.servers` of the shared config. Values mirror the commented templates shipped in the generated config file; where they disagree, the generated file is authoritative. Both diagnostics modes are on by default: servers that support pull diagnostics (`textDocument/diagnostic`) are queried directly, and push diagnostics (`publishDiagnostics`) are awaited for every server — `pullDiagnostics: false` / `waitForPublishDiagnostics: false` disable either side explicitly. Servers start lazily: one spawns only after a mutating tool (Edit/Write/ast-grep/apply_patch) touches a file matching `include`, and diagnostics land in that tool's result.
+Copy the entries you need into `lsp.servers` of the shared config. Values mirror the commented templates shipped in the generated config file; where they disagree, the generated file is authoritative. Both diagnostics modes are on by default: servers that support pull diagnostics (`textDocument/diagnostic`) are queried directly, and push diagnostics (`publishDiagnostics`) are awaited for every server — `pullDiagnostics: false` / `waitForPublishDiagnostics: false` disable either side explicitly. Servers start lazily: one spawns only after a mutating tool (Edit/Write/ast-grep/apply_patch) touches a file matching `include`, and diagnostics land in that tool's result. Each server may set `idleTimeoutMs` (ms, default 900000 = 15 minutes, accepted range 1000..2147483647) to stop it after that long without a Pix edit or LSP request; the next one restarts it. The bundled gdscript template uses 240000 (4 minutes) because headless Godot is memory-heavy.
 
 ```jsonc
 {

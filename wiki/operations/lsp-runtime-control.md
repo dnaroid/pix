@@ -25,9 +25,14 @@ ignore late completions and release polling resources.
 Rows represent actual runtime processes in `starting`, `running` or `stopping`
 state, including idle running processes ready for reuse. Configuration/root
 matches alone never create rows. Failed attempts with no reusable process are
-reported as warnings, not available-server rows. Each process is retired after
-15 minutes without Pix editing or an LSP request, measured from completion of
-its last operation. Overlapping requests and shared startup hold activity guards:
+reported as warnings, not available-server rows. Each process is retired after its
+`idleTimeoutMs` (default 15 minutes) without Pix editing or an LSP request,
+measured from completion of its last operation. The value is per server ID,
+taken from the configuration the running server was created with (a config
+change applies after recreation), clamped to 1000..2147483647 ms; omitted or
+non-finite values use 900000. The bundled commented gdscript template sets
+240000 ms (4 minutes) because headless Godot editors are memory-heavy; other
+templates keep the default. Overlapping requests and shared startup hold activity guards:
 in-flight work cannot expire. Activity from any attached owner resets the same
 process's timer. Status polling and cached diagnostic reads do not reset it.
 Cleanup uses one resettable, unreferenced timer per idle process in the manager,

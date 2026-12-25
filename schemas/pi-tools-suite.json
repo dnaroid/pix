@@ -1762,6 +1762,12 @@
                 "description": "Wait time for diagnostics after file change.",
                 "minimum": 0
               },
+              "idleTimeoutMs": {
+                "type": "number",
+                "description": "Stop the server after this many ms without a Pix edit or LSP request; it restarts on the next one. Default 900000 (15 minutes).",
+                "minimum": 1000,
+                "maximum": 2147483647
+              },
               "pullDiagnostics": {
                 "type": "boolean",
                 "description": "When false, skip textDocument/diagnostic pull requests and rely on published diagnostics. Useful for servers where pull diagnostics is slow or incomplete."

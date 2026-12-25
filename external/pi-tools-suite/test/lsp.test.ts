@@ -730,7 +730,8 @@ describe.serial("LSP shared helpers", () => {
 					"id": "shared-lsp",
 					"bin": "node",
 					"include": ["**/*.ts"],
-					"rootMarkers": ["package.json"]
+					"rootMarkers": ["package.json"],
+					"idleTimeoutMs": 240000
 				}]
 			}
 		}\n`, "utf8");
@@ -739,6 +740,7 @@ describe.serial("LSP shared helpers", () => {
 		const loaded = await loadLspConfig({ cwd: home } as any);
 
 		expect(loaded.items.map((item) => item.id)).toEqual(["shared-lsp"]);
+		expect(loaded.items[0].idleTimeoutMs).toBe(240_000);
 		expect(loaded.layers.map((layer) => layer.path)).toEqual([path.join(home, ".config", "pi", "pi-tools-suite.jsonc")]);
 		expect(loaded.warnings).toEqual([]);
 	});

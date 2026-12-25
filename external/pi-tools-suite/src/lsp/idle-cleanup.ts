@@ -1,7 +1,14 @@
 export const LSP_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+const MIN_IDLE_TIMEOUT_MS = 1_000;
+// Node timers overflow above this and fire immediately, killing a busy server.
+const MAX_IDLE_TIMEOUT_MS = 2 ** 31 - 1;
+
+export function resolveIdleTimeoutMs(configured: number | undefined): number {
+  if (configured === undefined || !Number.isFinite(configured)) return LSP_IDLE_TIMEOUT_MS;
+  return Math.min(MAX_IDLE_TIMEOUT_MS, Math.max(MIN_IDLE_TIMEOUT_MS, configured));
+}
 
 export interface IdleCleanupOptions {
-  timeoutMs?: number;
   schedule?: (callback: () => void, delayMs: number) => () => void;
 }
 
@@ -18,11 +25,13 @@ function schedule(callback: () => void, delayMs: number): () => void {
 
 export class LspIdleCleanup<T extends object> {
   private readonly entries = new Map<T, Activity>();
-  private readonly timeoutMs: number;
   private readonly schedule: NonNullable<IdleCleanupOptions["schedule"]>;
 
-  constructor(private readonly onIdle: (client: T) => void, options: IdleCleanupOptions = {}) {
-    this.timeoutMs = options.timeoutMs ?? LSP_IDLE_TIMEOUT_MS;
+  constructor(
+    private readonly onIdle: (client: T) => void,
+    options: IdleCleanupOptions = {},
+    private readonly configuredTimeoutMs: (client: T) => number | undefined = () => undefined,
+  ) {
     this.schedule = options.schedule ?? schedule;
   }
 
@@ -45,7 +54,7 @@ export class LspIdleCleanup<T extends object> {
         if (this.entries.get(client) !== activity || activity.active !== 0 || activity.cancel !== cancel) return;
         this.entries.delete(client);
         this.onIdle(client);
-      }, this.timeoutMs);
+      }, resolveIdleTimeoutMs(this.configuredTimeoutMs(client)));
       activity.cancel = cancel;
     };
   }

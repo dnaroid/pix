@@ -481,6 +481,7 @@ export const DEFAULT_PI_TOOLS_SUITE_CONFIG_JSONC = String.raw`{
       //   ],
       //   "startupTimeoutMs": 30000,
       //   "diagnosticsWaitMs": 6000,
+      //   "idleTimeoutMs": 240000,
       //   "languageIdByExtension": {
       //     ".gd": "gdscript",
       //     ".gdshader": "gdshader",

@@ -221,6 +221,26 @@ describe("LSP idle process lifecycle without a monitor", () => {
     expect(clock.pending).toBe(1);
   });
 
+  test("a server's idleTimeoutMs retires only that server early and resets on activity", async () => {
+    const clock = new ManualLspClock();
+    const { project, manager, servers, pids, ctx, file } = fixture(["gdscript", "other"], undefined, { schedule: clock.schedule });
+    servers[0].idleTimeoutMs = 240_000;
+    const other = path.join(project, "a.lang1");
+    fs.writeFileSync(other, "a");
+    await manager.updateDiagnosticsForFile(ctx(), file);
+    await manager.updateDiagnosticsForFile(ctx(), other);
+    clock.advance(239_999);
+    await manager.updateDiagnosticsForFile(ctx(), file);
+    clock.advance(239_999);
+    expect(isAlive(pids(0)[0])).toBe(true);
+    clock.advance(1);
+    await eventually(() => manager.runtimeSnapshot().length === 1);
+    expect(isAlive(pids(0)[0])).toBe(false);
+    expect(manager.runtimeSnapshot()[0]).toMatchObject({ id: "other", state: "running", pid: pids(1)[0] });
+    clock.advance(LSP_IDLE_TIMEOUT_MS);
+    await eventually(() => manager.runtimeSnapshot().length === 0);
+  });
+
   test("new activity resets expiry and overlapping requests cannot be stopped mid-flight", async () => {
     const clock = new ManualLspClock();
     const { manager, pids, ctx, file } = fixture(undefined, undefined, { schedule: clock.schedule });

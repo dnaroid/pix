@@ -67,6 +67,10 @@ export class LspClient {
     return this.closing || !!this.unavailableReason;
   }
 
+  get idleTimeoutMs(): number | undefined {
+    return this.server.idleTimeoutMs;
+  }
+
   get reason(): string | undefined {
     return this.unavailableReason;
   }

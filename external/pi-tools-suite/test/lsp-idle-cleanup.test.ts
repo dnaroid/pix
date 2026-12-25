@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { LSP_IDLE_TIMEOUT_MS, LspIdleCleanup } from "../src/lsp/idle-cleanup";
+import { LSP_IDLE_TIMEOUT_MS, LspIdleCleanup, resolveIdleTimeoutMs } from "../src/lsp/idle-cleanup";
 import { ManualLspClock } from "./helpers/manual-lsp-clock";
 
 describe("LSP idle cleanup clock", () => {
@@ -21,6 +21,14 @@ describe("LSP idle cleanup clock", () => {
     expect(expired).toEqual([client]);
     clock.advance(LSP_IDLE_TIMEOUT_MS);
     expect(expired).toEqual([client]);
+  });
+
+  test("bounds configured timeouts so timers neither thrash nor overflow", () => {
+    expect(resolveIdleTimeoutMs(undefined)).toBe(LSP_IDLE_TIMEOUT_MS);
+    expect(resolveIdleTimeoutMs(Number.NaN)).toBe(LSP_IDLE_TIMEOUT_MS);
+    expect(resolveIdleTimeoutMs(240_000)).toBe(240_000);
+    expect(resolveIdleTimeoutMs(0)).toBe(1_000);
+    expect(resolveIdleTimeoutMs(1e12)).toBe(2_147_483_647);
   });
 
   test("overlapping owners protect requests and cancelled queued timers cannot stop new work", () => {

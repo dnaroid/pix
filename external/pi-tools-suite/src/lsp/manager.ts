@@ -78,7 +78,7 @@ export class LspManager {
     const projectLayer = loaded.layers.find((layer) => layer.scope === "project");
     return { items: loaded.items, warnings: loaded.warnings, workspace: projectLayer ? path.dirname(projectLayer.dir) : ctx.cwd };
   }, idleOptions: IdleCleanupOptions = {}) {
-    this.idle = new LspIdleCleanup((client) => { void this.retireIdleClient(client); }, idleOptions);
+    this.idle = new LspIdleCleanup((client) => { void this.retireIdleClient(client); }, idleOptions, (client) => client.idleTimeoutMs);
     process.once("exit", this.handleProcessExit);
     process.once("SIGINT", this.handleProcessSignal);
     process.once("SIGTERM", this.handleProcessSignal);

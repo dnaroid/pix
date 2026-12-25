@@ -82,7 +82,7 @@ trust decision; global config servers run with no gate. `[confirmed by code]`
 
 ### Config locations & format
 - Global: `$HOME/.config/pi/pi-tools-suite.jsonc` (JSONC, `lsp.servers[]`); alt `$PI_CONFIG_DIR/pi-tools-suite.jsonc`; project: `<project>/.pi/pi-tools-suite.jsonc` at the nearest matching ancestor (via `findUp`). `[confirmed by code]`
-- Schema `{ lsp: { servers: LspServerConfig[] } }`; `LspServerConfig` fields: `id`, `enabled`, `bin`, `args`, `cwd`, `env`, `config`, `include`, `exclude`, `rootMarkers`, `languageIdByExtension`, `startupTimeoutMs`, `diagnosticsWaitMs`, `pullDiagnostics`, `waitForPublishDiagnostics`, `initializationOptions`, `settings`, `maxFileSizeBytes`. `[confirmed by code: types.ts 27-44]`
+- Schema `{ lsp: { servers: LspServerConfig[] } }`; `LspServerConfig` fields: `id`, `enabled`, `bin`, `args`, `cwd`, `env`, `config`, `include`, `exclude`, `rootMarkers`, `languageIdByExtension`, `startupTimeoutMs`, `diagnosticsWaitMs`, `idleTimeoutMs`, `pullDiagnostics`, `waitForPublishDiagnostics`, `initializationOptions`, `settings`, `maxFileSizeBytes`. `[confirmed by code: types.ts 27-44]`
 
 ### Trust store
 - Path `$PI_AGENT_DIR/trust/lsp.json` (default `$HOME/.pi/agent/trust/lsp.json`). `[confirmed by code: trust.ts 21-24]`

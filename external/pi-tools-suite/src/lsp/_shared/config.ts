@@ -76,6 +76,7 @@ function parseLspItems(parsed: unknown): LspServerConfig[] {
       languageIdByExtension: cleanStringRecord(object.languageIdByExtension),
       startupTimeoutMs: cleanNumber(object.startupTimeoutMs),
       diagnosticsWaitMs: cleanNumber(object.diagnosticsWaitMs),
+      idleTimeoutMs: cleanNumber(object.idleTimeoutMs),
       pullDiagnostics: cleanBoolean(object.pullDiagnostics),
       waitForPublishDiagnostics: cleanBoolean(object.waitForPublishDiagnostics),
       initializationOptions: object.initializationOptions,
