@@ -14,12 +14,6 @@
       "count": 1
     },
     {
-      "path": "acp/test/registry.test.ts",
-      "rule": "sqlite-direct-fixture-removal",
-      "expression": "fs.rmSync(root, { recursive: true, force: true })",
-      "count": 1
-    },
-    {
       "path": "acp/test/search-central-semantics.test.ts",
       "rule": "sqlite-direct-fixture-removal",
       "expression": "rm(cwd, { recursive: true, force: true })",

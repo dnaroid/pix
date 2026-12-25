@@ -127,7 +127,7 @@ export it if you need durable retention.
 `node scripts/ci-test-contracts.mjs --check`. This analyzes checked-in test
 sources for new wall-clock success assertions, path-suffix comparisons that
 assume POSIX separators, and direct recursive cleanup in SQLite fixture hooks.
-The existing 17 occurrences are recorded in
+The existing 14 occurrences are recorded in
 `scripts/ci-test-contract-baseline.json` and remain visible; introducing a
 new expression or another copy fails. Review and fix a new occurrence instead
 of auto-updating the baseline. Use

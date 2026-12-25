@@ -330,7 +330,7 @@ status: active
 
 ## Verification
 
-`acp/test/registry.test.ts` covers content-neutral scope moves in another
+`acp/test/registry-scope.test.ts` covers content-neutral scope moves in another
 project (not registry changes) and convergence of matching copies.
 `acp/test/registry-propagation.test.ts` covers explicit clean-update propagation,
 skipped diverged/opted-out/missing projects and the pre-write local-edit race;
