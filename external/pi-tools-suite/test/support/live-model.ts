@@ -10,7 +10,7 @@ export function resolveLiveModelRef(...envNames: string[]): string {
 		const value = process.env[name]?.trim();
 		if (value) return value;
 	}
-	return process.env.PI_TOOLS_SUITE_E2E_MODEL?.trim() || "zai/glm-5-turbo";
+	return process.env.PI_TOOLS_SUITE_E2E_MODEL?.trim() || "zai/glm-5.3-flash";
 }
 
 export async function createLiveModelContext(modelRef: string): Promise<LiveModelContext> {

@@ -33,7 +33,7 @@ Give Pix Desktop best-effort LLM prompt autocomplete, including next-message sug
 - Exposing autocomplete settings in the desktop status bar.
 - Completing slash commands, shell commands, selections, or drafts whose caret is not at the end.
 - Surfacing transient model, authentication, timeout, or transport errors while the user types.
-- Changing the default primary autocomplete model or adding empty-composer prediction to the TUI.
+- Adding empty-composer prediction to the TUI.
 
 ## Behavior
 
@@ -41,8 +41,15 @@ Give Pix Desktop best-effort LLM prompt autocomplete, including next-message sug
 - A request starts after the configured debounce only for an active session, no attachments, a collapsed selection at the end, and either an exactly empty draft or at least three non-whitespace characters. Drafts starting with `/` or `!`, whitespace-only drafts, and one/two-character drafts are excluded.
 - Empty-draft prediction waits until the active prompt is no longer running. It suggests a short next message in the user's voice and language, not an assistant reply. Starting another turn cancels it; completing that turn permits a fresh prediction.
 - The ACP request carries the active session id and exact draft. The agent may read recent active-session user/assistant messages according to `includeRecentMessages`, but never sends a normal session prompt.
-- For an empty draft, history uses at least the six most recent textual user/assistant messages even when `includeRecentMessages` is zero. Existing per-message, total-context and prompt-token budgets still apply. No model generation starts if history is unavailable, has no user text after trimming, or cannot fit the budget. A model may return no suggestion when the next message is uncertain. Typed drafts continue to honor `includeRecentMessages` unchanged.
-- The completion tries `autocomplete.modelRef` and then `autocomplete.fallbackModels` in order, de-duplicating refs. Each candidate uses the configured timeout, output-token limit, prompt budget, and its optional thinking suffix; cancellation is terminal and does not advance the chain.
+- For an empty draft, history uses at least the six most recent textual user/assistant messages even when `includeRecentMessages` is zero. Existing per-message, total-context and prompt-token budgets still apply. No model generation starts if history is unavailable, has no user text after trimming, or cannot fit the budget. A model may return no suggestion when the next message is uncertain. Empty-draft history waits up to the request timeout.
+- Typed drafts continue to honor `includeRecentMessages`, and their history read waits at most 1 s; if it is slower or fails, the request continues without history and logs a warning.
+- The history digest is cached per session and history revision (`historyRevision` in `pix-acp-agent.ts`). The revision advances when a turn moves, a session switches, or a message, compaction or settle event changes history, so repeated typing pauses reuse the digest until then.
+- Prompt context keeps one final assistant reply per user turn; interim replies are dropped. The newest reply is kept up to 6000 characters and other messages up to 700. Up to six older user messages are included as style samples and up to eight open `todo` tasks. When the budget is exceeded, the least useful context is dropped first.
+- Git context includes the branch and up to 12 changed paths, cached for 5 s and waited for at most 150 ms; it is omitted on failure.
+- Model output is filtered. Next-message suggestions are rejected when they are placeholders, provider errors, assistant voice, praise only, formatted, multi-line, several sentences, over 120 characters or over 14 words. Typed suffixes are single-line, and a repeated word or space before the caret is removed.
+- The completion tries `autocomplete.modelRef` and then `autocomplete.fallbackModels` in order, de-duplicating refs. Each candidate has its own `timeoutMs`, output-token limit, prompt budget, and optional thinking suffix. Cancellation is terminal and does not advance the chain.
+- Catalog lookup: a missing model triggers at most one catalog refresh per 10 minutes. The refresh runs in the background when another candidate is usable; only a chain with no usable model waits for it. Missing, invalid and failing models are logged as warnings once until they recover.
+- Defaults: the Desktop default config uses `openai-codex/gpt-6-luna` with fallback `zai/glm-5.3-flash`, `maxPromptTokens` 4000 and `includeRecentMessages` 6. Without explicit values, the ACP defaults are the same (4000 and 6). The TUI `pix.jsonc` default keeps 1200 and 0 and is not inherited.
 - Changing the session, draft, selection, attachment state, or eligibility cancels pending work and clears the ghost suffix.
 - Late or failed requests cannot replace the current suggestion and do not show an application error.
 - Tab appends the visible suffix, keeps focus in the textarea, and does not move focus. Escape clears it. Enter continues to submit normally.
@@ -59,7 +66,7 @@ File/folder `@` mentions are a separate feature: see [file mentions](desktop-fil
 
 ## Verification
 
-- ACP tests cover request parsing, active-session routing, history access, completion output, and request cancellation.
+- ACP tests cover request parsing, active-session routing, history access, completion output, and request cancellation (`acp/test/autocomplete.test.ts`). Model lookup and refresh behavior is covered by `acp/test/autocomplete-models.test.ts`, and prompt budgeting and conversation digests by `acp/test/autocomplete-context.test.ts`.
 - Desktop tests cover eligibility, debounce, stale/cancelled requests, dismissal, acceptance, turn-running transitions, and ACP cancellation. ACP tests additionally cover bounded empty-draft history, missing context, budget exhaustion, cancellation during history loading, and the no-suggestion sentinel.
 - `desktop/scripts/autocomplete-ghost-smoke.mjs` checks real Chromium computed
   text metrics for the textarea and ghost overlay.

@@ -209,7 +209,7 @@ export const DEFAULT_MAX_CONCURRENT = 5;
 /** Default lightweight LLM router used when subagentType is omitted. */
 export const DEFAULT_ROUTING_CONFIG: ResolvedSubagentRoutingConfig = {
 	enabled: true,
-	model: "zai/glm-5-turbo",
+	model: "zai/glm-5.3-flash",
 	fallbackModels: ["openai-codex/gpt-6-luna"],
 	maxTaskChars: 1200,
 	maxTokens: 512,

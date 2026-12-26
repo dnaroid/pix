@@ -9,14 +9,14 @@ import { withE2ERetry } from "../e2e-retry.js";
 
 // Live E2E tests are opt-in because they call a real model and spawn real pi
 // subprocesses. Run with:
-// ASYNC_SUBAGENTS_E2E=1 ASYNC_SUBAGENTS_MODEL=zai/glm-5-turbo \
+// ASYNC_SUBAGENTS_E2E=1 ASYNC_SUBAGENTS_MODEL=zai/glm-5.3-flash \
 //   bun test --concurrent --max-concurrency=3 test/async-subagents/e2e.test.ts
 // The vision test invokes openai-codex/gpt-5.4-mini by default; override with
 // ASYNC_SUBAGENTS_VISION_E2E_MODEL if that model is registered under another provider.
 // Authentication is expected to come from the local pi configuration.
 const RUN_E2E = /^(1|true|yes)$/i.test(process.env.ASYNC_SUBAGENTS_E2E ?? "");
 const KEEP_E2E_DIRS = /^(1|true|yes)$/i.test(process.env.ASYNC_SUBAGENTS_E2E_KEEP ?? "");
-const DEFAULT_MODEL = "zai/glm-5-turbo";
+const DEFAULT_MODEL = "zai/glm-5.3-flash";
 const E2E_MODEL = (
 	process.env.ASYNC_SUBAGENTS_MODEL ||
 	process.env.ASYNC_SUBAGENTS_E2E_MODEL ||

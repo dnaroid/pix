@@ -33,7 +33,7 @@ spread across decoy files on purpose.
 Run from this fixture directory or from `pi-tools-suite`:
 
 ```sh
-PI_LOCATE_BENCH_MODEL=zai/glm-5-turbo \
+PI_LOCATE_BENCH_MODEL=zai/glm-5.3-flash \
 node test/fixtures/hard-to-find-project/benchmark/run-locate-benchmark.mjs
 ```
 
@@ -102,6 +102,6 @@ The opt-in Bun E2E wrapper runs all modes, asserts that each one finds the
 manifest ground truth, and prints the rough token totals:
 
 ```sh
-PI_LOCATE_BENCH_E2E=1 PI_LOCATE_BENCH_MODEL=zai/glm-5-turbo \
+PI_LOCATE_BENCH_E2E=1 PI_LOCATE_BENCH_MODEL=zai/glm-5.3-flash \
 bun test test/locate-benchmark-e2e.test.ts
 ```

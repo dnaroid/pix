@@ -56,8 +56,8 @@ test("desktop config parsing matches canonical autocomplete aliases and defaults
 		debounceMs: 350,
 		timeoutMs: 3_000,
 		maxTokens: 48,
-		maxPromptTokens: 1_200,
-		includeRecentMessages: 0,
+		maxPromptTokens: 4_000,
+		includeRecentMessages: 6,
 	});
 	assert.deepEqual(autocompleteConfigFromParsed({
 		autocomplete: { model: "", debounceMs: 0, recentMessages: 3 },
@@ -67,7 +67,7 @@ test("desktop config parsing matches canonical autocomplete aliases and defaults
 		debounceMs: 100,
 		timeoutMs: 3_000,
 		maxTokens: 48,
-		maxPromptTokens: 1_200,
+		maxPromptTokens: 4_000,
 		includeRecentMessages: 3,
 	});
 	assert.equal(autocompleteConfigFromParsed({}, fallback), fallback);
@@ -124,12 +124,12 @@ test("the production completer streams a non-session suffix with TUI limits", as
 		timeoutMs: 1_250,
 	});
 	const context = captured?.context as { systemPrompt?: string; messages?: Array<{ content?: string }> } | undefined;
-	assert.match(context?.systemPrompt ?? "", /text predictor for inline autocomplete/u);
-	assert.match(context?.systemPrompt ?? "", /one message currently being typed by the human user/u);
-	assert.match(context?.systemPrompt ?? "", /Never switch to the assistant\/agent's voice/u);
+	assert.match(context?.systemPrompt ?? "", /predict what the human user will type next/u);
+	assert.match(context?.systemPrompt ?? "", /start of one message the user is typing right now/u);
+	assert.match(context?.systemPrompt ?? "", /Never write in the assistant's voice/u);
 	assert.match(context?.messages?.[0]?.content ?? "", /Use the safe API\./u);
-	assert.match(context?.messages?.[0]?.content ?? "", /Do not answer the draft or start a new conversation turn/u);
-	assert.match(context?.messages?.[0]?.content ?? "", /<draft>\nimplement\n<cursor>/u);
+	assert.match(context?.messages?.[0]?.content ?? "", /Do not answer the draft/u);
+	assert.match(context?.messages?.[0]?.content ?? "", /<draft>implement<cursor><\/draft>/u);
 });
 
 test("the production completer turns the explicit empty sentinel into no suggestion", async () => {
@@ -193,9 +193,10 @@ test("empty drafts predict the next user message with bounded history even with 
 		cwd: "/tmp/project", draft: "", signal: new AbortController().signal,
 		getMessages: async () => messages,
 	}), "Добавь тесты");
-	assert.match(fixture.prompt, /Predict the human user's next message/u);
-	assert.match(fixture.prompt, /<draft>\n\n<cursor>/u);
-	assert.doesNotMatch(fixture.prompt, /message-[01]/u);
+	assert.match(fixture.prompt, /Predict the user's next message/u);
+	assert.match(fixture.prompt, /<draft><cursor><\/draft>/u);
+	assert.match(fixture.prompt, /<user-style>\nmessage-0\n<\/user-style>/u);
+	assert.doesNotMatch(fixture.prompt, /message-1/u);
 	assert.match(fixture.prompt, /message-2/u);
 	assert.match(fixture.prompt, /message-7/u);
 });

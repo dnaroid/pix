@@ -34,16 +34,16 @@ export const DEFAULT_DESKTOP_CONFIG_JSONC = String.raw`{
   },
   "promptEnhancer": { "modelRef": "openai-codex/gpt-6-luna", "fallbackModels": [] },
   "autocomplete": {
-    "modelRef": "zai/glm-5-turbo",
-    "fallbackModels": [],
+    "modelRef": "openai-codex/gpt-6-luna",
+    "fallbackModels": ["zai/glm-5.3-flash"],
     "debounceMs": 350,
     "timeoutMs": 3000,
     "maxTokens": 48,
-    "maxPromptTokens": 1200,
-    "includeRecentMessages": 0
+    "maxPromptTokens": 4000,
+    "includeRecentMessages": 6
   },
-  "selectionAssist": { "modelRef": "zai/glm-5-turbo", "fallbackModels": [], "language": "ru" },
-  "sessionTitle": { "modelRef": "openai-codex/gpt-6-luna", "fallbackModels": ["zai/glm-5-turbo"] },
+  "selectionAssist": { "modelRef": "openai-codex/gpt-6-luna", "fallbackModels": ["zai/glm-5.3-flash"], "language": "ru" },
+  "sessionTitle": { "modelRef": "openai-codex/gpt-6-luna", "fallbackModels": ["zai/glm-5.3-flash"] },
   "dictation": {
     "apiKey": "",
     "language": "en",

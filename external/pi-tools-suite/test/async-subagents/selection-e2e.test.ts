@@ -12,13 +12,13 @@ import type { AgentTask } from "../../src/async-subagents/lib.js";
 // input for different routing cases. The recorder extension blocks execution
 // before any sub-agent subprocess is spawned, so these tests check selection
 // behavior without paying for nested agents. Run with:
-// ASYNC_SUBAGENTS_SELECTION_E2E=1 ASYNC_SUBAGENTS_MODEL=zai/glm-5-turbo \
+// ASYNC_SUBAGENTS_SELECTION_E2E=1 ASYNC_SUBAGENTS_MODEL=zai/glm-5.3-flash \
 //   bun test test/async-subagents/selection-e2e.test.ts
 const RUN_E2E = /^(1|true|yes)$/i.test(
 	process.env.ASYNC_SUBAGENTS_SELECTION_E2E ?? process.env.ASYNC_SUBAGENTS_E2E ?? process.env.PROMPT_EVAL_E2E ?? "",
 );
 const KEEP_E2E_DIRS = /^(1|true|yes)$/i.test(process.env.ASYNC_SUBAGENTS_SELECTION_E2E_KEEP ?? process.env.ASYNC_SUBAGENTS_E2E_KEEP ?? "");
-const DEFAULT_MODEL = "zai/glm-5-turbo";
+const DEFAULT_MODEL = "zai/glm-5.3-flash";
 const E2E_MODEL = (
 	process.env.ASYNC_SUBAGENTS_SELECTION_E2E_MODEL ||
 	process.env.ASYNC_SUBAGENTS_MODEL ||

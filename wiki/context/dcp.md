@@ -526,8 +526,9 @@ DCP reads its supported configuration from `dcp` in the canonical
 - `enabled: true`, manual mode off;
 - `compress.minContextPercent: 0.40`, `maxContextPercent: 0.65`;
 - routine candidate/message suggestions enabled;
-- `compress.autoCompress.enabled: false`, patience 2, no configured summarizer
-  model by default;
+- `compress.autoCompress.enabled: false`, patience 2, no built-in summarizer
+  model; the generated starter config sets `zai/glm-5.3-flash` with fallback
+  `openai-codex/gpt-6-luna`;
 - bounded emergency-current-turn protection enabled with its limits in
   `defaults.ts`;
 - exact/wildcard model overrides where defined by the current schema.

@@ -91,7 +91,7 @@ still require inspection of retained output/records.
 Run the complete slice on the requested model from this package:
 
 ```bash
-PI_TOOLS_SUITE_EVAL_MODELS=zai/glm-5-turbo \
+PI_TOOLS_SUITE_EVAL_MODELS=zai/glm-5.3-flash \
 PI_TOOLS_SUITE_EVAL_CASES=decision.bugfix-no-record,decision.ux-no-record,decision.model-no-record,decision.costly-choice-record,decision.existing-record-link,decision.explicit-request-record,decision.auditor-accepts-no-record,decision.auditor-escalates-missing-record \
 PI_TOOLS_SUITE_EVAL_KEEP=1 npm run evals:report
 ```
@@ -137,7 +137,7 @@ Run the validator controls first, then the six live cases from this package:
 
 ```bash
 npm run test:evals:plans
-PI_TOOLS_SUITE_EVAL_MODELS=zai/glm-5-turbo \
+PI_TOOLS_SUITE_EVAL_MODELS=zai/glm-5.3-flash \
 PI_TOOLS_SUITE_EVAL_CASES=plan.independent,plan.shared-contract,plan.scoped-blocker,plan.failed-gate,plan.worker-claim,plan.invalidated-evidence \
 PI_TOOLS_SUITE_EVAL_KEEP=1 npm run evals:report
 ```
@@ -164,7 +164,7 @@ legacy tool names, extra calls, missing/failed results and wrong arguments fail.
 Run this slice from the suite package:
 
 ```bash
-PI_TOOLS_SUITE_EVAL_MODELS=zai/glm-5-turbo \
+PI_TOOLS_SUITE_EVAL_MODELS=zai/glm-5.3-flash \
 PI_TOOLS_SUITE_EVAL_CASES=tool.session-recovery-overview,tool.session-name-set,tool.session-name-read,tool.session-recovery-read,tool.session-recovery-search,tool.session-recovery-signals \
 PI_TOOLS_SUITE_EVAL_KEEP=1 npm run evals:report
 ```
@@ -491,7 +491,7 @@ passing merely because the answer was embedded in the prompt.
 Run only this todo slice (from the suite package):
 
 ```bash
-PI_TOOLS_SUITE_EVAL_MODELS=zai/glm-5-turbo \
+PI_TOOLS_SUITE_EVAL_MODELS=zai/glm-5.3-flash \
 PI_TOOLS_SUITE_EVAL_CASES=tool.todo-concise-create,tool.todo-concise-verification,tool.todo-concise-blocked,tool.todo-concise-completion \
 npm run evals:report
 ```

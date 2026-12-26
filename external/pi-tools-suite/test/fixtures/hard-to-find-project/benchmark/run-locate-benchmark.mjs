@@ -55,7 +55,7 @@ const commonPromptSuffix = "\n\nBenchmark discipline: answer the requested locat
 
 if (!model) {
   console.error("Set PI_LOCATE_BENCH_MODEL to run the live benchmark, for example:");
-  console.error("  PI_LOCATE_BENCH_MODEL=zai/glm-5-turbo node benchmark/run-locate-benchmark.mjs");
+  console.error("  PI_LOCATE_BENCH_MODEL=zai/glm-5.3-flash node benchmark/run-locate-benchmark.mjs");
   process.exit(2);
 }
 

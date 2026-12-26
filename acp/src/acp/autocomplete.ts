@@ -1,50 +1,35 @@
 import { existsSync, readFileSync } from "node:fs";
 import { RequestError } from "@agentclientprotocol/sdk";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { parse as parseJsonc } from "jsonc-parser";
 import type { Logger } from "../logging.js";
 import type { PiAgentMessage } from "../pi/pi-rpc-client.js";
+import {
+	AUTOCOMPLETE_SYSTEM_PROMPT,
+	EMPTY_AUTOCOMPLETE_CONVERSATION,
+	autocompleteConversation,
+	buildAutocompletePrompt,
+	type AutocompleteConversation,
+} from "./autocomplete-context.js";
+import { createAutocompleteGitReader, type AutocompleteGitReader } from "./autocomplete-git.js";
+import { createAutocompleteModels, type AutocompleteCandidate } from "./autocomplete-models.js";
+import { failureMessage, withDeadline } from "./autocomplete-signal.js";
+import { autocompleteSuggestion } from "./autocomplete-suggestion.js";
 import { pixProjectConfigPath, pixUserConfigPath } from "./pix-config-paths.js";
 
 const ERROR_INVALID_PARAMS = -32602;
-type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-type AutocompleteHistoryMessage = { role: "user" | "assistant"; text: string };
-const AUTOCOMPLETE_MAX_SUFFIX_LENGTH = 320;
-const AUTOCOMPLETE_HISTORY_MESSAGE_MAX_CHARS = 700;
-const AUTOCOMPLETE_HISTORY_CONTEXT_MAX_CHARS = 3_600;
-const AUTOCOMPLETE_TOKEN_CHARS = 4;
-const AUTOCOMPLETE_EMPTY_SENTINEL = "<EMPTY>";
-const AUTOCOMPLETE_NEXT_MESSAGE_HISTORY = 6;
+const NEXT_MESSAGE_MIN_HISTORY = 6;
+/** A typed draft is still useful without history, so it does not wait long for a slow read. */
+const TYPED_DRAFT_HISTORY_WAIT_MS = 1_000;
 const DEFAULT_AUTOCOMPLETE_CONFIG: AutocompleteConfig = {
 	modelRef: "",
 	fallbackModels: [],
 	debounceMs: 350,
 	timeoutMs: 3_000,
 	maxTokens: 48,
-	maxPromptTokens: 1_200,
-	includeRecentMessages: 0,
+	maxPromptTokens: 4_000,
+	includeRecentMessages: 6,
 };
-const THINKING_LEVELS = new Set<ThinkingLevel>([
-	"off",
-	"minimal",
-	"low",
-	"medium",
-	"high",
-	"xhigh",
-	"max",
-]);
-
-const AUTOCOMPLETE_SYSTEM_PROMPT = `You are a text predictor for inline autocomplete in pix.
-The text inside <draft> is a prefix of one message currently being typed by the human user. It is not a request for you to answer or execute.
-Predict only what that same user would type next at <cursor>.
-Never switch to the assistant/agent's voice, never reply to the draft, and never acknowledge or promise actions on behalf of the agent.
-Preserve the draft author's grammatical person, intent, language, and style. For a request or imperative addressed to the agent, continue the requester's instruction rather than writing the agent's response.
-Use provided recent active-session messages only to disambiguate the user's intended text; never continue a recent message directly.
-Exception for an empty draft: predict a short next message the human user would naturally send after the recent conversation. Use the user's language and voice, not the assistant's. Do not invent unrelated tasks or generic suggestions. Return ${AUTOCOMPLETE_EMPTY_SENTINEL} if no clear next user message follows from the context.
-Return exactly one of:
-- the raw suffix to append after the draft, with no quotes, labels, Markdown, or explanation; or
-- ${AUTOCOMPLETE_EMPTY_SENTINEL} when the draft is already complete, the next text is uncertain, or the likely next turn would be the assistant's reply.
-Do not repeat any part of the draft. Keep non-empty suffixes short and stop at the first natural boundary.`;
 
 export interface AutocompleteRequest {
 	readonly sessionId: string;
@@ -79,6 +64,8 @@ export interface AutocompleteCompleterInput {
 	readonly draft: string;
 	readonly signal: AbortSignal;
 	readonly getMessages: () => Promise<readonly PiAgentMessage[]>;
+	/** Lets repeated requests reuse the digest while `owner` keeps the same history revision. */
+	readonly history?: { readonly owner: object; readonly revision: number };
 }
 
 export type AutocompleteCompleter = (input: AutocompleteCompleterInput) => Promise<string>;
@@ -87,6 +74,7 @@ interface CreateAutocompleteCompleterOptions {
 	readonly logger: Logger;
 	readonly loadConfig?: (cwd: string) => AutocompleteConfig;
 	readonly createModelRuntime?: () => Promise<ModelRuntime>;
+	readonly readGitState?: AutocompleteGitReader;
 }
 
 export function parseAutocompleteRequest(value: unknown): AutocompleteRequest {
@@ -108,98 +96,109 @@ export function autocompleteSettings(config: AutocompleteConfig): AutocompleteSe
 }
 
 export function createAutocompleteCompleter(options: CreateAutocompleteCompleterOptions): AutocompleteCompleter {
-	let runtimePromise: Promise<ModelRuntime> | undefined;
-	const getRuntime = async (): Promise<ModelRuntime> => {
-		runtimePromise ??= (options.createModelRuntime ?? (() => ModelRuntime.create()))();
-		try {
-			return await runtimePromise;
-		} catch (error) {
-			runtimePromise = undefined;
-			throw error;
-		}
-	};
+	const { logger } = options;
+	const loadConfig = options.loadConfig ?? loadAutocompleteConfig;
+	const readGitState = options.readGitState ?? createAutocompleteGitReader();
+	const readConversation = createConversationReader();
+	const models = createAutocompleteModels(logger, options.createModelRuntime);
 
-	return async ({ cwd, draft, signal, getMessages }) => {
-		const loadedConfig = (options.loadConfig ?? loadAutocompleteConfig)(cwd);
-		// Next-message prediction needs context even when typed-prefix completion does not.
-		const config = draft.length === 0
-			? { ...loadedConfig, includeRecentMessages: Math.max(loadedConfig.includeRecentMessages, AUTOCOMPLETE_NEXT_MESSAGE_HISTORY) }
-			: loadedConfig;
+	return async (input) => {
+		const { cwd, draft, signal } = input;
+		const config = loadConfig(cwd);
 		if (!isEligibleDraft(draft) || !config.modelRef.trim()) return "";
-		const requestSignal = createTimeoutSignal(signal, config.timeoutMs);
-		try {
-			const history = config.includeRecentMessages > 0
-				? await raceWithSignal(getMessages(), requestSignal.signal).catch((error: unknown) => {
-					if (requestSignal.signal.aborted) throw error;
-					options.logger.debug(`autocomplete history unavailable: ${stringifyUnknown(error)}`);
-					return [];
-				})
-				: [];
-			const prompt = buildAutocompletePrompt(cwd, draft, history, config);
-			if (!prompt) return "";
-			const runtime = await raceWithSignal(getRuntime(), requestSignal.signal);
-			let refreshed = false;
-			let lastError: unknown;
-			for (const modelRef of configuredModelRefs(config.modelRef, config.fallbackModels)) {
-				if (requestSignal.signal.aborted) throw requestSignal.signal.reason ?? new Error("Autocomplete request aborted");
-				let parsedModel: ReturnType<typeof parseModelRef>;
-				try {
-					parsedModel = parseModelRef(modelRef);
-				} catch (error) {
-					lastError = error;
-					continue;
-				}
-				let model = runtime.getModel(parsedModel.provider, parsedModel.modelId);
-				if (!model && !refreshed) {
-					await runtime.refresh({ signal: requestSignal.signal });
-					refreshed = true;
-					model = runtime.getModel(parsedModel.provider, parsedModel.modelId);
-				}
-				if (!model) {
-					lastError = new Error(`Autocomplete model not found: ${parsedModel.provider}/${parsedModel.modelId}`);
-					continue;
-				}
 
-				try {
-					const requestMaxTokens = model.maxTokens > 0 ? Math.min(model.maxTokens, config.maxTokens) : config.maxTokens;
-					const requestModel = { ...model, maxTokens: requestMaxTokens };
-					let output = "";
-					let streamError: string | undefined;
-					const stream = runtime.streamSimple(
-						requestModel,
-						{
-							systemPrompt: AUTOCOMPLETE_SYSTEM_PROMPT,
-							messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-						},
-						{
-							signal: requestSignal.signal,
-							...(parsedModel.thinkingLevel && parsedModel.thinkingLevel !== "off"
-								? { reasoning: parsedModel.thinkingLevel }
-								: {}),
-							cacheRetention: "none",
-							maxRetryDelayMs: 0,
-							maxRetries: 0,
-							maxTokens: requestMaxTokens,
-							timeoutMs: config.timeoutMs,
-						},
-					);
+		// Next-message prediction needs context even when typed-prefix completion does not.
+		const isNextMessage = draft.length === 0;
+		const maxTurns = isNextMessage
+			? Math.max(config.includeRecentMessages, NEXT_MESSAGE_MIN_HISTORY)
+			: config.includeRecentMessages;
+		const historyWaitMs = isNextMessage ? config.timeoutMs : Math.min(config.timeoutMs, TYPED_DRAFT_HISTORY_WAIT_MS);
+		const [conversation, git] = await Promise.all([
+			withDeadline(signal, historyWaitMs, () => readConversation(input, maxTurns)).catch((error: unknown) => {
+				if (signal.aborted) throw error;
+				logger.warn(`autocomplete history unavailable: ${failureMessage(error)}`);
+				return EMPTY_AUTOCOMPLETE_CONVERSATION;
+			}),
+			readGitState(cwd),
+		]);
+		const prompt = buildAutocompletePrompt({ cwd, draft, conversation, git, maxPromptTokens: config.maxPromptTokens });
+		if (!prompt) return "";
 
-					for await (const event of stream) {
-						if (event.type === "text_delta") output += event.delta;
-						else if (event.type === "done" && !output) output = extractAssistantText(event.message);
-						else if (event.type === "error") streamError = event.error.errorMessage ?? event.reason;
-					}
-					if (streamError) throw new Error(streamError);
-					return cleanCompletion(output, draft, config.maxTokens);
-				} catch (error) {
-					if (requestSignal.signal.aborted) throw requestSignal.signal.reason ?? error;
-					lastError = error;
-				}
+		const { runtime, candidates } = await models.resolve(configuredModelRefs(config.modelRef, config.fallbackModels), signal);
+		let lastError: unknown = new Error("No configured autocomplete model is available");
+		for (const candidate of candidates) {
+			signal.throwIfAborted();
+			try {
+				const output = await withDeadline(signal, config.timeoutMs, (candidateSignal) =>
+					generate(runtime, candidate, prompt, config, candidateSignal));
+				models.reportSuccess(candidate.ref);
+				return autocompleteSuggestion(output, draft, config.maxTokens);
+			} catch (error) {
+				if (signal.aborted) throw signal.reason ?? error;
+				models.reportFailure(candidate.ref, error);
+				lastError = error;
 			}
-			throw lastError ?? new Error("No autocomplete models are configured");
-		} finally {
-			requestSignal.dispose();
 		}
+		throw lastError;
+	};
+}
+
+async function generate(
+	runtime: ModelRuntime,
+	{ model, thinkingLevel }: AutocompleteCandidate,
+	prompt: string,
+	config: AutocompleteConfig,
+	signal: AbortSignal,
+): Promise<string> {
+	const maxTokens = model.maxTokens > 0 ? Math.min(model.maxTokens, config.maxTokens) : config.maxTokens;
+	const stream = runtime.streamSimple(
+		{ ...model, maxTokens },
+		{
+			systemPrompt: AUTOCOMPLETE_SYSTEM_PROMPT,
+			messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+		},
+		{
+			signal,
+			...(thinkingLevel && thinkingLevel !== "off" ? { reasoning: thinkingLevel } : {}),
+			cacheRetention: "none",
+			maxRetryDelayMs: 0,
+			maxRetries: 0,
+			maxTokens,
+			timeoutMs: config.timeoutMs,
+		},
+	);
+	let output = "";
+	for await (const event of stream) {
+		if (event.type === "text_delta") output += event.delta;
+		else if (event.type === "done" && !output) output = extractAssistantText(event.message);
+		else if (event.type === "error") throw new Error(event.error.errorMessage ?? event.reason);
+	}
+	return output;
+}
+
+type ConversationReader = (input: AutocompleteCompleterInput, maxTurns: number) => Promise<AutocompleteConversation>;
+
+/**
+ * Reading history copies the whole session over RPC, so its digest is kept per
+ * owner until the revision changes. A read outlives the request that started it:
+ * the next typing pause reuses it.
+ */
+function createConversationReader(): ConversationReader {
+	const cache = new WeakMap<object, { revision: number; maxTurns: number; conversation: Promise<AutocompleteConversation> }>();
+	return async ({ getMessages, history }, maxTurns) => {
+		if (maxTurns === 0) return EMPTY_AUTOCOMPLETE_CONVERSATION;
+		const cached = history && cache.get(history.owner);
+		if (cached && cached.revision === history.revision && cached.maxTurns === maxTurns) return cached.conversation;
+
+		const conversation = getMessages().then((messages) => autocompleteConversation(messages, maxTurns));
+		if (history) {
+			const entry = { revision: history.revision, maxTurns, conversation };
+			cache.set(history.owner, entry);
+			void conversation.catch(() => {
+				if (cache.get(history.owner) === entry) cache.delete(history.owner);
+			});
+		}
+		return conversation;
 	};
 }
 
@@ -265,86 +264,6 @@ function modelFallbackList(value: unknown): string[] {
 		.filter(Boolean))];
 }
 
-function buildAutocompletePrompt(
-	cwd: string,
-	draft: string,
-	messages: readonly PiAgentMessage[],
-	config: AutocompleteConfig,
-): string {
-	let history = autocompleteHistoryFromMessages(messages, config.includeRecentMessages);
-	let prompt = renderAutocompletePrompt(cwd, draft, history);
-	while (history.length > 0 && autocompletePromptTokenEstimate(prompt) > config.maxPromptTokens) {
-		history = history.slice(1);
-		prompt = renderAutocompletePrompt(cwd, draft, history);
-	}
-	if (draft.length === 0 && !history.some((message) => message.role === "user")) return "";
-	return autocompletePromptTokenEstimate(prompt) <= config.maxPromptTokens ? prompt : "";
-}
-
-function autocompleteHistoryFromMessages(
-	messages: readonly PiAgentMessage[],
-	includeRecentMessages: number,
-): AutocompleteHistoryMessage[] {
-	const history: AutocompleteHistoryMessage[] = [];
-	for (let index = messages.length - 1; index >= 0 && history.length < includeRecentMessages; index--) {
-		const message = messages[index];
-		if (!message || (message.role !== "user" && message.role !== "assistant")) continue;
-		const text = compactHistoryText(messageText(message, message.role));
-		if (text) history.push({ role: message.role, text: clipHistoryText(text, AUTOCOMPLETE_HISTORY_MESSAGE_MAX_CHARS) });
-	}
-	return trimHistoryContext(history.reverse(), AUTOCOMPLETE_HISTORY_CONTEXT_MAX_CHARS);
-}
-
-function renderAutocompletePrompt(cwd: string, draft: string, history: readonly AutocompleteHistoryMessage[]): string {
-	const lines = [
-		draft.length === 0
-			? "Predict the human user's next message based on the recent conversation. Do not write the assistant's reply."
-			: "Predict the suffix of this user-authored draft. Do not answer the draft or start a new conversation turn.",
-		`cwd: ${cwd}`,
-	];
-	if (history.length > 0) {
-		lines.push(
-			"",
-			"Recent messages are context only; never continue them directly.",
-			"<recent-active-session-messages>",
-			history.map((message) => [
-				`<message role="${message.role}">`,
-				message.text.replace(/<\/message>/giu, "</ message>"),
-				"</message>",
-			].join("\n")).join("\n\n"),
-			"</recent-active-session-messages>",
-		);
-	}
-	return [
-		...lines,
-		"",
-		`Return only the suffix to append after <cursor>, or ${AUTOCOMPLETE_EMPTY_SENTINEL} if there is no high-confidence same-user continuation.`,
-		"<draft>",
-		draft,
-		"<cursor>",
-		"</draft>",
-	].join("\n");
-}
-
-function autocompletePromptTokenEstimate(prompt: string): number {
-	return Math.ceil(AUTOCOMPLETE_SYSTEM_PROMPT.length / AUTOCOMPLETE_TOKEN_CHARS)
-		+ Math.ceil(prompt.length / AUTOCOMPLETE_TOKEN_CHARS);
-}
-
-function cleanCompletion(raw: string, draft: string, maxTokens: number): string {
-	let value = raw.replace(/\r\n/gu, "\n").trimEnd();
-	const fenced = /^```[^\n`]*\n([\s\S]*?)\n```$/u.exec(value.trim());
-	if (fenced) value = fenced[1]!.trimEnd();
-	if (value.startsWith(draft)) value = value.slice(draft.length);
-	value = value
-		.replace(/^<cursor>/iu, "")
-		.replace(/^\s*(?:completion|suffix|autocomplete|продолжение)\s*:\s*/iu, "")
-		.replace(/^\n+/u, "");
-	if (/^["']?<EMPTY>["']?$/iu.test(value.trim())) return "";
-	if (!value.trim()) return "";
-	return value.slice(0, Math.min(AUTOCOMPLETE_MAX_SUFFIX_LENGTH, maxTokens * 8));
-}
-
 function extractAssistantText(message: unknown): string {
 	if (!isRecord(message) || !Array.isArray(message.content)) return "";
 	return message.content
@@ -354,90 +273,8 @@ function extractAssistantText(message: unknown): string {
 		.join("");
 }
 
-function messageText(message: PiAgentMessage, role: AutocompleteHistoryMessage["role"]): string {
-	const content = message.content;
-	if (typeof content === "string") return content;
-	if (!Array.isArray(content)) return "";
-	return content.flatMap((part) => {
-		if (part.type === "text" && typeof part.text === "string") return [part.text];
-		if (part.type === "image" && role === "user") return ["[image]"];
-		return [];
-	}).join("\n");
-}
-
-function compactHistoryText(text: string): string {
-	return text
-		.replace(/\r\n/gu, "\n")
-		.split("\n")
-		.filter((line) => !/^ {0,3}\[[^\]\n]+\]:[ \t]*\S.*$/u.test(line))
-		.join("\n")
-		.replace(/[\t ]+/gu, " ")
-		.replace(/\n{3,}/gu, "\n\n")
-		.trim();
-}
-
-function clipHistoryText(text: string, maxChars: number): string {
-	if (text.length <= maxChars) return text;
-	const headLength = Math.floor((maxChars - 3) / 2);
-	const tailLength = maxChars - 3 - headLength;
-	return `${text.slice(0, headLength).trimEnd()}\n…\n${text.slice(-tailLength).trimStart()}`;
-}
-
-function trimHistoryContext(
-	history: AutocompleteHistoryMessage[],
-	maxChars: number,
-): AutocompleteHistoryMessage[] {
-	const trimmed = history.slice();
-	while (
-		trimmed.length > 0
-		&& trimmed.reduce((sum, message) => sum + message.text.length + message.role.length + 32, 0) > maxChars
-	) trimmed.shift();
-	return trimmed;
-}
-
-function parseModelRef(value: string): { provider: string; modelId: string; thinkingLevel?: ThinkingLevel } {
-	const [modelPart, thinkingPart] = value.trim().split(":", 2);
-	const slashIndex = modelPart?.indexOf("/") ?? -1;
-	if (!modelPart || slashIndex <= 0 || slashIndex === modelPart.length - 1) {
-		throw new Error("Autocomplete model must use provider/model format");
-	}
-	if (thinkingPart && !THINKING_LEVELS.has(thinkingPart as ThinkingLevel)) {
-		throw new Error(`Unknown autocomplete thinking level: ${thinkingPart}`);
-	}
-	return {
-		provider: modelPart.slice(0, slashIndex),
-		modelId: modelPart.slice(slashIndex + 1),
-		...(thinkingPart ? { thinkingLevel: thinkingPart as ThinkingLevel } : {}),
-	};
-}
-
 function isEligibleDraft(draft: string): boolean {
 	return (draft.length === 0 || draft.trim().length >= 3) && !draft.startsWith("/") && !draft.startsWith("!");
-}
-
-function createTimeoutSignal(parent: AbortSignal, timeoutMs: number): { signal: AbortSignal; dispose: () => void } {
-	const controller = new AbortController();
-	const abort = (): void => controller.abort();
-	if (parent.aborted) abort();
-	else parent.addEventListener("abort", abort, { once: true });
-	const timer = setTimeout(abort, timeoutMs);
-	timer.unref?.();
-	return {
-		signal: controller.signal,
-		dispose: () => {
-			clearTimeout(timer);
-			parent.removeEventListener("abort", abort);
-		},
-	};
-}
-
-function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-	if (signal.aborted) return Promise.reject(signal.reason);
-	return new Promise<T>((resolve, reject) => {
-		const abort = (): void => reject(signal.reason);
-		signal.addEventListener("abort", abort, { once: true });
-		void promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-	});
 }
 
 function numberInRange(value: unknown, fallback: number, min: number, max: number): number {
@@ -447,8 +284,4 @@ function numberInRange(value: unknown, fallback: number, min: number, max: numbe
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function stringifyUnknown(value: unknown): string {
-	return value instanceof Error ? value.message : String(value);
 }

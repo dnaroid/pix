@@ -8,10 +8,10 @@ import { fileURLToPath } from "node:url";
 // Live E2E benchmark for the hard-to-find fixture. It is opt-in because it
 // spawns real pi subprocesses and calls a real model once per benchmark mode.
 // Run with:
-// PI_LOCATE_BENCH_E2E=1 PI_LOCATE_BENCH_MODEL=zai/glm-5-turbo \
+// PI_LOCATE_BENCH_E2E=1 PI_LOCATE_BENCH_MODEL=zai/glm-5.3-flash \
 //   bun test test/locate-benchmark-e2e.test.ts
 const RUN_E2E = /^(1|true|yes)$/i.test(process.env.PI_LOCATE_BENCH_E2E ?? "");
-const DEFAULT_MODEL = "zai/glm-5-turbo";
+const DEFAULT_MODEL = "zai/glm-5.3-flash";
 const E2E_MODEL = (
 	process.env.PI_LOCATE_BENCH_MODEL ||
 	process.env.TOOL_SELECTION_E2E_MODEL ||

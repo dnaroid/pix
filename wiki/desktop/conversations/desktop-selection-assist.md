@@ -49,7 +49,7 @@ Explain selected source code, explain a whole source file inline, translate sele
 
 ## Configuration
 
-Desktop `pix-desktop.jsonc` supports a `selectionAssist` object with `modelRef`, ordered `fallbackModels`, and `language` (default `ru`). If `modelRef` is empty or omitted, the autocomplete model chain is reused. The default Desktop config sets `modelRef` to `zai/glm-5-turbo` and `language` to `ru`.
+Desktop `pix-desktop.jsonc` supports a `selectionAssist` object with `modelRef`, ordered `fallbackModels`, and `language` (default `ru`). If `modelRef` is empty or omitted, the autocomplete model chain is reused. The default Desktop config sets `modelRef` to `openai-codex/gpt-6-luna`, `fallbackModels` to `["zai/glm-5.3-flash"]` and `language` to `ru`.
 
 The model setup wizard provides `selection-assist` (“Explain & translate”, fast role, Assistant group) and `selection-assist-fallback` slots. It writes these selections only when the config already contains a `selectionAssist` object. Settings > Assistant exposes the feature in Feature models and provides an “Explain & translate language” field.
 

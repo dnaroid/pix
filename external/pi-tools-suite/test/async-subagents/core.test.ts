@@ -452,7 +452,7 @@ Research only this project.
 		const uiRunner = getUiQaRunnerPath();
 
 		expect(config.routing).toMatchObject({
-			model: "zai/glm-5-turbo",
+			model: "zai/glm-5.3-flash",
 			fallbackModels: ["openai-codex/gpt-6-luna"],
 		});
 		for (const [subagentType, model, fallbackModels] of [

@@ -14,13 +14,13 @@ import type { Message } from "@earendil-works/pi-ai";
 // and non-repo modes. Test prompts intentionally describe user intent without
 // naming the expected tool, so failures catch broken promptSnippet/guideline
 // routing instead of prompt-forced tool calls. Run with:
-// TOOL_SELECTION_E2E=1 TOOL_SELECTION_E2E_MODEL=zai/glm-5-turbo \
+// TOOL_SELECTION_E2E=1 TOOL_SELECTION_E2E_MODEL=zai/glm-5.3-flash \
 //   bun test test/tool-selection-e2e.test.ts
 const RUN_E2E = /^(1|true|yes)$/i.test(
 	process.env.TOOL_SELECTION_E2E ?? process.env.PROMPT_EVAL_E2E ?? "",
 );
 const KEEP_E2E_DIRS = /^(1|true|yes)$/i.test(process.env.TOOL_SELECTION_E2E_KEEP ?? "");
-const DEFAULT_MODEL = "zai/glm-5-turbo";
+const DEFAULT_MODEL = "zai/glm-5.3-flash";
 const E2E_MODEL = (
 	process.env.TOOL_SELECTION_E2E_MODEL ||
 	process.env.PI_TOOLS_SUITE_E2E_MODEL ||

@@ -103,12 +103,12 @@ describe("config helpers", () => {
 			"openrouter/~openai/gpt-astra-latest",
 		]);
 		assert.deepEqual(parsedCreated.promptEnhancer, { modelRef: "openai-codex/gpt-6-luna", fallbackModels: [] });
-		assert.deepEqual(parsedCreated.autocomplete?.fallbackModels, []);
+		assert.deepEqual(parsedCreated.autocomplete?.fallbackModels, ["zai/glm-5.3-flash"]);
 		assert.equal(parsedCreated.desktop?.git?.reviewModelRef, "openai-codex/gpt-6-luna:medium");
 		assert.equal(parsedCreated.desktop?.git?.commitMessageModelRef, "openai-codex/gpt-6-luna:minimal");
 		assert.deepEqual(parsedCreated.sessionTitle, {
 			modelRef: "openai-codex/gpt-6-luna",
-			fallbackModels: ["zai/glm-5-turbo"],
+			fallbackModels: ["zai/glm-5.3-flash"],
 		});
 		assert.equal(parsedCreated.dictation?.apiKey, "");
 		assert.match(created, /^\{\n  "\$schema":/u);
@@ -127,8 +127,8 @@ describe("config helpers", () => {
 		]);
 		assert.equal(config.promptEnhancer.modelRef, "openai-codex/gpt-6-luna");
 		assert.deepEqual(config.promptEnhancer.fallbackModels, []);
-		assert.equal(config.autocomplete.modelRef, "zai/glm-5-turbo");
-		assert.deepEqual(config.autocomplete.fallbackModels, []);
+		assert.equal(config.autocomplete.modelRef, "openai-codex/gpt-6-luna");
+		assert.deepEqual(config.autocomplete.fallbackModels, ["zai/glm-5.3-flash"]);
 		assert.equal(config.autocomplete.debounceMs, 350);
 		assert.equal(config.autocomplete.timeoutMs, 3000);
 		assert.equal(config.autocomplete.maxTokens, 48);

@@ -501,6 +501,8 @@ interface AgentSessionState {
 	extensionCommandRunning: number;
 	/** `/wait state` was already requested once for this runtime. */
 	quotaWaitStateRequested: boolean;
+	/** Bumped whenever the messages behind `pi.getMessages()` may have changed. */
+	historyRevision: number;
 }
 
 interface PendingDesktopNewSession {
@@ -1128,6 +1130,7 @@ export class PixAcpAgent {
 			draft: params.draft,
 			signal,
 			getMessages: () => session.pi.getMessages(),
+			history: { owner: session, revision: session.historyRevision },
 		});
 		return { completion };
 	}
@@ -1386,6 +1389,8 @@ export class PixAcpAgent {
 				...(result.error ? { warning: result.error } : {}),
 			};
 		} finally {
+			// The bridge moves the session leaf without emitting message events.
+			session.historyRevision += 1;
 			session.workspaceUndoResults.delete(requestId);
 		}
 	}
@@ -2737,6 +2742,7 @@ export class PixAcpAgent {
 			runtimeExtensionCommands: new Set(),
 			extensionCommandRunning: 0,
 			quotaWaitStateRequested: false,
+			historyRevision: 0,
 		};
 		// Register routing before start so session_start extension state emitted
 		// during RPC startup is delivered instead of being dropped.
@@ -2817,6 +2823,8 @@ export class PixAcpAgent {
 		session: AgentSessionState,
 		title?: string | undefined,
 	): Promise<{ titleChanged: boolean; title: string | undefined } | undefined> {
+		// Runs after every session switch, clone and slash command, which can replace history without events.
+		session.historyRevision += 1;
 		try {
 			const record = await this.sessionMap.get(session.acpSessionId);
 			if (!record) return undefined;
@@ -2937,6 +2945,10 @@ export class PixAcpAgent {
 		if (event.type === "turn_end" || event.type === "compaction_end" || event.type === "agent_settled"
 			|| (event.type === "message_end" && (event.message.role === "user" || event.message.role === "assistant"))) {
 			this.searchService.changed(session.cwd);
+		}
+
+		if (event.type === "message_end" || event.type === "compaction_end" || event.type === "agent_settled") {
+			session.historyRevision += 1;
 		}
 
 		if (isExtensionUiRequest(event)) {

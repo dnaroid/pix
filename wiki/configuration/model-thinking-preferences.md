@@ -24,7 +24,7 @@ Remember the user's last applied thinking level independently for each model in 
   {
     "thinkingByModel": {
       "openai-codex/gpt-6.1-sol": "high",
-      "zai/glm-5-turbo": "max"
+      "zai/glm-5.3-flash": "max"
     }
   }
   ```

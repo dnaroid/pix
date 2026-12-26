@@ -16,9 +16,9 @@ export const DEFAULT_PIX_CONFIG_JSONC = String.raw`{
     ]
   },
   // Optional TUI model-picker whitelist. Desktop keeps an independent whitelist in pix-desktop.jsonc.
-  // "visibleModels": ["openai-codex/gpt-6.2-sol", "zai/glm-5-turbo"],
+  // "visibleModels": ["openai-codex/gpt-6.2-sol", "zai/glm-5.3-flash"],
   // Last applied thinking level per model for TUI. Desktop keeps independent preferences.
-  // "thinkingByModel": { "openai-codex/gpt-6.2-sol": "high", "zai/glm-5-turbo": "max" },
+  // "thinkingByModel": { "openai-codex/gpt-6.2-sol": "high", "zai/glm-5.3-flash": "max" },
   // Disable AGENTS.md / CLAUDE.md discovery for this project when set in <cwd>/.pi/pix.jsonc.
   "ignoreContextFiles": false,
   // Maximum pi session JSONL files to retain per project. 0 disables automatic deletion.
@@ -83,8 +83,8 @@ export const DEFAULT_PIX_CONFIG_JSONC = String.raw`{
   },
 
   "promptEnhancer": { "modelRef": "openai-codex/gpt-6-luna", "fallbackModels": [] },
-  "autocomplete": { "modelRef": "zai/glm-5-turbo", "fallbackModels": [], "debounceMs": 350, "timeoutMs": 3000, "maxTokens": 48, "maxPromptTokens": 1200, "includeRecentMessages": 0 },
-  "sessionTitle": { "modelRef": "openai-codex/gpt-6-luna", "fallbackModels": ["zai/glm-5-turbo"] },
+  "autocomplete": { "modelRef": "openai-codex/gpt-6-luna", "fallbackModels": ["zai/glm-5.3-flash"], "debounceMs": 350, "timeoutMs": 3000, "maxTokens": 48, "maxPromptTokens": 1200, "includeRecentMessages": 0 },
+  "sessionTitle": { "modelRef": "openai-codex/gpt-6-luna", "fallbackModels": ["zai/glm-5.3-flash"] },
   "dictation": {
     // Deepgram API key used by terminal voice input. Desktop uses pix-desktop.jsonc.
     // Keep secrets in this user config (~/.config/pi/pix.jsonc), not project .pi/pix.jsonc.
