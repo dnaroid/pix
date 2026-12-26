@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { RequestError } from "@agentclientprotocol/sdk";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { parse as parseJsonc } from "jsonc-parser";
+import { withDeadline } from "../../../dist/app/deadline.js";
+import { failureMessage } from "../../../dist/app/model/model-chain.js";
 import type { Logger } from "../logging.js";
 import type { PiAgentMessage } from "../pi/pi-rpc-client.js";
 import {
@@ -12,9 +14,8 @@ import {
 	type AutocompleteConversation,
 } from "./autocomplete-context.js";
 import { createAutocompleteGitReader, type AutocompleteGitReader } from "./autocomplete-git.js";
-import { createAutocompleteModels, type AutocompleteCandidate } from "./autocomplete-models.js";
-import { failureMessage, withDeadline } from "./autocomplete-signal.js";
 import { autocompleteSuggestion } from "./autocomplete-suggestion.js";
+import { createHelperModels } from "./helper-models.js";
 import { pixProjectConfigPath, pixUserConfigPath } from "./pix-config-paths.js";
 
 const ERROR_INVALID_PARAMS = -32602;
@@ -100,7 +101,7 @@ export function createAutocompleteCompleter(options: CreateAutocompleteCompleter
 	const loadConfig = options.loadConfig ?? loadAutocompleteConfig;
 	const readGitState = options.readGitState ?? createAutocompleteGitReader();
 	const readConversation = createConversationReader();
-	const models = createAutocompleteModels(logger, options.createModelRuntime);
+	const run = createHelperModels({ label: "autocomplete", logger, createModelRuntime: options.createModelRuntime });
 
 	return async (input) => {
 		const { cwd, draft, signal } = input;
@@ -124,56 +125,14 @@ export function createAutocompleteCompleter(options: CreateAutocompleteCompleter
 		const prompt = buildAutocompletePrompt({ cwd, draft, conversation, git, maxPromptTokens: config.maxPromptTokens });
 		if (!prompt) return "";
 
-		const { runtime, candidates } = await models.resolve(configuredModelRefs(config.modelRef, config.fallbackModels), signal);
-		let lastError: unknown = new Error("No configured autocomplete model is available");
-		for (const candidate of candidates) {
-			signal.throwIfAborted();
-			try {
-				const output = await withDeadline(signal, config.timeoutMs, (candidateSignal) =>
-					generate(runtime, candidate, prompt, config, candidateSignal));
-				models.reportSuccess(candidate.ref);
-				return autocompleteSuggestion(output, draft, config.maxTokens);
-			} catch (error) {
-				if (signal.aborted) throw signal.reason ?? error;
-				models.reportFailure(candidate.ref, error);
-				lastError = error;
-			}
-		}
-		throw lastError;
-	};
-}
-
-async function generate(
-	runtime: ModelRuntime,
-	{ model, thinkingLevel }: AutocompleteCandidate,
-	prompt: string,
-	config: AutocompleteConfig,
-	signal: AbortSignal,
-): Promise<string> {
-	const maxTokens = model.maxTokens > 0 ? Math.min(model.maxTokens, config.maxTokens) : config.maxTokens;
-	const stream = runtime.streamSimple(
-		{ ...model, maxTokens },
-		{
-			systemPrompt: AUTOCOMPLETE_SYSTEM_PROMPT,
-			messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-		},
-		{
-			signal,
-			...(thinkingLevel && thinkingLevel !== "off" ? { reasoning: thinkingLevel } : {}),
-			cacheRetention: "none",
-			maxRetryDelayMs: 0,
-			maxRetries: 0,
-			maxTokens,
+		const output = await run({
+			refs: [config.modelRef, ...config.fallbackModels],
 			timeoutMs: config.timeoutMs,
-		},
-	);
-	let output = "";
-	for await (const event of stream) {
-		if (event.type === "text_delta") output += event.delta;
-		else if (event.type === "done" && !output) output = extractAssistantText(event.message);
-		else if (event.type === "error") throw new Error(event.error.errorMessage ?? event.reason);
-	}
-	return output;
+			signal,
+			attempt: (generate) => generate({ systemPrompt: AUTOCOMPLETE_SYSTEM_PROMPT, prompt, maxTokens: config.maxTokens }),
+		});
+		return autocompleteSuggestion(output, draft, config.maxTokens);
+	};
 }
 
 type ConversationReader = (input: AutocompleteCompleterInput, maxTurns: number) => Promise<AutocompleteConversation>;
@@ -252,25 +211,12 @@ export function autocompleteConfigFromParsed(raw: unknown, fallback: Autocomplet
 	};
 }
 
-function configuredModelRefs(primary: string, fallbacks: readonly string[] | undefined): string[] {
-	return [...new Set([primary, ...(fallbacks ?? [])].map((ref) => ref.trim()).filter(Boolean))];
-}
-
 function modelFallbackList(value: unknown): string[] {
 	if (!Array.isArray(value)) return [];
 	return [...new Set(value
 		.filter((entry): entry is string => typeof entry === "string")
 		.map((entry) => entry.trim())
 		.filter(Boolean))];
-}
-
-function extractAssistantText(message: unknown): string {
-	if (!isRecord(message) || !Array.isArray(message.content)) return "";
-	return message.content
-		.filter((part): part is Record<string, unknown> => isRecord(part))
-		.filter((part) => part.type === "text" && typeof part.text === "string")
-		.map((part) => String(part.text))
-		.join("");
 }
 
 function isEligibleDraft(draft: string): boolean {

@@ -288,6 +288,48 @@ describe("AppPromptEnhancerController", () => {
 		}
 	});
 
+	it("stops a hanging prompt-enhancer model and moves on to the fallback", async (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		const editor = new InputEditor();
+		editor.setText("make this clearer");
+		const messages = emptyMessages();
+		const started = deferred<void>();
+		const stopped: string[] = [];
+
+		setPromptEnhancerPiTestDeps({
+			createAgentSessionServices: async () => fakeServices([{ provider: "test", id: "slow" }, { provider: "test", id: "fallback" }]),
+			createAgentSessionFromServices: async ({ model }) => ({
+				session: {
+					subscribe: (listener: (event: unknown) => void) => {
+						if (model?.id === "fallback") listener(textDelta("Improved by fallback"));
+						return () => {};
+					},
+					prompt: async () => {
+						if (model?.id !== "slow") return;
+						started.resolve();
+						await new Promise(() => {});
+					},
+					abort: async () => { stopped.push(model?.id ?? ""); },
+					dispose: () => {},
+				},
+			}) as never,
+			sessionManagerInMemory: () => ({}) as never,
+		});
+		try {
+			const host = createHost(editor, messages);
+			host.promptEnhancerConfig = () => ({ modelRef: "test/slow", fallbackModels: ["test/fallback"] });
+			const running = new AppPromptEnhancerController(host).enhancePrompt();
+			await started.promise;
+			t.mock.timers.tick(30_000);
+			await running;
+
+			assert.equal(editor.text, "Improved by fallback");
+			assert.deepEqual(stopped, ["slow"]);
+		} finally {
+			setPromptEnhancerPiTestDeps();
+		}
+	});
+
 	it("reports mocked Pi enhancer model, stream, and empty-output failures", async () => {
 		const editor = new InputEditor();
 		editor.setText("make this clearer");

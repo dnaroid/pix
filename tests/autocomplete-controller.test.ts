@@ -151,6 +151,29 @@ describe("autocomplete controller helpers", () => {
 		assert.deepEqual(streamedModels, ["fallback/model"]);
 	});
 
+	it("gives the fallback its own time limit and does not refresh the catalog at every pause", async () => {
+		let refreshes = 0;
+		const runtime = {
+			session: { messages: [] },
+			cwd: "/tmp/project",
+			services: {
+				modelRuntime: {
+					getModel: (provider: string, id: string) => provider === "gone" ? undefined : { provider, id, maxTokens: 4_096 },
+					refresh: () => { refreshes += 1; return new Promise(() => {}); },
+					streamSimple: (model: { provider: string }) => (async function* () {
+						if (model.provider === "slow") await new Promise(() => {});
+						yield { type: "text_delta", delta: " fallback" };
+					})(),
+				},
+			},
+		} as never;
+		const config = { modelRef: "gone/model", fallbackModels: ["slow/model", "ok/model"], debounceMs: 0, timeoutMs: 250, maxTokens: 32, maxPromptTokens: 1_200, includeRecentMessages: 0 };
+
+		assert.equal(await completeInputWithPi(runtime, "hello", config), " fallback");
+		assert.equal(await completeInputWithPi(runtime, "hello again", config), " fallback");
+		assert.equal(refreshes, 1);
+	});
+
 	it("runs inline autocomplete for eligible drafts and accepts the suggestion", async () => {
 		const inputEditor = new InputEditor();
 		inputEditor.setText("hello");

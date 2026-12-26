@@ -10,7 +10,9 @@ import type { InputEditor } from "../../input-editor.js";
 import type { ToastNotifier } from "../../ui.js";
 import { APP_ICONS } from "../icons.js";
 import { stringifyUnknown } from "../rendering/message-content.js";
-import { parseModelRef } from "../model/model-ref.js";
+import { logPixEvent } from "../logger.js";
+import { createModelChain, NoModelAvailableError, type ModelCandidate } from "../model/model-chain.js";
+import { parseScopedModelRef } from "../model/model-ref.js";
 import type { TabInputState } from "../session/tabs-controller.js";
 import type { SessionActivity, SessionModel } from "../types.js";
 
@@ -24,6 +26,14 @@ Add useful constraints, acceptance criteria, and context requests when helpful.
 Output only the improved prompt. No commentary, no markdown fences.`;
 
 const PROMPT_ENHANCER_MIN_TEXT_LENGTH = 3;
+/** Limit for each model in the chain. */
+const PROMPT_ENHANCER_TIMEOUT_MS = 30_000;
+
+const promptEnhancerModels = createModelChain({
+	label: "prompt enhancer",
+	onDemand: true,
+	warn: (message) => logPixEvent("warn", "prompt-enhancer:model-warning", { diagnostic: message }, { module: "input.prompt-enhancer" }),
+});
 
 export type AppPromptEnhancerControllerHost = {
 	runtime(): AgentSessionRuntime | undefined;
@@ -213,31 +223,12 @@ async function enhancePromptWithPi(
 		},
 	});
 
-	await services.modelRuntime.refresh();
-	let lastError: unknown;
-	for (const modelRef of modelRefChain(config.modelRef, config.fallbackModels)) {
-		let parsedModel: ReturnType<typeof parseModelRef>;
-		try {
-			parsedModel = parseModelRef(modelRef);
-		} catch (error) {
-			lastError = error;
-			continue;
-		}
-		const model = services.modelRuntime.getModel(parsedModel.provider, parsedModel.modelId) as SessionModel | undefined;
-		if (!model) {
-			lastError = new Error(modelNotFoundMessage(
-				parsedModel.provider,
-				parsedModel.modelId,
-				services.modelRuntime.getModels() as SessionModel[],
-			));
-			continue;
-		}
-
+	const attempt = async (candidate: ModelCandidate<SessionModel>, signal: AbortSignal): Promise<string> => {
 		const { session } = await promptEnhancerPiDeps.createAgentSessionFromServices({
 			services,
 			sessionManager: promptEnhancerPiDeps.sessionManagerInMemory(runtime.cwd),
-			model,
-			thinkingLevel: parsedModel.thinkingLevel ?? "minimal",
+			model: candidate.model,
+			thinkingLevel: candidate.thinkingLevel ?? "minimal",
 			noTools: "all",
 		});
 
@@ -249,25 +240,36 @@ async function enhancePromptWithPi(
 			if (assistantEvent.type === "text_delta") output += assistantEvent.delta;
 			else if (assistantEvent.type === "error") streamError = assistantEvent.error.errorMessage ?? assistantEvent.reason;
 		});
+		// The chain has already moved on and logged the timeout; this only stops the request.
+		const abort = (): void => { void session.abort().catch(() => {}); };
+		signal.addEventListener("abort", abort, { once: true });
 
 		try {
+			signal.throwIfAborted();
 			await session.prompt(buildEnhancerPrompt(draft), { expandPromptTemplates: false });
 			if (streamError) throw new Error(streamError);
 			const cleaned = cleanupEnhancedPrompt(output);
 			if (cleaned.length === 0) throw new Error("model returned an empty prompt");
 			return cleaned;
-		} catch (error) {
-			lastError = error;
 		} finally {
+			signal.removeEventListener("abort", abort);
 			unsubscribe();
 			session.dispose();
 		}
-	}
-	throw lastError ?? new Error("No prompt enhancer models are configured");
-}
+	};
 
-function modelRefChain(primary: string, fallbacks: readonly string[] | undefined): string[] {
-	return [...new Set([primary, ...(fallbacks ?? [])].map((ref) => ref.trim()).filter(Boolean))];
+	try {
+		return await promptEnhancerModels.run({
+			runtime: services.modelRuntime,
+			refs: [config.modelRef, ...(config.fallbackModels ?? [])],
+			timeoutMs: PROMPT_ENHANCER_TIMEOUT_MS,
+			attempt,
+		});
+	} catch (error) {
+		const primary = error instanceof NoModelAvailableError ? parseScopedModelRef(error.refs[0] ?? "") : undefined;
+		if (!primary) throw error;
+		throw new Error(modelNotFoundMessage(primary.provider, primary.modelId, services.modelRuntime.getModels() as SessionModel[]));
+	}
 }
 
 function buildEnhancerPrompt(draft: string): string {

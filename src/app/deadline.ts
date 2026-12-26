@@ -1,5 +1,3 @@
-/** Cancellation and failure helpers shared by the autocomplete modules. */
-
 /** Runs `task` with its own deadline; parent cancellation aborts it too. */
 export async function withDeadline<T>(
 	parent: AbortSignal,
@@ -28,9 +26,4 @@ export function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Pro
 		else signal.addEventListener("abort", abort, { once: true });
 		void promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
 	});
-}
-
-/** One log line: stacks of expected timeouts and provider errors are noise. */
-export function failureMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }

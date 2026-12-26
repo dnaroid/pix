@@ -1,5 +1,4 @@
-import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { createAssistModelRunner, type AssistDelta, type AssistModelRunner } from "./assist-model-runner.js";
+import type { AssistDelta, AssistModelRunner } from "./assist-model-runner.js";
 import { loadSelectionAssistConfig, type SelectionAssistConfig } from "./selection-assist.js";
 import { createTranslationCache, type TranslationCache } from "./translation-cache.js";
 
@@ -43,16 +42,15 @@ export interface DocumentTranslationResult {
 export type DocumentTranslator = (input: DocumentTranslationInput) => Promise<DocumentTranslationResult>;
 
 interface CreateDocumentTranslatorOptions {
-	readonly runner?: AssistModelRunner;
-	readonly createModelRuntime?: () => Promise<ModelRuntime>;
+	readonly runner: AssistModelRunner;
 	readonly loadConfig?: (cwd: string) => SelectionAssistConfig;
 	readonly cache?: TranslationCache;
 	/** Cache read/write failures never fail a translation; they are reported here. */
 	readonly onCacheError?: (error: unknown) => void;
 }
 
-export function createDocumentTranslator(options: CreateDocumentTranslatorOptions = {}): DocumentTranslator {
-	const run = options.runner ?? createAssistModelRunner(options.createModelRuntime);
+export function createDocumentTranslator(options: CreateDocumentTranslatorOptions): DocumentTranslator {
+	const run = options.runner;
 	const cache = options.cache ?? createTranslationCache();
 	const reportCacheError = options.onCacheError ?? (() => {});
 

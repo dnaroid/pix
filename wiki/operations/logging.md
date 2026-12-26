@@ -84,6 +84,15 @@ actual JavaScript exceptions and unhandled rejections still reach the logger.
   durations are logged without session messages or filenames; cancellation
   appears as an `aborted` flag in the debug completion record, not as a
   warning for unprocessed files.
+- **TUI model fallback** emits `autocomplete:model-warning` (module
+  `input.autocomplete`), `prompt-enhancer:model-warning` (module
+  `input.prompt-enhancer`) and `git-assistant:model-warning` (module
+  `commands.git`) when a configured model is missing, invalid or fails. Each
+  model is warned once until it recovers; cancellation emits nothing. The
+  payload is one `diagnostic` string with the model ref and failure message,
+  which may include the provider's error text; prompts and drafts are not
+  added. ACP reports the same conditions through its existing
+  `adapter:diagnostic` warnings.
 - **TUI runtime diagnostics** emit `session:runtime-diagnostic` (module
   `session.lifecycle`) for each non-info runtime diagnostic reported at startup
   and after session replacement (resume, fork, new, switch, clone, import).

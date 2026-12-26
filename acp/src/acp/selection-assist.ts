@@ -1,8 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { parse as parseJsonc } from "jsonc-parser";
-import { createAssistModelRunner, type AssistDelta, type AssistModelRunner } from "./assist-model-runner.js";
+import type { AssistDelta, AssistModelRunner } from "./assist-model-runner.js";
 import { pixProjectConfigPath, pixUserConfigPath } from "./pix-config-paths.js";
 
 /** Desktop selection helpers: explain selected code, translate selected chat text. */
@@ -35,14 +34,12 @@ export interface SelectionAssistConfig {
 }
 
 interface CreateSelectionAssistantOptions {
-	readonly createModelRuntime?: () => Promise<ModelRuntime>;
 	readonly loadConfig?: (cwd: string) => SelectionAssistConfig;
-	/** Shared model runner; defaults to one owned by this assistant. */
-	readonly runner?: AssistModelRunner;
+	readonly runner: AssistModelRunner;
 }
 
-export function createSelectionAssistant(options: CreateSelectionAssistantOptions = {}): SelectionAssistant {
-	const run = options.runner ?? createAssistModelRunner(options.createModelRuntime);
+export function createSelectionAssistant(options: CreateSelectionAssistantOptions): SelectionAssistant {
+	const run = options.runner;
 	return async ({ cwd, action, text, context, path, signal, onDelta }) => {
 		const config = (options.loadConfig ?? loadSelectionAssistConfig)(cwd);
 		if (config.modelRefs.length === 0) throw new Error("No selection assistant model is configured");

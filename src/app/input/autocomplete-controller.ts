@@ -1,11 +1,11 @@
 import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
 import { fileMentionQuery } from "../../file-mentions.js";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { AutocompleteConfig } from "../../config.js";
 import type { InputEditor } from "../../input-editor.js";
 import { isRecord } from "../guards.js";
-import { parseModelRef } from "../model/model-ref.js";
-import type { SessionModel } from "../types.js";
+import { logPixEvent } from "../logger.js";
+import { createModelChain } from "../model/model-chain.js";
+import { generateModelText } from "../model/model-text.js";
 
 const AUTOCOMPLETE_DEBOUNCE_MS = 350;
 const AUTOCOMPLETE_MIN_TEXT_LENGTH = 3;
@@ -25,6 +25,11 @@ Output only the exact suffix to append after the draft.
 Do not repeat the draft. Do not answer the user. Do not explain.
 If the draft already looks complete or the continuation is uncertain, output an empty string.
 Keep the suffix short, in the user's language/style, and stop at a natural boundary.`;
+
+const autocompleteModels = createModelChain({
+	label: "autocomplete",
+	warn: (message) => logPixEvent("warn", "autocomplete:model-warning", { diagnostic: message }, { module: "input.autocomplete" }),
+});
 
 export type AppAutocompleteControllerHost = {
 	runtime(): AgentSessionRuntime | undefined;
@@ -130,7 +135,7 @@ export class AppAutocompleteController {
 			this.suggestion = { target, text: suggestion };
 			if (this.host.isRunning()) this.host.render();
 		} catch {
-			// Inline autocomplete is best-effort; avoid surfacing transient model/auth errors while typing.
+			// Best-effort while typing: the model chain logs failures, and nothing is shown in the UI.
 		} finally {
 			if (this.activeAbortController === abortController) this.activeAbortController = undefined;
 		}
@@ -185,73 +190,24 @@ export async function completeInputWithPi(
 	const timeoutMs = numberInRange(config.timeoutMs, AUTOCOMPLETE_TIMEOUT_MS, 250, 10_000);
 	const maxTokens = numberInRange(config.maxTokens, AUTOCOMPLETE_MAX_TOKENS, 8, 256);
 	const maxPromptTokens = numberInRange(config.maxPromptTokens, AUTOCOMPLETE_MAX_PROMPT_TOKENS, 256, 16_000);
-	const requestSignal = createTimeoutSignal(signal, timeoutMs);
 	const includeRecentMessages = numberInRange(config.includeRecentMessages, AUTOCOMPLETE_INCLUDE_RECENT_MESSAGES, 0, 20);
 	const history = includeRecentMessages > 0 ? autocompleteHistoryFromMessages(runtime.session.messages, includeRecentMessages) : [];
 	const prompt = buildAutocompletePrompt({ cwd: runtime.cwd, draft, history, maxPromptTokens });
 	if (!prompt) return "";
 
-	try {
-		let refreshed = false;
-		let lastError: unknown;
-		for (const modelRef of modelRefChain(config.modelRef, config.fallbackModels)) {
-			if (requestSignal.signal.aborted) throw requestSignal.signal.reason ?? new Error("Autocomplete request aborted");
-			let parsedModel: ReturnType<typeof parseModelRef>;
-			try {
-				parsedModel = parseModelRef(modelRef);
-			} catch (error) {
-				lastError = error;
-				continue;
-			}
-			let model = modelRuntime.getModel(parsedModel.provider, parsedModel.modelId) as SessionModel | undefined;
-			if (!model && !refreshed) {
-				await modelRuntime.refresh();
-				refreshed = true;
-				model = modelRuntime.getModel(parsedModel.provider, parsedModel.modelId) as SessionModel | undefined;
-			}
-			if (!model) {
-				lastError = new Error(`Model not found: ${parsedModel.provider}/${parsedModel.modelId}`);
-				continue;
-			}
-
-			try {
-				const requestMaxTokens = model.maxTokens > 0 ? Math.min(model.maxTokens, maxTokens) : maxTokens;
-				const requestModel = { ...model, maxTokens: requestMaxTokens } satisfies SessionModel;
-				let output = "";
-				let streamError: string | undefined;
-				const stream = modelRuntime.streamSimple(requestModel, {
-					systemPrompt: AUTOCOMPLETE_SYSTEM_PROMPT,
-					messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-				}, {
-					cacheRetention: "none",
-					maxRetryDelayMs: 0,
-					maxRetries: 0,
-					maxTokens: requestModel.maxTokens,
-					...(parsedModel.thinkingLevel && parsedModel.thinkingLevel !== "off" ? { reasoning: parsedModel.thinkingLevel } : {}),
-					signal: requestSignal.signal,
-					timeoutMs,
-				});
-
-				for await (const event of stream) {
-					if (event.type === "text_delta") output += event.delta;
-					else if (event.type === "done" && !output) output = assistantMessageText(event.message);
-					else if (event.type === "error") streamError = event.error.errorMessage ?? event.reason;
-				}
-				if (streamError) throw new Error(streamError);
-				return output;
-			} catch (error) {
-				if (requestSignal.signal.aborted) throw requestSignal.signal.reason ?? error;
-				lastError = error;
-			}
-		}
-		throw lastError ?? new Error("No autocomplete models are configured");
-	} finally {
-		requestSignal.dispose();
-	}
-}
-
-function modelRefChain(primary: string, fallbacks: readonly string[] | undefined): string[] {
-	return [...new Set([primary, ...(fallbacks ?? [])].map((ref) => ref.trim()).filter(Boolean))];
+	return autocompleteModels.run({
+		runtime: modelRuntime,
+		refs: [config.modelRef, ...(config.fallbackModels ?? [])],
+		timeoutMs,
+		signal,
+		attempt: (candidate, candidateSignal) => generateModelText(modelRuntime, candidate, {
+			systemPrompt: AUTOCOMPLETE_SYSTEM_PROMPT,
+			prompt,
+			maxTokens,
+			timeoutMs,
+			signal: candidateSignal,
+		}),
+	});
 }
 
 export function autocompleteHistoryFromMessages(messages: readonly unknown[], includeRecentMessages: number): AutocompleteHistoryMessage[] {
@@ -346,12 +302,6 @@ function formatAutocompleteHistory(history: readonly AutocompleteHistoryMessage[
 	].join("\n")).join("\n\n");
 }
 
-function assistantMessageText(message: AssistantMessage): string {
-	return message.content
-		.flatMap((content) => content.type === "text" ? [content.text] : [])
-		.join("\n");
-}
-
 function messageText(message: Record<string, unknown>, role: AutocompleteHistoryMessage["role"]): string {
 	return contentText(message.content, { includeImages: role === "user" });
 }
@@ -404,22 +354,4 @@ function numberInRange(value: unknown, fallback: number, min: number, max: numbe
 	if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
 	const rounded = Math.round(value);
 	return Math.min(max, Math.max(min, rounded));
-}
-
-function createTimeoutSignal(parent: AbortSignal | undefined, timeoutMs: number): { signal: AbortSignal; dispose: () => void } {
-	const abortController = new AbortController();
-	const abort = (): void => abortController.abort();
-	if (parent?.aborted) abort();
-	else parent?.addEventListener("abort", abort, { once: true });
-
-	const timer = setTimeout(abort, timeoutMs);
-	timer.unref?.();
-
-	return {
-		signal: abortController.signal,
-		dispose: () => {
-			clearTimeout(timer);
-			parent?.removeEventListener("abort", abort);
-		},
-	};
 }

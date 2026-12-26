@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { createAssistModelRunner, type AssistModelRunner } from "./assist-model-runner.js";
+import type { AssistModelRunner } from "./assist-model-runner.js";
 import { parseFileExplanation, type FileAnnotation } from "./file-explanation-parser.js";
 import { createProjectJsonCache, type ProjectJsonCache } from "./project-json-cache.js";
 import { loadSelectionAssistConfig, type SelectionAssistConfig } from "./selection-assist.js";
@@ -81,8 +80,7 @@ export interface FileAnnotationResult {
 export type FileAnnotator = (input: FileAnnotationInput) => Promise<FileAnnotationResult>;
 
 interface CreateFileAnnotatorOptions {
-	readonly runner?: AssistModelRunner;
-	readonly createModelRuntime?: () => Promise<ModelRuntime>;
+	readonly runner: AssistModelRunner;
 	readonly loadConfig?: (cwd: string) => SelectionAssistConfig;
 	readonly cache?: ProjectJsonCache;
 	readonly concurrency?: number;
@@ -118,8 +116,8 @@ export interface FilePart {
 	readonly lines: readonly string[];
 }
 
-export function createFileAnnotator(options: CreateFileAnnotatorOptions = {}): FileAnnotator {
-	const run = options.runner ?? createAssistModelRunner(options.createModelRuntime);
+export function createFileAnnotator(options: CreateFileAnnotatorOptions): FileAnnotator {
+	const run = options.runner;
 	const cache = options.cache ?? createProjectJsonCache({ directory: EXPLANATION_CACHE_DIRECTORY });
 	const reportCacheError = options.onCacheError ?? (() => {});
 	const concurrency = Math.max(1, options.concurrency ?? FILE_ANNOTATION_CONCURRENCY);

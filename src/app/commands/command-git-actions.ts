@@ -5,9 +5,10 @@ import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
 import { parse as parseJsonc } from "jsonc-parser";
 import { getPixConfigPath, getProjectPixConfigPath } from "../../config.js";
 import { createId } from "../id.js";
-import { parseModelRef } from "../model/model-ref.js";
+import { logPixEvent } from "../logger.js";
+import { createModelChain } from "../model/model-chain.js";
+import { generateModelText } from "../model/model-text.js";
 import { runProcess, type AsyncProcessResult, type RunProcessOptions } from "../process.js";
-import type { SessionModel } from "../types.js";
 import {
 	captureCommandScope,
 	isCommandScopeActive,
@@ -15,6 +16,7 @@ import {
 } from "./command-host.js";
 import { getIdleRuntime } from "./command-runtime.js";
 
+/** Limits for each model in the chain. */
 const GIT_REVIEW_TIMEOUT_MS = 120_000;
 const GIT_COMMIT_MESSAGE_TIMEOUT_MS = 45_000;
 const GIT_REVIEW_MAX_TOKENS = 4_096;
@@ -39,6 +41,12 @@ Write an imperative subject line no longer than 72 characters.
 Add a short body only when it materially improves understanding.
 Describe what changed and why, not implementation trivia.
 Output only the final commit message. Do not use Markdown fences or commentary.`;
+
+const gitAssistantModels = createModelChain({
+	label: "Git assistant",
+	onDemand: true,
+	warn: (message) => logPixEvent("warn", "git-assistant:model-warning", { diagnostic: message }, { module: "commands.git" }),
+});
 
 export type GitAssistantKind = "review" | "commit-message";
 
@@ -268,72 +276,31 @@ export async function generateGitAssistantText(
 ): Promise<string> {
 	const normalizedDiff = diff.trim();
 	if (!normalizedDiff) throw new Error("Git diff is empty");
-	const timeoutMs = kind === "review" ? GIT_REVIEW_TIMEOUT_MS : GIT_COMMIT_MESSAGE_TIMEOUT_MS;
-	const signal = AbortSignal.timeout(timeoutMs);
+	const isReview = kind === "review";
+	const timeoutMs = isReview ? GIT_REVIEW_TIMEOUT_MS : GIT_COMMIT_MESSAGE_TIMEOUT_MS;
 	const modelRuntime = runtime.services.modelRuntime;
-	await modelRuntime.refresh({ signal });
-
-	let lastError: unknown;
-	for (const modelRef of loadGitAssistantModelRefs(runtime.cwd, kind)) {
-		if (signal.aborted) throw signal.reason ?? new Error("Git assistant request aborted");
-		let parsed: ReturnType<typeof parseModelRef>;
-		try {
-			parsed = parseModelRef(modelRef);
-		} catch (error) {
-			lastError = error;
-			continue;
-		}
-		const model = modelRuntime.getModel(parsed.provider, parsed.modelId) as SessionModel | undefined;
-		if (!model) {
-			lastError = new Error(`Git assistant model not found: ${parsed.provider}/${parsed.modelId}`);
-			continue;
-		}
-
-		try {
-			const tokenLimit = kind === "review" ? GIT_REVIEW_MAX_TOKENS : GIT_COMMIT_MESSAGE_MAX_TOKENS;
-			const maxTokens = model.maxTokens > 0 ? Math.min(model.maxTokens, tokenLimit) : tokenLimit;
-			let output = "";
-			let streamError: string | undefined;
-			const stream = modelRuntime.streamSimple(
-				{ ...model, maxTokens },
-				{
-					systemPrompt: kind === "review" ? REVIEW_SYSTEM_PROMPT : COMMIT_MESSAGE_SYSTEM_PROMPT,
-					messages: [{
-						role: "user",
-						content: [
-							kind === "review" ? "Review this diff." : "Write a commit message for this staged diff.",
-							"<git-diff>",
-							normalizedDiff,
-							"</git-diff>",
-						].join("\n"),
-						timestamp: Date.now(),
-					}],
-				},
-				{
-					signal,
-					reasoning: parsed.thinkingLevel && parsed.thinkingLevel !== "off" ? parsed.thinkingLevel : "minimal",
-					cacheRetention: "none",
-					maxRetryDelayMs: 0,
-					maxRetries: 0,
-					maxTokens,
-					timeoutMs,
-				},
-			);
-			for await (const event of stream) {
-				if (event.type === "text_delta") output += event.delta;
-				else if (event.type === "done" && !output) output = assistantText(event.message);
-				else if (event.type === "error") streamError = event.error.errorMessage ?? event.reason;
-			}
-			if (streamError) throw new Error(streamError);
-			const cleaned = cleanupOutput(output);
+	return gitAssistantModels.run({
+		runtime: modelRuntime,
+		refs: loadGitAssistantModelRefs(runtime.cwd, kind),
+		timeoutMs,
+		attempt: async (candidate, signal) => {
+			const cleaned = cleanupOutput(await generateModelText(modelRuntime, candidate, {
+				systemPrompt: isReview ? REVIEW_SYSTEM_PROMPT : COMMIT_MESSAGE_SYSTEM_PROMPT,
+				prompt: [
+					isReview ? "Review this diff." : "Write a commit message for this staged diff.",
+					"<git-diff>",
+					normalizedDiff,
+					"</git-diff>",
+				].join("\n"),
+				maxTokens: isReview ? GIT_REVIEW_MAX_TOKENS : GIT_COMMIT_MESSAGE_MAX_TOKENS,
+				defaultReasoning: "minimal",
+				timeoutMs,
+				signal,
+			}));
 			if (!cleaned) throw new Error("Git assistant returned an empty response");
 			return cleaned;
-		} catch (error) {
-			if (signal.aborted) throw signal.reason ?? error;
-			lastError = error;
-		}
-	}
-	throw lastError ?? new Error("No Git assistant models are configured");
+		},
+	});
 }
 
 export function loadGitAssistantModelRefs(

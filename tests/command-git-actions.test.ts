@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
 import {
 	GitCommandActions,
+	generateGitAssistantText,
 	loadGitAssistantModelRefs,
 } from "../src/app/commands/command-git-actions.js";
 import type { CommandControllerHost } from "../src/app/commands/command-host.js";
@@ -97,6 +98,37 @@ describe("GitCommandActions", () => {
 			assert.ok(entries.some((entry) => entry.includes("Code review\n\nNo significant findings.")));
 		} finally {
 			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("generateGitAssistantText", () => {
+	it("uses the fallback without waiting for a catalog refresh", async () => {
+		const cwd = mkdtempSync(join(tmpdir(), "pix-git-assistant-"));
+		try {
+			mkdirSync(join(cwd, ".pi"), { recursive: true });
+			writeFileSync(join(cwd, ".pi", "pix.jsonc"), `{
+  "desktop": { "git": { "reviewModelRef": "gone/model", "reviewFallbackModels": ["ok/model:low"] } }
+}`);
+			const requests: unknown[] = [];
+			const runtime = {
+				cwd,
+				services: {
+					modelRuntime: {
+						getModel: (provider: string, id: string) => provider === "ok" ? { provider, id, maxTokens: 0 } : undefined,
+						refresh: () => new Promise(() => {}),
+						streamSimple: (model: { provider: string }, _context: unknown, options: { reasoning?: string; timeoutMs?: number }) => {
+							requests.push([model.provider, options.reasoning, options.timeoutMs]);
+							return (async function* () { yield { type: "text_delta", delta: "No significant findings." }; })();
+						},
+					},
+				},
+			} as unknown as AgentSessionRuntime;
+
+			assert.equal(await generateGitAssistantText(runtime, "review", "+const a = 1;"), "No significant findings.");
+			assert.deepEqual(requests, [["ok", "low", 120_000]]);
+		} finally {
+			rmSync(cwd, { recursive: true, force: true });
 		}
 	});
 });

@@ -806,9 +806,9 @@ export class PixAcpAgent {
 			logger: options.logger,
 			loadConfig: this.loadAutocompleteConfig,
 		});
-		this.enhancePrompt = options.enhancePrompt ?? createPromptEnhancer();
-		this.gitAssistant = options.gitAssistant ?? createGitAssistant();
-		const assistRunner = createAssistModelRunner();
+		this.enhancePrompt = options.enhancePrompt ?? createPromptEnhancer({ logger: options.logger });
+		this.gitAssistant = options.gitAssistant ?? createGitAssistant({ logger: options.logger });
+		const assistRunner = createAssistModelRunner(options.logger);
 		this.selectionAssistant = options.selectionAssistant ?? createSelectionAssistant({ runner: assistRunner });
 		this.fileAnnotator = options.fileAnnotator ?? createFileAnnotator({
 			runner: assistRunner,

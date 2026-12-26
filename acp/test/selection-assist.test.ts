@@ -4,9 +4,12 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { createAssistModelRunner } from "../src/acp/assist-model-runner.js";
 import { parseDesktopSelectionAssistRequest } from "../src/acp/desktop-commands.js";
 import { pixProjectConfigPath, pixUserConfigPath } from "../src/acp/pix-config-paths.js";
 import { createSelectionAssistant, loadSelectionAssistConfig } from "../src/acp/selection-assist.js";
+
+const logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
 async function fixture(user: string, project?: string): Promise<{ home: string; cwd: string }> {
 	const root = mkdtempSync(join(tmpdir(), "pix-selection-assist-"));
@@ -61,7 +64,7 @@ test("selection assistant tries fallbacks in order and puts the language in the 
 		},
 	};
 	const assist = createSelectionAssistant({
-		createModelRuntime: async () => runtime as never,
+		runner: createAssistModelRunner(logger, async () => runtime as never),
 		loadConfig: () => ({ modelRefs: ["p/bad", "p/good"], language: "ru" }),
 	});
 	const deltas: unknown[] = [];
@@ -86,7 +89,7 @@ test("selection assistant resets streamed text before a fallback and skips reaso
 		},
 	};
 	const assist = createSelectionAssistant({
-		createModelRuntime: async () => runtime as never,
+		runner: createAssistModelRunner(logger, async () => runtime as never),
 		loadConfig: () => ({ modelRefs: ["p/bad", "p/good"], language: "ru" }),
 	});
 	const deltas: unknown[] = [];
@@ -114,7 +117,7 @@ test("selection assistant cancellation does not advance the chain", async () => 
 		},
 	};
 	const assist = createSelectionAssistant({
-		createModelRuntime: async () => runtime as never,
+		runner: createAssistModelRunner(logger, async () => runtime as never),
 		loadConfig: () => ({ modelRefs: ["p/a", "p/b"], language: "ru" }),
 	});
 	await assert.rejects(assist({ cwd: "/w", action: "explain", text: "x()", signal: controller.signal }), /cancelled/);

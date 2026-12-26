@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createGitAssistant, loadGitAssistantModelRef, loadGitAssistantModelRefs } from "../src/acp/git-assistant.js";
 
+const logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
+
 test("Git assistant model config has independent review/commit values with project overrides", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pix-git-assistant-config-"));
 	const home = join(root, "home");
@@ -53,6 +55,7 @@ test("Git assistant keeps and executes the configured fallback chain", async () 
 
 	const streamed: string[] = [];
 	const assistant = createGitAssistant({
+		logger,
 		createModelRuntime: async () => ({
 			getModel: (provider: string, modelId: string) => provider === "provider" && modelId === "fallback"
 				? { provider, id: modelId, maxTokens: 4_096 }
@@ -79,39 +82,34 @@ test("Git assistant keeps and executes the configured fallback chain", async () 
 	assert.deepEqual(streamed, ["provider/fallback"]);
 });
 
-test("Git assistant timeout includes ModelRuntime initialization", async (t) => {
+test("Git assistant does not wait forever for ModelRuntime initialization and retries it", async (t) => {
 	const deadline = new AbortController();
 	const timeout = t.mock.method(AbortSignal, "timeout", () => deadline.signal);
-	let initializationStarted = false;
+	let creations = 0;
 	const assistant = createGitAssistant({
+		logger,
 		createModelRuntime: async () => {
-			initializationStarted = true;
+			creations++;
 			return await new Promise<never>(() => {});
 		},
 		loadModelRef: () => "provider/model",
-		timeoutMs: 25,
 	});
+	const review = (signal = new AbortController().signal) =>
+		assistant({ cwd: "/tmp/project", kind: "review", diff: "+const ready = true;", signal });
 
-	const rejected = assert.rejects(
-		assistant({
-			cwd: "/tmp/project",
-			kind: "review",
-			diff: "diff --git a/a.ts b/a.ts\n+const ready = true;",
-			signal: new AbortController().signal,
-		}),
-		/timeout|aborted/iu,
-	);
-	assert.equal(initializationStarted, true);
+	const rejected = assert.rejects(review(), /Request timeout/u);
 	assert.equal(timeout.mock.callCount(), 1);
-	assert.deepEqual(timeout.mock.calls[0]?.arguments, [25]);
 	// Drive the deadline explicitly: the pending runtime stub has no live I/O handles.
 	deadline.abort(new Error("Request timeout"));
 	await rejected;
+	await assert.rejects(review());
+	assert.equal(creations, 2);
 });
 
 test("Git assistant gives code review more time than commit-message generation", async () => {
 	const timeoutValues: number[] = [];
 	const assistant = createGitAssistant({
+		logger,
 		createModelRuntime: async () => ({
 			getModel: (provider: string, modelId: string) => ({ provider, id: modelId, maxTokens: 4_096 }),
 			refresh: async () => {},
@@ -136,4 +134,3 @@ test("Git assistant gives code review more time than commit-message generation",
 
 	assert.deepEqual(timeoutValues, [120_000, 45_000]);
 });
-
