@@ -300,7 +300,7 @@ describe("project color loading", () => {
       tauri.invoke.mockImplementation((command: string, args?: { content?: string }) => {
         calls.push(command);
         if (command === "save_project_icon") return Promise.resolve(".pi/project-icon.png");
-        if (command === "project_file_exists") return Promise.resolve(false);
+        if (command === "project_file_exists") return Promise.resolve(written !== "");
         if (command === "write_project_workspace_config_if_unchanged") {
           written = args?.content ?? "";
           return Promise.resolve({ written: true, document: { content: written } });
@@ -319,7 +319,9 @@ describe("project color loading", () => {
       expect(written).toContain('"icon": ".pi/project-icon.png"');
       expect(store.projectIcons.get("/active")).toBe("data:image/png;base64,AAA");
 
-      expect(await store.saveSettings({ color: undefined, icon: { kind: "none" } })).toBeUndefined();
+      expect(await store.saveColor("#abc")).toBeUndefined();
+      expect(await store.saveSettings({ icon: { kind: "none" } })).toBeUndefined();
+      expect(written).toContain('"color": "#abc"');
       expect(written).not.toContain('"icon"');
       expect(store.projectIcons.get("/active")).toBeUndefined();
     } finally {

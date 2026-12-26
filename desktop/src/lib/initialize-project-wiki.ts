@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import { STARTER_WIKI_INDEX } from "../../../acp/src/knowledge/starter-wiki";
 import type { ProjectWikiConfig } from "./project-wiki";
 
-/** A Wiki holding only this page is still considered empty. */
-export const STARTER_WIKI_INDEX = "# Project wiki\n\nDescribe the project, its requirements and rules here.\n\n## Contents\n\nCreate pages and sections in the Wiki sidebar, then link them from this index.\n";
+export { STARTER_WIKI_INDEX };
 
 export async function initializeProjectWiki(
   workspace: string,

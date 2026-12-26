@@ -354,6 +354,15 @@ import {
 import { scanSessionSkillReads } from "./session-skill-reads.js";
 import { expandSkillCommands, leadingSkillCommands, skillCommandPath, skillCommandScope } from "./skill-commands.js";
 import { loadTuiTabSnapshot, type TuiTabSnapshot } from "./tui-tabs.js";
+import {
+	PIX_PROJECT_CONTROL_CAPABILITY,
+	PIX_PROJECT_CONTROL_METHOD,
+	PIX_PROJECT_CONTROL_TITLE,
+	parseProjectControlAction,
+	parseProjectControlResponse,
+	type ProjectControlRequest,
+	type ProjectControlResponse,
+} from "./project-control-contract.js";
 import { cancelledResponse, fromElicitationResponse, isQuestionElicitation, toElicitationRequest } from "./ui-request-bridge.js";
 import {
 	PIX_CONTEXT_USAGE_CHANNEL,
@@ -386,6 +395,7 @@ type ClientCaller = {
 	notify(method: typeof PIX_QUEUE_CONSUMED_METHOD, params: DesktopQueueConsumedNotification): Promise<void>;
 	notify(method: typeof PIX_FORK_READY_METHOD, params: DesktopForkReadyNotification): Promise<void>;
 	request(method: "elicitation/create", params: CreateElicitationRequest): Promise<CreateElicitationResponse>;
+	request(method: typeof PIX_PROJECT_CONTROL_METHOD, params: ProjectControlRequest): Promise<unknown>;
 };
 
 
@@ -435,10 +445,10 @@ function orderedSessionClient(client: ClientCaller, updates: SessionUpdateCoales
 			updates.flush();
 			return (client.notify as (method: string, params: unknown) => Promise<void>)(method, ownedSessionEvent(method, params, owner()));
 		}) as ClientCaller["notify"],
-		request: (method, params) => {
+		request: ((method: string, params: unknown) => {
 			updates.flush();
-			return client.request(method, ownedSessionEvent(method, params, owner()));
-		},
+			return (client.request as (method: string, params: unknown) => Promise<unknown>)(method, ownedSessionEvent(method, params, owner()));
+		}) as ClientCaller["request"],
 	};
 }
 
@@ -546,8 +556,8 @@ export interface PixAcpAgentOptions {
 	readonly htmlSandboxExtensionPath?: string;
 	/** acp-owned `wiki_conflicts` tool; active only in projects with an initialized Wiki. */
 	readonly wikiConflictsExtensionPath?: string;
-	/** acp-owned deferred `registry_resources` tool: finds and installs Registry skills/agents. */
-	readonly registryResourcesExtensionPath?: string;
+	/** acp-owned deferred `pix_project` tool: sets up Pix panels and installs Registry resources. */
+	readonly pixProjectExtensionPath?: string;
 	/** Agent resource directory override for hermetic draft-catalog tests. */
 	readonly agentDir?: string;
 	readonly logger: Logger;
@@ -2687,7 +2697,7 @@ export class PixAcpAgent {
 			this.options.headsUpExtensionPath,
 			this.clientName === "pix-desktop" ? this.options.htmlSandboxExtensionPath : undefined,
 			this.options.wikiConflictsExtensionPath,
-			this.options.registryResourcesExtensionPath,
+			this.options.pixProjectExtensionPath,
 		);
 		const pi = this.options.createPiClient({
 			...startup,
@@ -3221,6 +3231,10 @@ export class PixAcpAgent {
 			await this.notifyAgentMessage(session, request.message, request.notifyType);
 			return;
 		}
+		if (request.method === "editor" && request.title === PIX_PROJECT_CONTROL_TITLE) {
+			await this.handleProjectControl(session, request.id, request.prefill);
+			return;
+		}
 		const elicitation = toElicitationRequest(request, {
 			sessionId: session.acpSessionId,
 			elicitationId: randomUUID(),
@@ -3276,6 +3290,30 @@ export class PixAcpAgent {
 			}
 			session.pendingDialogIds.delete(request.id);
 		}
+	}
+
+	/** Forwards a `pix_project` request to Desktop; every outcome answers the waiting tool. */
+	private async handleProjectControl(session: AgentSessionState, id: string, payload: string | undefined): Promise<void> {
+		session.pendingDialogIds.add(id);
+		let response: ProjectControlResponse;
+		try {
+			const action = parseProjectControlAction(JSON.parse(payload ?? "null"));
+			if (!action) throw new Error("Invalid project control request");
+			if (this.clientCapabilities?._meta?.[PIX_PROJECT_CONTROL_CAPABILITY] !== true) {
+				response = { ok: false, error: "This action needs an up-to-date Pix Desktop." };
+			} else {
+				const answer = await session.client.request(PIX_PROJECT_CONTROL_METHOD, { ...action, sessionId: session.acpSessionId });
+				response = parseProjectControlResponse(answer) ?? { ok: false, error: "Pix Desktop returned an invalid response." };
+			}
+		} catch (error) {
+			response = { ok: false, error: stringifyUnknown(error) };
+			if (this.sessions.get(session.acpSessionId) === session) {
+				this.options.logger.warn(`${PIX_PROJECT_CONTROL_METHOD} failed: ${response.error}`);
+			}
+		}
+		// Teardown already answered every pending dialog.
+		if (!session.pendingDialogIds.delete(id) || this.sessions.get(session.acpSessionId) !== session) return;
+		this.safeRespond(session.pi, { type: "extension_ui_response", id, value: JSON.stringify(response) });
 	}
 
 	private safeRespond(pi: PiClient, response: RpcExtensionUIResponse): void {
@@ -4799,7 +4837,7 @@ function piClientOptions(
 	headsUpExtensionPath?: string,
 	htmlSandboxExtensionPath?: string,
 	wikiConflictsExtensionPath?: string,
-	registryResourcesExtensionPath?: string,
+	pixProjectExtensionPath?: string,
 ): PiRpcClientOptions {
 	const args = [
 		...(questionExtensionPath ? ["--extension", questionExtensionPath] : []),
@@ -4810,7 +4848,7 @@ function piClientOptions(
 		...(headsUpExtensionPath ? ["--extension", headsUpExtensionPath] : []),
 		...(htmlSandboxExtensionPath ? ["--extension", htmlSandboxExtensionPath] : []),
 		...(wikiConflictsExtensionPath ? ["--extension", wikiConflictsExtensionPath] : []),
-		...(registryResourcesExtensionPath ? ["--extension", registryResourcesExtensionPath] : []),
+		...(pixProjectExtensionPath ? ["--extension", pixProjectExtensionPath] : []),
 		...(ignoreContextFiles ? ["--no-context-files"] : []),
 	];
 	const base = {

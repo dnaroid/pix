@@ -30,7 +30,7 @@ async function main(): Promise<void> {
 	const config = adapterConfigFromEnv();
 	const logger = createLogger(config.logLevel);
 	const wikiConflicts = acpExtensionPath("wiki-conflicts");
-	const registryResources = acpExtensionPath("registry-resources");
+	const pixProject = acpExtensionPath("pix-project");
 
 	const adapter = new PixAcpAgent({
 		createPiClient: (options) => new PiRpcClient(options),
@@ -45,7 +45,7 @@ async function main(): Promise<void> {
 		...(config.headsUpExtensionPath ? { headsUpExtensionPath: config.headsUpExtensionPath } : {}),
 		...(config.htmlSandboxExtensionPath ? { htmlSandboxExtensionPath: config.htmlSandboxExtensionPath } : {}),
 		...(wikiConflicts ? { wikiConflictsExtensionPath: wikiConflicts } : {}),
-		...(registryResources ? { registryResourcesExtensionPath: registryResources } : {}),
+		...(pixProject ? { pixProjectExtensionPath: pixProject } : {}),
 	});
 
 	const stream = ndJsonStream(

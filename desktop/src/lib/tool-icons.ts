@@ -49,7 +49,7 @@ const iconGroups: readonly (readonly [readonly string[], typeof Brain])[] = [
   [["web_search"], Globe],
   [["web_fetch"], BookOpen],
   [["wiki_conflicts"], BookAlert],
-  [["registry_resources"], PackagePlus],
+  [["pix_project"], PackagePlus],
   [["skill"], GraduationCap],
   [["todo"], ListChecks],
   [["project_tasks"], ListTodo],

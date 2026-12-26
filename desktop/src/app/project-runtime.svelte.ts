@@ -11,6 +11,7 @@ import { createErrorState } from "./error-state.svelte";
 import { createDiagnosticLogger } from "../lib/diagnostic-logging";
 import { createProjectContext, createSingleProjectContext } from "./project-context.svelte";
 import { createProjectEventHandlers, type createDesktopConnectionServices } from "./desktop-connection-services";
+import { createProjectControl } from "./project-control";
 import { createBackgroundForkController } from "./background-fork";
 import { createDesktopSessionOrchestration } from "./desktop-session-orchestration";
 import { createDesktopPromptServices } from "./desktop-prompt-services";
@@ -843,6 +844,16 @@ function setup(owner: WindowProject | null, options: RuntimeOptions) {
     requestElicitation,
     onSessionCatalogChanged: sessionCatalog.nativeCatalogChanged,
     onForkReady: (notification) => { void backgroundFork.handleReady(notification); },
+    onProjectControl: createProjectControl({
+      workspace,
+      refreshColors: projectServices.workspace.refreshColors,
+      refreshLaunchCommands: () => sidebar()?.refreshLaunchCommands(),
+      refreshProjectSetup,
+      scheduleSettingsSync: () => projectServices.registry.scheduleProjectSync("workspace"),
+      generateIcon: projectServices.workspace.generateIcon,
+      replaceIcon: (image) => projectServices.workspace.saveSettings({ icon: { kind: "image", image } }),
+      warn: cause => diagnosticLogger.warn("project:control", cause),
+    }),
   });
 
   if (owner) sleep = createProjectSleep({

@@ -1,3 +1,4 @@
+import type { ProjectControlAction, ProjectControlResponse } from "../../../acp/src/acp/project-control-contract";
 import type {
   CreateElicitationRequest,
   CreateElicitationResponse,
@@ -45,6 +46,7 @@ export interface AcpProjectHandlers {
   readonly onQueueConsumed?: (sessionId: string, message: QueuedUserMessage) => void;
   readonly onForkReady?: (notification: ForkReadyNotification) => void;
   readonly onElicitation: (request: CreateElicitationRequest, signal?: AbortSignal) => Promise<CreateElicitationResponse>;
+  readonly onProjectControl?: (request: ProjectControlAction, signal?: AbortSignal) => Promise<ProjectControlResponse>;
 }
 
 export interface AcpClientHandlers extends AcpProjectHandlers {

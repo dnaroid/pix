@@ -50,7 +50,7 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function configPath(value: unknown, field: string): string {
+export function wikiConfigPath(value: unknown, field: string): string {
   if (typeof value !== "string") throw new Error(`${field} must be a relative path.`);
   const path = value.trim().replaceAll("\\", "/");
   if (!path || path.startsWith("/") || path.startsWith("~") || /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(path)
@@ -66,12 +66,8 @@ function configPath(value: unknown, field: string): string {
   return normalized;
 }
 
-/**
- * Same contract as the project Wiki prompt: `.pi/workspace.jsonc` (optional,
- * defaults `wiki/index.md`) and an existing index file inside the project.
- * Returns undefined when the Wiki is not initialized; throws on invalid configuration.
- */
-export async function initializedProjectWiki(cwd: string): Promise<InitializedProjectWiki | undefined> {
+/** Configured Wiki location (`.pi/workspace.jsonc`, defaults `wiki/index.md`), whether or not it exists yet. */
+export async function projectWikiLocation(cwd: string): Promise<InitializedProjectWiki> {
   const root = await realpath(cwd);
   let source: string | undefined;
   try {
@@ -91,10 +87,20 @@ export async function initializedProjectWiki(cwd: string): Promise<InitializedPr
       wiki = config.wiki;
     }
   }
-  const path = configPath(wiki.path ?? "wiki", "wiki.path");
-  const index = configPath(wiki.index ?? "index.md", "wiki.index");
+  const path = wikiConfigPath(wiki.path ?? "wiki", "wiki.path");
+  const index = wikiConfigPath(wiki.index ?? "index.md", "wiki.index");
   if (!/\.(?:md|markdown)$/iu.test(index)) throw new Error("wiki.index must be a Markdown file.");
-  const indexPath = `${path}/${index}`;
+  return { root, path, indexPath: `${path}/${index}` };
+}
+
+/**
+ * Same contract as the project Wiki prompt: the configured location and an
+ * existing index file inside the project.
+ * Returns undefined when the Wiki is not initialized; throws on invalid configuration.
+ */
+export async function initializedProjectWiki(cwd: string): Promise<InitializedProjectWiki | undefined> {
+  const wiki = await projectWikiLocation(cwd);
+  const { root, indexPath } = wiki;
   try {
     const real = await realpath(join(root, indexPath));
     if (!contained(root, real) || !(await stat(real)).isFile()) return undefined;
@@ -102,7 +108,7 @@ export async function initializedProjectWiki(cwd: string): Promise<InitializedPr
     if (missing(error)) return undefined;
     throw error;
   }
-  return { root, path, indexPath };
+  return wiki;
 }
 
 /** Project-relative Markdown pages below the Wiki folder; symlinks and dot entries are skipped. */

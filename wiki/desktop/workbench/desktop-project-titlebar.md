@@ -155,6 +155,8 @@ without blocking desktop interactions.
   their `.project-icon.*.tmp` write temporaries are treated like other Pix temps.
   The titlebar badge and recent-project badges render the image instead of the
   initials; the unfocused-window titlebar state dims/desaturates the image.
+  The agent tool `pix_project` action `generate-logo` can request a new logo;
+  Desktop asks for confirmation first (see [Pix project agent tool](../../configuration/pix-project-agent-tool.md)).
 - Project settings opens from the `Project settings…` footer item of the
   project switcher menu (titlebar and sidebar variants, shown only with an open
   workspace) and from right-click on the titlebar project badge (hidden in the

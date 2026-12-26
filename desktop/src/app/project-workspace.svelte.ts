@@ -229,7 +229,7 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
     if (!workspace) return "Open a project before changing project settings.";
     const generation = ++colorSaveGeneration;
     colorLoadGeneration += 1;
-    const { color, icon } = draft;
+    const { icon } = draft;
     try {
       // The image is written first; config only references it after success.
       const iconPath = icon.kind === "image"
@@ -259,7 +259,7 @@ export function createProjectWorkspaceStore(options: ProjectWorkspaceStoreOption
         if (existingIcon && existingIcon !== iconPath) return "Setup cannot replace the configured project icon.";
         const content = workspaceConfigWithProjectSettings(
           current?.content,
-          { agentTools: draft.agentTools, ...(!onboarding ? { color } : {}), ...(icon.kind !== "keep" ? { icon: iconPath } : {}) },
+          { agentTools: draft.agentTools, ...(!onboarding && "color" in draft ? { color: draft.color } : {}), ...(icon.kind !== "keep" ? { icon: iconPath } : {}) },
         );
         const result = await invoke<{ written: boolean; document: ProjectFilePreview | null }>(
           "write_project_workspace_config_if_unchanged",

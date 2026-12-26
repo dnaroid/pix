@@ -1,10 +1,10 @@
 import { headlessRegistryContext } from "../registry/context.js";
 import type { RegistryUiItem, RegistryUiSnapshot, ResourceType } from "../registry/model.js";
 import type { DesktopRegistryService } from "../registry/service.js";
+import { isRecord } from "./pix-project-settings.js";
 
-/** Actions of the `registry_resources` tool: search the catalog, install into the project. */
+/** Registry actions of the `pix_project` tool: search the catalog, install into the project. */
 
-export const ACTIONS = ["list", "install"] as const;
 export const TYPES = ["skill", "agent"] as const;
 export const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 200;
@@ -15,8 +15,8 @@ type Service = Pick<DesktopRegistryService, "action">;
 type ResourceItem = RegistryUiItem & { readonly type: ResourceType };
 
 export interface ResourceRef { readonly type: ResourceType; readonly name: string }
-export interface ListRequest { readonly action: "list"; readonly query: string; readonly type?: ResourceType; readonly limit: number }
-export type RegistryResourcesRequest = ListRequest | { readonly action: "install"; readonly items: readonly ResourceRef[] };
+export interface ListRequest { readonly action: "registry-list"; readonly query: string; readonly type?: ResourceType; readonly limit: number }
+export interface InstallRequest { readonly action: "registry-install"; readonly items: readonly ResourceRef[] }
 
 export interface InstallResult extends ResourceRef {
   readonly status: "installed" | "already-installed" | "failed";
@@ -25,37 +25,29 @@ export interface InstallResult extends ResourceRef {
   readonly error?: string;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isType = (value: unknown): value is ResourceType => TYPES.some(type => type === value);
 
-export function parseRegistryResourcesParams(value: unknown): RegistryResourcesRequest {
-  if (!isRecord(value)) throw new Error("registry_resources expects an object.");
-  const action = value.action ?? "list";
-  if (action !== "list" && action !== "install") throw new Error(`action must be one of: ${ACTIONS.join(", ")}.`);
-  const allowed = action === "list" ? ["action", "query", "type", "limit"] : ["action", "items"];
-  const extra = Object.keys(value).find(key => value[key] !== undefined && !allowed.includes(key));
-  if (extra) throw new Error(`${extra} is not supported by ${action}.`);
-
-  if (action === "install") {
-    if (!Array.isArray(value.items) || value.items.length < 1 || value.items.length > MAX_INSTALL) {
-      throw new Error(`install requires 1-${MAX_INSTALL} items.`);
-    }
-    const items = new Map<string, ResourceRef>();
-    for (const item of value.items as unknown[]) {
-      if (!isRecord(item) || !isType(item.type) || typeof item.name !== "string" || !item.name.trim()) {
-        throw new Error("Each item needs type (skill or agent) and name.");
-      }
-      const name = item.name.trim();
-      items.set(`${item.type}:${name}`, { type: item.type, name });
-    }
-    return { action, items: [...items.values()] };
+export function parseInstallRequest(value: Record<string, unknown>): InstallRequest {
+  if (!Array.isArray(value.items) || value.items.length < 1 || value.items.length > MAX_INSTALL) {
+    throw new Error(`registry-install requires 1-${MAX_INSTALL} items.`);
   }
+  const items = new Map<string, ResourceRef>();
+  for (const item of value.items as unknown[]) {
+    if (!isRecord(item) || !isType(item.type) || typeof item.name !== "string" || !item.name.trim()) {
+      throw new Error("Each item needs type (skill or agent) and name.");
+    }
+    const name = item.name.trim();
+    items.set(`${item.type}:${name}`, { type: item.type, name });
+  }
+  return { action: "registry-install", items: [...items.values()] };
+}
 
+export function parseListRequest(value: Record<string, unknown>): ListRequest {
   const { query = "", type, limit = DEFAULT_LIMIT } = value;
   if (typeof query !== "string") throw new Error("query must be a string.");
   if (type !== undefined && !isType(type)) throw new Error(`type must be one of: ${TYPES.join(", ")}.`);
   if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new Error(`limit must be 1-${MAX_LIMIT}.`);
-  return { action, query, limit, ...(type ? { type } : {}) };
+  return { action: "registry-list", query, limit, ...(type ? { type } : {}) };
 }
 
 /** Fetches the library and returns the catalog, or throws when there is none to use. */
@@ -112,14 +104,14 @@ async function installOne(service: Service, cwd: string, ref: ResourceRef, items
   const find = (candidates: readonly RegistryUiItem[]) => candidates.find(item => item.type === ref.type && item.name === ref.name);
   const withPath = (item: RegistryUiItem | undefined) => item?.path ? { path: item.path } : {};
   const known = find(items);
-  if (!known) return { ...ref, status: "failed", error: "Not found in the Registry; use list to see available names." };
+  if (!known) return { ...ref, status: "failed", error: "Not found in the Registry; use registry-list to see available names." };
   if (known.local) return { ...ref, status: "already-installed", ...withPath(known) };
   try {
     const snapshot = await service.action({ cwd, action: "install", ...ref }, headlessRegistryContext(cwd), signal);
     if (snapshot.error) return { ...ref, status: "failed", error: snapshot.error };
     return { ...ref, status: "installed", ...withPath(find(snapshot.items)) };
   } catch (error) {
-    const message = signal.aborted ? "Cancelled; check with list before retrying." : error instanceof Error ? error.message : String(error);
+    const message = signal.aborted ? "Cancelled; check with registry-list before retrying." : error instanceof Error ? error.message : String(error);
     return { ...ref, status: "failed", error: message };
   }
 }

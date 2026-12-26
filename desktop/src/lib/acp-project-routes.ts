@@ -1,4 +1,5 @@
 import type { CreateElicitationRequest, CreateElicitationResponse, LoadSessionResponse } from "@agentclientprotocol/sdk";
+import { parseProjectControlAction, type ProjectControlResponse } from "../../../acp/src/acp/project-control-contract";
 import type { AcpClientHandlers, AcpProjectHandlers } from "./acp-client-types";
 import { AcpGuardedResponse } from "./acp-json-rpc";
 import { isRecord } from "./acp-response-parsers";
@@ -165,6 +166,16 @@ export class AcpProjectRoutes {
     if (!route || !this.current(route)) return { action: "cancel" };
     const result = await route.project.onElicitation(request, route.signal);
     return new AcpGuardedResponse(() => this.current(route) ? result : { action: "cancel" });
+  }
+
+  /** `pix_project` requests act on the project that owns the calling session. */
+  async control(params: unknown): Promise<ProjectControlResponse> {
+    const action = parseProjectControlAction(params);
+    if (!action || !isRecord(params)) return { ok: false, error: "Invalid project control request." };
+    const route = this.handlers.projectForWorkspace ? this.session(params, params.sessionId) : undefined;
+    const project = this.handlers.projectForWorkspace ? route?.project : this.handlers;
+    if (this.disposed || !project?.onProjectControl) return { ok: false, error: "The project is no longer open." };
+    return project.onProjectControl(action, route?.signal);
   }
 
   /** Sessions owned by this opening. Aborted pending creations discard their session on reply. */

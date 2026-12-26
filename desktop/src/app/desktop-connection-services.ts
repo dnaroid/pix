@@ -40,13 +40,14 @@ type DesktopConnectionServicesOptions = {
   workspaceSessionStartup: () => WorkspaceSessionStartupBridge;
   onForkReady?: (notification: ForkReadyNotification) => void;
   requestElicitation: (request: CreateElicitationRequest, signal?: AbortSignal) => Promise<CreateElicitationResponse>;
+  onProjectControl?: AcpProjectHandlers["onProjectControl"];
   setErrorMessage: (message: string | null) => void;
   reportError: (error: unknown) => void;
   recordDiagnostic?: (event: DesktopDiagnosticEvent) => void;
 };
 
 export function createProjectEventHandlers(options: Pick<DesktopConnectionServicesOptions,
-  "onSessionCatalogChanged" | "sessionCoordinator" | "promptRuntime" | "onForkReady" | "requestElicitation"
+  "onSessionCatalogChanged" | "sessionCoordinator" | "promptRuntime" | "onForkReady" | "requestElicitation" | "onProjectControl"
 >) {
   return {
     onSessionCatalogChanged: options.onSessionCatalogChanged,
@@ -60,6 +61,7 @@ export function createProjectEventHandlers(options: Pick<DesktopConnectionServic
     onQueueConsumed: (sessionId, message) => options.promptRuntime().handleQueueConsumed(sessionId, message),
     onForkReady: options.onForkReady,
     onElicitation: options.requestElicitation,
+    onProjectControl: options.onProjectControl,
   } satisfies AcpProjectHandlers;
 }
 

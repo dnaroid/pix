@@ -10,6 +10,7 @@ function project() {
   return {
     dialogs, onElicitation: dialogs.request, onSessionUpdate: vi.fn(), onSessionState: vi.fn(),
     onQueueState: vi.fn(), onQueueConsumed: vi.fn(), onForkReady: vi.fn(), onSessionCatalogChanged: vi.fn(),
+    onProjectControl: vi.fn(async () => ({ ok: true as const })),
     onBeginActivityRequest: activity.beginRequest, onCompleteActivityRequest: activity.completeRequest,
     onCancelActivityRequest: activity.cancelRequest, onOpenActivity: activity.open,
   };
@@ -50,6 +51,24 @@ async function fixture() {
 }
 
 describe("one ACP generation with multiple project openings", () => {
+  it("serves project control only for the project that owns the session", async () => {
+    const { client, a, b, fallback, sent, event, reply, answer } = await fixture();
+    try {
+      const loading = client.loadSession("B", "/b");
+      const owned = { sessionId: "B", _meta: sent[1]!.params._meta };
+      reply(sent[1]!.id, {});
+      await loading;
+      event("pix/project/control", { ...owned, action: "init-git" }, 900);
+      event("pix/project/control", { sessionId: "B", action: "init-git" }, 901);
+      event("pix/project/control", { ...owned, action: "remove-git" }, 902);
+      await vi.waitFor(() => expect(answer(902)).toMatchObject({ ok: false }));
+      expect(answer(900)).toEqual({ ok: true });
+      expect(answer(901)).toMatchObject({ ok: false });
+      expect(b.onProjectControl).toHaveBeenCalledExactlyOnceWith({ action: "init-git" }, expect.any(AbortSignal));
+      expect(a.onProjectControl).not.toHaveBeenCalled();
+      expect(fallback.onProjectControl).not.toHaveBeenCalled();
+    } finally { await client.dispose(); }
+  });
   it("retires only confirmed session routes for the releasing opening", async () => {
     const { client, a, b, sent, event, reply } = await fixture();
     try {

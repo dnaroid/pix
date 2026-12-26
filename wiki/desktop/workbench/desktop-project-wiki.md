@@ -373,6 +373,8 @@ The Wiki header has **Проверять в фоне** (Check in background), of
 It persists `wiki.autoCheck` in `.pi/workspace.jsonc` using the existing serialized,
 locked compare-and-swap writer, preserving comments and unrelated settings.
 Enabling starts a new pass and also stores `wiki.autoCheckRunId`, a managed UUID.
+The `pix_project` agent tool can enable it too, but only after a confirmation
+dialog; see [Pix project agent tool](../../configuration/pix-project-agent-tool.md).
 An externally enabled setting without an ID receives one before work is queued.
 The saved choice remains visible even if subsequent source-policy or Wiki-path
 validation fails; a failed write never optimistically enables the checkbox.

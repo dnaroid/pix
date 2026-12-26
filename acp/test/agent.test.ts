@@ -64,6 +64,7 @@ import {
 	type DesktopSessionUsageResponse,
 	type DesktopQueuedUserMessage,
 } from "../src/acp/desktop-commands.js";
+import { PIX_PROJECT_CONTROL_CAPABILITY, PIX_PROJECT_CONTROL_METHOD, PIX_PROJECT_CONTROL_TITLE } from "../src/acp/project-control-contract.js";
 import { PIX_QUESTION_EDITOR_TITLE } from "../src/acp/ui-request-bridge.js";
 import { createTestAdapter, FakePiClient, piSessionPath, TEST_LOGGER } from "./agent-fixture.js";
 import {
@@ -621,7 +622,7 @@ test("Desktop sessions explicitly load all bundled extensions", async (t) => {
 		headsUpExtensionPath: "/opt/pix/heads-up/index.js",
 		workspaceUndoExtensionPath: "/opt/pix/workspace-undo/index.js",
 		toolsSuiteExtensionPath: "/opt/pix/pi-tools-suite/index.ts",
-		registryResourcesExtensionPath: "/opt/pix/registry-resources.js",
+		pixProjectExtensionPath: "/opt/pix/pix-project.js",
 		loadDefaultModel: () => ({
 			provider: "openai-codex",
 			modelId: "gpt-5.6-sol",
@@ -652,7 +653,7 @@ test("Desktop sessions explicitly load all bundled extensions", async (t) => {
 			"--extension",
 			"/opt/pix/heads-up/index.js",
 			"--extension",
-			"/opt/pix/registry-resources.js",
+			"/opt/pix/pix-project.js",
 			"--thinking",
 			"high",
 		],
@@ -3001,6 +3002,32 @@ test("extension dialogs are cancelled immediately when the client lacks elicitat
 	);
 	assert.equal(elicitationCalls, 0);
 	assert.deepEqual(clients[0]!.uiResponses, [{ type: "extension_ui_response", id: "ui-3", cancelled: true }]);
+});
+
+for (const supported of [true, false]) test(`project control requests ${supported ? "reach a supporting client" : "fail clearly on other clients"}`, async () => {
+	const { adapter, clients } = createTestAdapter();
+	const received: Record<string, unknown>[] = [];
+	const emit = (id: string, prefill: string) => clients[0]!.emit({ type: "extension_ui_request", id, method: "editor", title: PIX_PROJECT_CONTROL_TITLE, prefill });
+	await connect(adapter, async (cx) => {
+		await cx.request("initialize", {
+			protocolVersion: PROTOCOL_VERSION,
+			clientCapabilities: { ...ELICITATION_CAPS.clientCapabilities, ...(supported ? { _meta: { [PIX_PROJECT_CONTROL_CAPABILITY]: true } } : {}) },
+		});
+		await cx.buildSession("/tmp").start();
+		emit("control-1", JSON.stringify({ action: "init-git" }));
+		await waitFor(() => clients[0]!.uiResponses.length === 1);
+		emit("control-2", "not json");
+		await waitFor(() => clients[0]!.uiResponses.length === 2);
+	}, (app) => {
+		app.onRequest(PIX_PROJECT_CONTROL_METHOD, (params: unknown) => params as Record<string, unknown>, (ctx) => {
+			received.push(ctx.params);
+			return { ok: true };
+		});
+	});
+	const answers = clients[0]!.uiResponses.map((response) => JSON.parse((response as { value: string }).value) as { ok: boolean });
+	assert.deepEqual(answers.map((answer) => answer.ok), [supported, false]);
+	assert.deepEqual(received.map((params) => params.action), supported ? ["init-git"] : []);
+	if (supported) assert.equal(typeof received[0]!.sessionId, "string");
 });
 
 test("malformed reserved question carriers are cancelled instead of left blocking", async () => {

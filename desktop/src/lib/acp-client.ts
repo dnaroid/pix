@@ -1,5 +1,6 @@
 import { PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 import { PIX_SESSION_CATALOG_CHANGED_METHOD } from "../../../acp/src/acp/session-catalog-contract";
+import { PIX_PROJECT_CONTROL_CAPABILITY, PIX_PROJECT_CONTROL_METHOD } from "../../../acp/src/acp/project-control-contract";
 import { PIX_USAGE_STATS_CHANGED_METHOD, type UsageSourceId, type UsageStatsResponse } from "../../../acp/src/acp/usage-stats-contract";
 import { parseUsageStatsChangedNotification } from "./usage-stats-parser";
 import type {
@@ -134,6 +135,7 @@ export class AcpClient {
       clientCapabilities: {
         elicitation: { form: {} },
         session: { configOptions: { boolean: {} } },
+        _meta: { [PIX_PROJECT_CONTROL_CAPABILITY]: true },
       },
       clientInfo: { name: "pix-desktop", version: "0.1.0" },
     });
@@ -661,6 +663,7 @@ export class AcpClient {
   }
 
   private async handleIncomingRequest(method: string, params: unknown): Promise<unknown> {
+    if (method === PIX_PROJECT_CONTROL_METHOD) return this.routes.control(params);
     if (method !== "elicitation/create" || !isRecord(params)) {
       throw new AcpIncomingRequestError(-32601, `unsupported client method: ${method}`);
     }

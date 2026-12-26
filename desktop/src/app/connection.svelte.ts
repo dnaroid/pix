@@ -29,6 +29,7 @@ type ConnectionStoreOptions = {
   onQueueConsumed: (sessionId: string, message: QueuedUserMessage) => void;
   onForkReady?: (notification: ForkReadyNotification) => void;
   onElicitation: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
+  onProjectControl?: AcpClientHandlers["onProjectControl"];
   onDisconnect: () => void;
   openWorkspaceSession: () => Promise<void>;
   setErrorMessage: (message: string | null) => void;
@@ -127,6 +128,9 @@ export function createConnectionStore(options: ConnectionStoreOptions) {
       onElicitation: (request): Promise<CreateElicitationResponse> => client === next
         ? options.onElicitation(request)
         : Promise.resolve({ action: "cancel" }),
+      onProjectControl: async (request, signal) => client === next && options.onProjectControl
+        ? options.onProjectControl(request, signal)
+        : { ok: false, error: "The project is no longer open." },
       onDiagnostic: (line) => {
         if (client !== next) return;
         diagnostics = [...diagnostics.slice(-49), cleanAcpDiagnostic(line)];
