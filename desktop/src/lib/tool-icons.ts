@@ -25,6 +25,7 @@ import Minimize2 from "@lucide/svelte/icons/minimize-2";
 import Workflow from "@lucide/svelte/icons/workflow";
 import History from "@lucide/svelte/icons/history";
 import PanelsTopLeft from "@lucide/svelte/icons/panels-top-left";
+import PackagePlus from "@lucide/svelte/icons/package-plus";
 import Wrench from "@lucide/svelte/icons/wrench";
 
 /** Current tools and synthetic activity labels only; unknown/retired tools use Wrench. */
@@ -48,6 +49,7 @@ const iconGroups: readonly (readonly [readonly string[], typeof Brain])[] = [
   [["web_search"], Globe],
   [["web_fetch"], BookOpen],
   [["wiki_conflicts"], BookAlert],
+  [["registry_resources"], PackagePlus],
   [["skill"], GraduationCap],
   [["todo"], ListChecks],
   [["project_tasks"], ListTodo],

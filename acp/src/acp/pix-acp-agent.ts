@@ -544,6 +544,8 @@ export interface PixAcpAgentOptions {
 	readonly htmlSandboxExtensionPath?: string;
 	/** acp-owned `wiki_conflicts` tool; active only in projects with an initialized Wiki. */
 	readonly wikiConflictsExtensionPath?: string;
+	/** acp-owned deferred `registry_resources` tool: finds and installs Registry skills/agents. */
+	readonly registryResourcesExtensionPath?: string;
 	/** Agent resource directory override for hermetic draft-catalog tests. */
 	readonly agentDir?: string;
 	readonly logger: Logger;
@@ -2680,6 +2682,7 @@ export class PixAcpAgent {
 			this.options.headsUpExtensionPath,
 			this.clientName === "pix-desktop" ? this.options.htmlSandboxExtensionPath : undefined,
 			this.options.wikiConflictsExtensionPath,
+			this.options.registryResourcesExtensionPath,
 		);
 		const pi = this.options.createPiClient({
 			...startup,
@@ -4784,6 +4787,7 @@ function piClientOptions(
 	headsUpExtensionPath?: string,
 	htmlSandboxExtensionPath?: string,
 	wikiConflictsExtensionPath?: string,
+	registryResourcesExtensionPath?: string,
 ): PiRpcClientOptions {
 	const args = [
 		...(questionExtensionPath ? ["--extension", questionExtensionPath] : []),
@@ -4794,6 +4798,7 @@ function piClientOptions(
 		...(headsUpExtensionPath ? ["--extension", headsUpExtensionPath] : []),
 		...(htmlSandboxExtensionPath ? ["--extension", htmlSandboxExtensionPath] : []),
 		...(wikiConflictsExtensionPath ? ["--extension", wikiConflictsExtensionPath] : []),
+		...(registryResourcesExtensionPath ? ["--extension", registryResourcesExtensionPath] : []),
 		...(ignoreContextFiles ? ["--no-context-files"] : []),
 	];
 	const base = {

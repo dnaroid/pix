@@ -621,6 +621,7 @@ test("Desktop sessions explicitly load all bundled extensions", async (t) => {
 		headsUpExtensionPath: "/opt/pix/heads-up/index.js",
 		workspaceUndoExtensionPath: "/opt/pix/workspace-undo/index.js",
 		toolsSuiteExtensionPath: "/opt/pix/pi-tools-suite/index.ts",
+		registryResourcesExtensionPath: "/opt/pix/registry-resources.js",
 		loadDefaultModel: () => ({
 			provider: "openai-codex",
 			modelId: "gpt-5.6-sol",
@@ -650,6 +651,8 @@ test("Desktop sessions explicitly load all bundled extensions", async (t) => {
 			"/opt/pix/pi-tools-suite/index.ts",
 			"--extension",
 			"/opt/pix/heads-up/index.js",
+			"--extension",
+			"/opt/pix/registry-resources.js",
 			"--thinking",
 			"high",
 		],

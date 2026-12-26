@@ -65,7 +65,7 @@ describe("activity icon trail", () => {
     expect(activityIcon("skill simplify")).toBe(activityIcon("skill"));
     expect(activityIcon("unknown_a")).toBe(activityIcon("unknown_b"));
     const names = ["read", "shell", "ast_grep", "ast_apply", "apply_patch", "codemode", "project_search",
-      "project_tasks", "todo", "session", "subagents", "question", "compress", "web_search", "web_fetch", "wiki_conflicts", "skill", "thinking",
+      "project_tasks", "todo", "session", "subagents", "question", "compress", "web_search", "web_fetch", "wiki_conflicts", "registry_resources", "skill", "thinking",
       "shell_output", "shell_jobs", "shell_kill", "lookup"];
     for (const name of ["repo_audit", "repo_knowledge", "repo_context", "repo_inspect", "repo_ast",
       "repo_search", "repo_structure", "repo_architecture", "repo_deps", "repo_ask", "repo_explain",

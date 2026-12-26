@@ -910,7 +910,7 @@ under `.pi/artifacts/`, or to `WIKI_SMOKE_OUTPUT` when supplied by a test runner
 ## Agent tool `wiki_conflicts`
 
 ACP RPC sessions load `acp/dist/extensions/wiki-conflicts.js` (source
-`acp/src/extensions/wiki-conflicts.ts`, path set in `acp/src/main.ts`). The tool
+`acp/src/extensions/wiki-conflicts.ts`, path set in `acp/src/acp-main.ts`). The tool
 is registered inactive and activated in `session_start` (including `/reload`) and per run in `before_agent_start` only when the
 project Wiki is initialized (the index file from the `.pi/workspace.jsonc` Wiki config,
 default `wiki/index.md`, exists); otherwise it is removed from the active tools.
